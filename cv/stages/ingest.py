@@ -54,7 +54,10 @@ def run(video: Path, out_dir: Path) -> IngestResult:
     t = pts.astype(np.float64) * float(tb)
     dt = np.diff(t)
     median_dt = float(np.median(dt))
-    fps = 1.0 / median_dt if median_dt > 0 else 0.0
+    # Mean over the whole clip: per-frame dt is quantized by the time base (e.g. 1 ms gives
+    # 33/34 ms steps at 30 fps), so a median of dt would be biased.
+    span = float(t[-1] - t[0])
+    fps = (len(t) - 1) / span if span > 0 else 0.0
     # Variable frame rate: frame intervals spread more than 10% from the median.
     vfr = bool(np.mean(np.abs(dt - median_dt) > 0.1 * median_dt) > 0.01)
 
