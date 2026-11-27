@@ -239,6 +239,29 @@ def label(video: Path, out_dir: Path, calib: Calibration, n: int = 20) -> FeetLa
     return data
 
 
+def from_clip_labels(video: Path, out_dir: Path, calib: Calibration,
+                     label_size: tuple[int, int] = (1280, 720)) -> FeetLabels:
+    """Feet labels from ShuttleSet strokes (labels.json from `cli labels`): both players'
+    positions at every stroke, clicked by ShuttleSet's annotators in label_size pixels.
+    Strokes outside main-camera segments (replays, close-ups) are skipped."""
+    lab = json.loads((out_dir / "labels.json").read_text(encoding="utf-8"))
+    segments, _ = _load_segments(out_dir, calib)
+    info = video_io.probe(video)
+    w, h = info.width, info.height
+    k = w / label_size[0]
+    out = []
+    for rally in lab["rallies"]:
+        for s in rally["strokes"]:
+            seg = next((i for i, (a, b, _) in enumerate(segments) if a + 0.2 <= s["t"] < b - 0.2),
+                       None)
+            if seg is None or not s.get("player_px") or not s.get("opponent_px"):
+                continue
+            pts = [(p[0] * k, p[1] * k) for p in (s["player_px"], s["opponent_px"])]
+            # near/far is decided by the side of the net in evaluate()
+            out.append(FeetLabel(t=s["t"], segment=seg, kind="typical", near=pts[0], far=pts[1]))
+    return FeetLabels(video=str(video), frame_width=w, frame_height=h, labels=out)
+
+
 class SlotEval(BaseModel):
     slot: str
     labelled: int  # frames where the player was labelled visible

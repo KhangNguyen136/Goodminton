@@ -213,6 +213,60 @@ def players(
                f"{out_dir / 'players.parquet'}")
 
 
+@app.command()
+def shuttle(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    tracker: Annotated[str, typer.Option(
+        help="tracknetv3 (8x overlap, best) or tracknetv3-fast (no overlap, ~8x cheaper)")
+    ] = "tracknetv3",
+    seconds: Annotated[float | None, typer.Option(help="Only the first N main-camera seconds")] = None,
+    debug: Annotated[bool, typer.Option(help="Write shuttle_debug.mp4")] = True,
+) -> None:
+    """Track the shuttle in the image, frame by frame, in each main-camera segment."""
+    from shuttle_trackers import make_tracker
+    from stages import shuttle as st
+
+    out_dir = _out(video, out)
+    cal = _load_calibration(out_dir, calib)
+    tr = make_tracker(tracker)
+    typer.echo(f"{tr.name} on {getattr(tr, 'device', '?')}")
+    r = st.run(video, out_dir, cal, tr, debug=debug, max_seconds=seconds)
+    for s in r.segments:
+        typer.echo(f"  {s.start_t:7.2f} - {s.end_t:7.2f}s  {s.frames:5d} frames, shuttle seen in "
+                   f"{100 * s.seen:3.0f}%, {s.inpainted} filled by the gap model")
+    typer.echo(f"{r.frames} frames, seen in {100 * r.seen:.0f}%, {r.process_seconds:.0f}s "
+               f"({r.seconds_per_video_second:.1f}s per video second) -> "
+               f"{out_dir / 'shuttle.parquet'}")
+
+
+@app.command()
+def start(
+    video: VideoArg,
+    out: OutOpt = None,
+    at: Annotated[float, typer.Option(help="Time (s) the match starts; earlier video (warm-up) is ignored")] = 0.0,
+    end: Annotated[float | None, typer.Option(help="Time (s) the match ends (default: end of video)")] = None,
+) -> None:
+    """Set when the match starts (and ends). Stages after `cuts` only use this window."""
+    import match_window
+
+    out_dir = _out(video, out)
+    if end is not None and end <= at:
+        raise typer.BadParameter("--end must be after --at")
+    w = match_window.MatchWindow(start_s=at, end_s=end)
+    w.save(out_dir)
+    typer.echo(f"match window {at:.1f}s to {'end' if end is None else f'{end:.1f}s'} -> "
+               f"{out_dir / match_window.FILE}")
+    seg_path = out_dir / "segments.json"
+    if seg_path.exists():
+        shots = [s for s in json.loads(seg_path.read_text())["shots"] if s["kind"] == "main"]
+        kept = [w.clip(s["start_t"], s["end_t"]) for s in shots]
+        secs = sum(b - a for k in kept if k for a, b in [k])
+        typer.echo(f"{sum(k is not None for k in kept)} of {len(shots)} main-camera segments "
+                   f"inside it, {secs:.1f}s")
+
+
 @app.command("label-feet")
 def label_feet(
     video: VideoArg,
@@ -227,6 +281,27 @@ def label_feet(
     out_dir = _out(video, out)
     data = st.label(video, out_dir, _load_calibration(out_dir, calib), n=n)
     typer.echo(f"{len(data.labels) if data else 0} frames labelled -> {out_dir / st.LABEL_FILE}")
+
+
+@app.command("feet-from-shuttleset")
+def feet_from_shuttleset(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    force: Annotated[bool, typer.Option(help="Overwrite an existing feet_labels.json")] = False,
+) -> None:
+    """Feet labels from ShuttleSet: both players' positions at every stroke (run `labels`
+    and `cuts` first). Use instead of clicking on clips cut from ShuttleSet matches."""
+    from stages import feet_labels as st
+
+    out_dir = _out(video, out)
+    path = out_dir / st.LABEL_FILE
+    if path.exists() and not force:
+        typer.echo(f"{path} exists (hand clicks?); use --force to overwrite", err=True)
+        raise typer.Exit(1)
+    data = st.from_clip_labels(video, out_dir, _load_calibration(out_dir, calib))
+    data.save(path)
+    typer.echo(f"{len(data.labels)} strokes in main-camera segments -> {path}")
 
 
 @app.command("players-eval")
@@ -266,9 +341,15 @@ def m1(
     out: OutOpt = None,
     t: Annotated[float, typer.Option(help="Time (s) of a main-camera frame to calibrate on")] = 0.0,
     recalibrate: bool = False,
+    match_start: Annotated[float | None, typer.Option(
+        "--match-start", help="Time (s) the match starts (skip the warm-up)")] = None,
+    match_end: Annotated[float | None, typer.Option(
+        "--match-end", help="Time (s) the match ends")] = None,
 ) -> None:
     """Milestone 1 end to end: ingest, calibrate (window), cuts, reprojection check."""
     out_dir = _out(video, out)
+    if match_start is not None or match_end is not None:
+        start(video, out_dir, at=match_start or 0.0, end=match_end)
     ingest(video, out_dir)
     if recalibrate or not (out_dir / "calibration.json").exists():
         calibrate(video, out_dir, t=t, points="corners", set_=None, refine=True)

@@ -80,6 +80,24 @@ def scale_homography(H: Array, from_size: tuple[int, int], to_size: tuple[int, i
     return S @ H
 
 
+def same_orientation(H: Array, H_ref: Array) -> bool:
+    """True if H puts the court the same way round as H_ref. The court is symmetric, so a
+    homography turned 180 degrees (near and far swapped) or mirrored fits every line as
+    well as the right one; this tells them apart by where the corners land: near baseline
+    below or above the far one, left sideline left or right of the right one."""
+    pts = [(0.0, 0.0), (6.1, 0.0), (0.0, 13.4), (6.1, 13.4)]  # near L, near R, far L, far R
+
+    def signs(M: Array) -> tuple[bool, bool]:
+        (nl, nr, fl, fr), w = project_w(M, pts)
+        if (w <= 0).any() or not np.isfinite([nl, nr, fl, fr]).all():
+            return (False, False)
+        near_below = (nl[1] + nr[1]) > (fl[1] + fr[1])
+        left_left = (nl[0] + fl[0]) < (nr[0] + fr[0])
+        return (bool(near_below), bool(left_left))
+
+    return signs(H) == signs(H_ref)
+
+
 # ---------------------------------------------------------------------------
 # 3D camera from the floor homography
 #

@@ -134,9 +134,11 @@ def run(
                     H, fit = H_good, fit_g
             if try_refine_above <= fit.score < refine_below:
                 H2, fit2 = refine_homography(img, H, mask=mask)
-                if fit2.better_than(fit):
+                # the court is symmetric: never accept a fit turned round (e.g. a
+                # reverse-angle camera), it would swap near and far for every later stage
+                if fit2.better_than(fit) and geo.same_orientation(H2, H_ref):
                     H, fit = H2, fit2
-            if fit.score >= keep_fit:
+            if fit.score >= keep_fit and geo.same_orientation(H, H_ref):
                 H_good = H
             samples.append((fr.t, fit.score, H))
 
@@ -171,17 +173,42 @@ def run(
         if shot.kind != "main":
             shots.append(shot)
             continue
-        splits = [t for t in jump_candidates if shot.start_t + guard < t < shot.end_t - guard]
-        jump_cuts.extend(splits)
+        jumps = [t for t in jump_candidates if shot.start_t + guard < t < shot.end_t - guard]
+        jump_cuts.extend(jumps)
+        splits = list(jumps)
+        # Cuts the content detector missed (dissolves into a close-up and back): a stretch of
+        # at least min_shot_s inside the shot where the court does not fit becomes its own
+        # piece, judged "other" below.
+        inside = [s for s in samples if shot.start_t <= s[0] < shot.end_t]
+        run: list[float] = []
+        for t_s, f_s, _ in [*inside, (shot.end_t, 1.0, None)]:
+            if f_s < keep_fit:
+                run.append(t_s)
+                continue
+            if run and t_s - run[0] >= min_shot_s:
+                splits += [run[0], t_s]
+            run = []
+        splits = sorted({t for t in splits if shot.start_t < t < shot.end_t})
         edges = [shot.start_t, *splits, shot.end_t]
         for k, (a, b) in enumerate(itertools.pairwise(edges)):
-            fits = [s[1] for s in samples if a <= s[0] < b]
+            inside = [s for s in samples if a <= s[0] < b]
+            med = float(np.median([s[1] for s in inside])) if inside else shot.court_fit
+            # Each piece is judged on its own: a shot can open on a graphic or a wipe
+            # (the "jump cut" is then the end of it) while the rest shows the court.
+            main = b - a >= min_shot_s and med >= keep_fit
+            H_out = shot.homography
+            if main and inside:
+                best = max(inside, key=lambda s: s[1])
+                H_out = geo.scale_homography(best[2], *to_calib).tolist()
             shots.append(shot.model_copy(update={
                 "start_t": a,
                 "end_t": b,
-                "start_reason": shot.start_reason if k == 0 else "jump_cut",
-                "court_fit": float(np.median(fits)) if fits else shot.court_fit,
-                "n_samples": len(fits),
+                "start_reason": (shot.start_reason if k == 0
+                                 else "jump_cut" if a in jumps else "camera_cut"),
+                "kind": "main" if main else "other",
+                "court_fit": med,
+                "n_samples": len(inside),
+                "homography": H_out if main else None,
             }))
 
     main_s = sum(s.end_t - s.start_t for s in shots if s.kind == "main")

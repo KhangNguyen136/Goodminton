@@ -304,3 +304,30 @@ def test_players_requires_segments(tmp_path, run_dir):
     _, path, _, calib = run_dir
     with pytest.raises(FileNotFoundError):
         st.run(path, tmp_path, calib, FakeColorDetector(), debug=False)
+
+
+def test_feet_labels_from_shuttleset_skip_non_main_segments(run_dir, tmp_path):
+    import shutil
+
+    from stages import feet_labels as fl
+
+    d, path, truth, calib = run_dir
+    work = tmp_path / "ss"
+    work.mkdir()
+    shutil.copy(d / "segments.json", work / "segments.json")
+    main = [s for s in truth if s.kind == "main"]
+    other = next(s for s in truth if s.kind == "other")
+    strokes = []
+    for t in (main[0].start_t + 1.0, (other.start_t + other.end_t) / 2, main[-1].start_t + 0.8):
+        near, far = synthetic.player_positions(t)
+        H = truth[0].H
+        # labels in 1280x720 pixels, the clip is 960x540
+        px = [tuple(float(v) * 1280 / 960 for v in geo.project(H, [p])[0]) for p in (near, far)]
+        strokes.append({"t": t, "player_px": px[0], "opponent_px": px[1]})
+    (work / "labels.json").write_text(json.dumps({"rallies": [{"strokes": strokes}]}))
+    data = fl.from_clip_labels(path, work, calib)
+    assert [round(lb.t, 2) for lb in data.labels] == [round(strokes[0]["t"], 2),
+                                                       round(strokes[2]["t"], 2)]
+    lb = data.labels[0]
+    near_px = geo.project(truth[0].H, [synthetic.player_positions(lb.t)[0]])[0]
+    assert np.allclose(lb.near, near_px, atol=1e-6)  # scaled back to the clip's pixels

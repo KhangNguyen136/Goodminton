@@ -40,6 +40,7 @@ uv run python -m cli --help   # CLI
 uv run python -m cli court    # print the court keypoints
 uv run python -m cli synth    # write samples/synthetic/clip.mp4 (known cuts and homographies)
 uv run python -m cli m1 VIDEO --t 12.5   # milestone 1: ingest, click-calibrate, cuts, check
+uv run python -m cli start VIDEO --at 62.5 --end 280   # match window: skip warm-up and after-match
 uv run python -m cli players VIDEO       # milestone 2: detect and track both players
 uv run python -m cli label-feet VIDEO    # click feet on 20 frames (ground truth)
 uv run python -m cli players-eval VIDEO  # player position error vs the clicks
@@ -111,6 +112,11 @@ The working sample is the first clip (`dJsE8rE8cbo`). ShuttleSet labels for 3 ma
 are also in `samples/shuttleset/` (MIT, with `shuttleset.py` and `cli labels`), but
 those full-match broadcasts cut to player close-ups and replays a lot, so the user
 chose not to use them for now.
+
+Match window: the user sets when the match starts and ends (`cli start`, saved as
+`match.json`); videos often open with a warm-up that is hard to tell from play
+automatically. Every stage after `cuts` reads segments through
+`players._load_segments`, which trims them to that window.
 
 Segments in `segments.json` start at the video start, a camera cut or a jump cut
 (same camera, time skipped: highlight edits). Rally segmentation must never run

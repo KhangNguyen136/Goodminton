@@ -63,7 +63,7 @@ Every video, recorded or imported, is validated first, and the user confirms wha
 | Net | The net tape, projected through the calibrated 3D camera at its regulation height (1.55 m at the posts, 1.524 m in the middle), lands on the white tape in the image: the measured net height is within 10 cm | User confirms or redoes the calibration |
 | Camera | Court lines stay in place across sampled frames; for broadcast video, segments from the main camera are found and replays and close-ups skipped | Moving segments excluded; video rejected if almost nothing is usable |
 | Players | 2 or 4 players inside the court in most sampled frames | User sets singles or doubles and tags players |
-| Match details | Match type and starting score known | User is asked |
+| Match details | Match type and starting score known; when the match starts and ends (videos often open with a warm-up) | User is asked |
 
 The confirmation screen shows a sample frame with the detected court model, net line and player boxes drawn on it, the usable time ranges, and any open questions. Processing starts only after the user confirms.
 

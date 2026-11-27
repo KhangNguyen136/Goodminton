@@ -49,3 +49,20 @@ def test_points_behind_camera_have_negative_w():
     # far enough behind the near baseline, floor points are behind the camera
     _, w = geo.project_w(H, [(3.0, -50.0), (3.0, 6.7)])
     assert w[0] < 0 < w[1]
+
+
+def test_same_orientation_rejects_turned_and_mirrored_courts():
+    import synthetic
+
+    H = synthetic.broadcast_homography(960, 540)
+    W, L = cm.COURT_WIDTH, cm.COURT_LENGTH
+    turned = H @ np.array([[-1, 0, W], [0, -1, L], [0, 0, 1.0]])  # near <-> far, 180 degrees
+    mirrored = H @ np.array([[-1, 0, W], [0, 1, 0], [0, 0, 1.0]])  # left <-> right
+    zoomed = np.array([[1.03, 0, 6], [0, 1.03, -4], [0, 0, 1.0]]) @ H
+    assert geo.same_orientation(zoomed, H)
+    assert not geo.same_orientation(turned, H)
+    assert not geo.same_orientation(mirrored, H)
+    # the turned court projects every line onto a line: it would fit just as well
+    lines = [cm.KEYPOINTS[n].xy for n in cm.OUTER_CORNERS]
+    assert np.allclose(sorted(map(tuple, np.round(geo.project(turned, lines), 6))),
+                       sorted(map(tuple, np.round(geo.project(H, lines), 6))))
