@@ -86,7 +86,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             lines.append("Score (near-far): " + (f"{score['near']}-{score['far']}" if score
                                                   else "needs confirmation"))
             panel_h = 14 + 30 * len(lines)
-            cv2.rectangle(img, (8, 8), (470, 8 + panel_h), (30, 30, 30), -1)
+            cv2.rectangle(img, (8, 8), (580, 8 + panel_h), (30, 30, 30), -1)
             for n, line in enumerate(lines):
                 draw_label(img, line, (18, 36 + 30 * n), 0.7)
             if writer is None:

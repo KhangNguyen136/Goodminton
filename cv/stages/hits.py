@@ -1,18 +1,19 @@
 """Stages 7 and 8 (MVP): hits from the shuttle track and the players, and rallies.
 
-Hit: the shuttle's path in the image turns sharply while the shuttle is within reach of a
-player (inside that player's box, widened for the arms and raised for the racket). The
+Hit: the shuttle's velocity in the image changes sharply (a turn, or a sudden speed-up as
+in a smash, or a launch as in a serve) while the shuttle is within reach of a player (inside that player's box, widened for the arms and raised for the racket). The
 hit goes to that player. The top of a high clear also turns the path and can sit near
 the far player; since hits alternate between the two sides, two hits in a row by the
 same player keep only the later one (the real hit comes after the apex).
 
-Rally: hits less than max_gap_s apart in one segment (a segment never spans a cut).
-The server is the player of the first hit.
+Rally: at least min_rally_hits hits less than max_gap_s apart in one segment (a segment
+never spans a cut). The server is the player of the first hit; the start is moved back
+to where the shuttle's flight into that hit begins (the serve itself is often missed).
 
 All in image pixels plus the player tracks; the shuttle is not yet in 3D (see REVIEW.md).
 
 Outputs:
-    hits.json     hits (t, segment, player near/far, shuttle px, turn angle) and rallies
+    hits.json     hits (t, segment, player near/far, shuttle px, kick) and rallies
 """
 
 from __future__ import annotations
@@ -31,9 +32,11 @@ from stages.players import _load_segments
 @dataclass
 class HitParams:
     outlier_px: float = 0.08  # x frame width: a point this far from both neighbours is noise
-    look_s: float = 0.12  # direction before/after a candidate is taken over this time
-    min_turn_deg: float = 50.0
-    min_move_px: float = 0.004  # x frame width: the shuttle must move this much each side
+    look_s: float = 0.1  # velocity before/after a candidate is taken over this time
+    min_kick: float = 0.6  # |v_out - v_in| / max speed: see turn_candidates
+    min_dv: float = 0.3  # x frame width per second: smallest velocity change of a hit
+    # (look_s, min_kick, min_dv swept on clip 2 against 74 ShuttleSet strokes: F1 0.78)
+    min_move_px: float = 0.004  # x frame width: the shuttle must move this much in look_s
     nms_s: float = 0.3  # at most one hit per this time
     reach_side: float = 0.6  # box widened by this x box width on each side
     reach_up: float = 0.5  # and raised by this x box height (arm and racket)
@@ -41,6 +44,9 @@ class HitParams:
     player_dt_s: float = 0.1  # player boxes from within this time of the frame
     same_player_s: float = 1.5  # two hits by the same player this close: keep the later
     max_gap_s: float = 3.0  # rally: hits closer than this
+    min_rally_hits: int = 2  # fewer hits: shuttle handling between rallies (loses aces)
+    lead_in_s: float = 1.5  # rally start: back to where the shuttle's flight into the first
+    lead_gap_s: float = 0.2  # hit begins (no gap longer than this), at most lead_in_s
 
 
 @dataclass
@@ -50,7 +56,7 @@ class Hit:
     player: str  # near or far
     x: float  # shuttle, image px
     y: float
-    turn_deg: float
+    kick: float  # velocity change / speed (about 2: reversal, 1: smash or launch)
 
 
 @dataclass
@@ -83,28 +89,39 @@ def clean_track(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams) -> np.n
 
 def turn_candidates(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, width: int,
                     p: HitParams) -> list[tuple[int, float]]:
-    """(frame index, turn angle) where the path turns sharply, one per nms_s."""
+    """(frame index, kick) where the shuttle's image velocity changes sharply, one per
+    nms_s. kick = |v_out - v_in| / max(|v_in|, |v_out|): about 2 for a reversal (net shot,
+    lob), about 1 for a smash out of a slow, falling shuttle (in the image a smash can
+    keep the same direction: moving away from the camera and dropping cancel out), small
+    for a shuttle in flight. A launch (shuttle starts moving after being unseen or still:
+    a serve) counts as kick 1."""
     idx = np.nonzero(vis)[0]
     out = []
     for k, i in enumerate(idx):
         before = [j for j in idx[max(0, k - 8):k] if t[i] - t[j] <= p.look_s]
         after = [j for j in idx[k + 1:k + 9] if t[j] - t[i] <= p.look_s]
-        if not before or not after:
+        if not after:
             continue
-        a = xy[i] - xy[before[0]]
-        b = xy[after[-1]] - xy[i]
-        if min(np.linalg.norm(a), np.linalg.norm(b)) < p.min_move_px * width:
+        v_out = (xy[after[-1]] - xy[i]) / (t[after[-1]] - t[i])
+        if not before:  # unseen just before: a launch if it moves off fast, but not at the
+            # very start of the segment, where nothing before it is known
+            if t[i] - t[0] > p.look_s and np.linalg.norm(v_out) >= p.min_dv * width:
+                out.append((int(i), 1.0))
             continue
-        cos = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
-        ang = float(np.degrees(np.arccos(np.clip(cos, -1, 1))))
-        if ang >= p.min_turn_deg:
-            out.append((int(i), ang))
+        v_in = (xy[i] - xy[before[0]]) / (t[i] - t[before[0]])
+        dv = float(np.linalg.norm(v_out - v_in))
+        top = float(max(np.linalg.norm(v_in), np.linalg.norm(v_out)))
+        if top * p.look_s < p.min_move_px * width or dv < p.min_dv * width:
+            continue
+        kick = dv / top
+        if kick >= p.min_kick:
+            out.append((int(i), kick))
     # non-maximum suppression in time
     out.sort(key=lambda c: -c[1])
     kept: list[tuple[int, float]] = []
-    for i, ang in out:
+    for i, kick in out:
         if all(abs(t[i] - t[j]) >= p.nms_s for j, _ in kept):
-            kept.append((i, ang))
+            kept.append((i, kick))
     return sorted(kept)
 
 
@@ -156,7 +173,11 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
     return out
 
 
-def rallies_from_hits(hits: list[Hit], p: HitParams) -> list[Rally]:
+def rallies_from_hits(hits: list[Hit], p: HitParams,
+                      seen_t: np.ndarray | None = None) -> list[Rally]:
+    """Group hits into rallies. seen_t: times the shuttle was seen; the serve is often
+    missed (the shuttle barely moves in the server's hand), so a rally starts where the
+    shuttle's continuous flight into its first hit begins."""
     rallies: list[Rally] = []
     for h in hits:
         r = rallies[-1] if rallies else None
@@ -165,6 +186,16 @@ def rallies_from_hits(hits: list[Hit], p: HitParams) -> list[Rally]:
             r.end_t = h.t
         else:
             rallies.append(Rally(h.segment, h.t, h.t, h.player, [h]))
+    rallies = [r for r in rallies if r.touches >= p.min_rally_hits]
+    if seen_t is not None and len(seen_t):
+        for r in rallies:
+            i = int(np.searchsorted(seen_t, r.start_t, side="right")) - 1
+            start = r.start_t
+            while (i > 0 and seen_t[i] - seen_t[i - 1] <= p.lead_gap_s
+                   and r.start_t - seen_t[i - 1] <= p.lead_in_s):
+                i -= 1
+                start = float(seen_t[i])
+            r.start_t = min(r.start_t, start)
     return rallies
 
 
@@ -175,7 +206,9 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
     width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
     hits = detect(shuttle, players, segments, width, p)
-    rallies = rallies_from_hits(hits, p)
+    seen = np.sort(np.array([t for t, x in zip(shuttle["t"], shuttle["x"], strict=True)
+                             if np.isfinite(x)]))
+    rallies = rallies_from_hits(hits, p, seen)
     result = {
         "hits": [asdict(h) for h in hits],
         "rallies": [{**{k: v for k, v in asdict(r).items() if k != "hits"},

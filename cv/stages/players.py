@@ -283,8 +283,10 @@ def path_length(xy: np.ndarray, pieces: list[slice]) -> float:
 
 def _load_segments(out_dir: Path, calib: Calibration
                    ) -> tuple[list[tuple[float, float, np.ndarray]], tuple[int, int]]:
-    """Main-camera segments (start, end, H) inside the match window (match.json, set by
-    the user; default the whole video), and the frame size their H refers to."""
+    """Main-camera segments (start, end, H), trimmed to the match window (match.json, set
+    by the user; default the whole video), and the frame size their H refers to. A
+    segment's number is its position among all main-camera segments; one outside the
+    window is an empty span (start == end)."""
     import match_window
 
     path = out_dir / "segments.json"
@@ -297,9 +299,9 @@ def _load_segments(out_dir: Path, calib: Calibration
     for s in seg["shots"]:
         if s["kind"] != "main":
             continue
-        span = window.clip(s["start_t"], s["end_t"])
-        if span is None:
-            continue
+        # Outside the window: kept as an empty span, so segment numbers (stored by every
+        # stage) stay the same whatever the window is.
+        span = window.clip(s["start_t"], s["end_t"]) or (s["start_t"], s["start_t"])
         H = np.asarray(s["homography"]) if s.get("homography") else calib.H
         if size != (calib.frame_width, calib.frame_height) and not s.get("homography"):
             H = calib.H_for(*size)

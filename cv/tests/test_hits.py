@@ -10,7 +10,7 @@ NEAR_BOX = [900.0, 650.0, 1000.0, 950.0]  # near player, lower in the image
 FAR_BOX = [900.0, 300.0, 960.0, 450.0]
 
 
-def _rally(fps=30, hit_times=(0.0, 1.0, 2.0, 3.0), apex_at=None):
+def _rally(fps=30, hit_times=(0.0, 0.6, 1.2, 1.8), apex_at=None):
     """Shuttle flying straight between the players' racket spots, turning at each hit.
     apex_at: insert a high-clear apex (a turn) above the far player at this time."""
     near_spot = np.array([950.0, 640.0])
@@ -41,19 +41,19 @@ def test_hits_at_turns_near_players_alternate():
     t, xy = _rally()
     shuttle, players, segs = _inputs(t, xy)
     hits = hs.detect(shuttle, players, segs, W, hs.HitParams())
-    inner = [h for h in hits if 0.5 < h.t < 2.5]  # the first and last frames have no turn
-    assert [round(h.t, 1) for h in inner] == [1.0, 2.0]
+    inner = [h for h in hits if 0.3 < h.t < 1.5]  # the first and last frames have no turn
+    assert [round(h.t, 1) for h in inner] == [0.6, 1.2]
     assert [h.player for h in inner] == ["far", "near"]
 
 
 def test_apex_near_far_player_is_dropped():
     """The apex of a clear turns the path above the far player before he hits it: only
     one far hit may remain, the later one."""
-    t, xy = _rally(hit_times=(0.0, 1.5, 2.5, 3.5), apex_at=1.2)
+    t, xy = _rally(hit_times=(0.0, 1.0, 1.6, 2.2), apex_at=0.5)  # apex 0.5 s before the hit
     shuttle, players, segs = _inputs(t, xy)
     hits = hs.detect(shuttle, players, segs, W, hs.HitParams())
-    far = [h for h in hits if h.player == "far" and h.t < 2.0]
-    assert len(far) == 1 and far[0].t == pytest.approx(1.5, abs=0.07)
+    far = [h for h in hits if h.player == "far" and h.t < 1.4]
+    assert len(far) == 1 and far[0].t == pytest.approx(1.0, abs=0.07)
 
 
 def test_outlier_points_removed():
@@ -65,10 +65,22 @@ def test_outlier_points_removed():
 
 
 def test_rallies_split_on_long_gaps_and_segments():
-    p = hs.HitParams(max_gap_s=3.0)
-    H = [hs.Hit(t, g, pl, 0, 0, 90) for t, g, pl in
+    p = hs.HitParams(max_gap_s=3.0, min_rally_hits=1)
+    H = [hs.Hit(t, g, pl, 0, 0, 2.0) for t, g, pl in
          [(0, 0, "near"), (1, 0, "far"), (2, 0, "near"), (10, 0, "far"), (11, 0, "near"),
           (11.5, 1, "far")]]
     rallies = hs.rallies_from_hits(H, p)
     assert [r.touches for r in rallies] == [3, 2, 1]
     assert [r.server for r in rallies] == ["near", "far", "far"]
+
+
+def test_single_hits_dropped_and_start_moved_to_flight_start():
+    p = hs.HitParams()
+    H = [hs.Hit(t, 0, pl, 0, 0, 2.0) for t, pl in
+         [(5.0, "near"), (6.0, "far"), (7.0, "near"), (20.0, "far")]]  # 20.0: lone hit
+    seen = np.round(np.arange(2.0, 7.5, 1 / 30), 4)  # seen from 2.0 s: the 1.5 s cap applies
+    rallies = hs.rallies_from_hits(H, p, seen)
+    assert len(rallies) == 1
+    assert rallies[0].start_t == pytest.approx(5.0 - p.lead_in_s, abs=0.04)  # capped at 1.5 s
+    seen2 = np.round(np.arange(4.7, 7.5, 1 / 30), 4)
+    assert hs.rallies_from_hits(H, p, seen2)[0].start_t == pytest.approx(4.7, abs=1e-6)

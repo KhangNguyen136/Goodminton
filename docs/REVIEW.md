@@ -16,6 +16,9 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
    dataset (Shuttlecock Trajectory Dataset) states no license. Fine for development;
    check before any commercial launch.
 
+4. **Match window on ShuttleSet clip 2** was set to start at 60 s (first labelled rally;
+   the minute before is the warm-up). Change with `cli start` if needed.
+
 ## MVP shortcuts to improve later
 
 - **Hidden players:** a straight-line fill across gaps up to 1.5 s; the hidden-box rule
@@ -29,3 +32,32 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   (1 s minimum), so a dissolve shorter than 1 s can still slip through.
 - **Shuttle gap filling** (InpaintNet) is capped at 0.4 s: TrackNetV3 was trained on
   rally-only clips and fills long gaps (before a serve) with a stale point.
+- **Shuttle tracking mode:** no-overlap TrackNetV3 by default (5.8 s of CPU per video
+  second; the 8x-overlap ensemble costs 38 s and gave the same positions where both saw
+  the shuttle). Use the ensemble on a cloud GPU.
+- **Shuttle in 3D:** not done. Hits are found in the image; speed uses floor positions of
+  the players. A 3D trajectory (fitting flight paths with the verified camera) would give
+  real shuttle speed and heights: next step if speed accuracy matters.
+- **Hits:** a sharp change of the shuttle's image velocity (turn, smash speed-up or serve
+  launch) within reach of a player; same player twice in a row keeps the later. On clip 2
+  against 74 ShuttleSet strokes: recall 0.77, precision 0.84, the right player for 44 of
+  46 matched. Thresholds were swept on that same clip (F1 plateau 0.78), so confirm on
+  another labelled clip. Most misses are strokes whose image velocity barely changes.
+  No pose/wrist check.
+- **Rallies:** 2+ hits under 3 s apart in one segment; the start moves back to where the
+  shuttle's flight into the first hit begins (serves are often missed). Clip 2: 8 of 9
+  rallies found (7 starts within 1 s), 1 false rally (shuttle handling after a point).
+  Aces (serve only) are lost by the 2-hit rule; no dead-shuttle detection: a rally ends
+  at its last hit.
+- **Score:** winner = next server, only when the next rally follows in the same segment;
+  otherwise unknown and queued for confirmation (most broadcast rallies, since replays
+  cut between them). Players are near/far sides; end changes between games are not
+  handled; lets are not detected.
+- **Shot speed:** floor distance between consecutive hitters over time between hits. A
+  lower bound of the shuttle's average speed, labelled as an estimate.
+- **Overlay:** burned-in video for sharing only; the interactive web player is later.
+- **Segments outside the match window** stay as empty spans so segment numbers never
+  change; if `cuts` is re-run, later stages must be re-run too (segment numbers change).
+- **Player identity** is the court side (near/far) per segment; who is who and end changes
+  between games are not handled.
+- **Backend jobs** (next): run the CLI pipeline as a subprocess, one job at a time.

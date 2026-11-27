@@ -259,8 +259,9 @@ def hits(
     typer.echo(f"{len(r['hits'])} hits, {len(r['rallies'])} rallies -> {out_dir / 'hits.json'}")
     if evaluate and (out_dir / "labels.json").exists():
         e = st.evaluate(out_dir)
-        typer.echo(f"vs ShuttleSet: {e['strokes']} strokes, recall {e['recall']:.2f}, "
-                   f"precision {e['precision']:.2f}; rallies {e['rallies_found']} found vs "
+        f = lambda v: "-" if v is None else f"{v:.2f}"
+        typer.echo(f"vs ShuttleSet: {e['strokes']} strokes, recall {f(e['recall'])}, "
+                   f"precision {f(e['precision'])}; rallies {e['rallies_found']} found vs "
                    f"{e['rallies_true']} true, {e['rally_starts_matched']} starts matched")
 
 
@@ -395,6 +396,37 @@ def players_eval(
         typer.echo(f"  {s.slot:<4}  {s.matched}/{s.labelled} found, {s.missed} missed, "
                    f"{s.extra} extra; {err}")
     typer.echo(f"-> {out_dir / 'players_eval.json'}")
+
+
+@app.command()
+def run(
+    video: VideoArg,
+    out: OutOpt = None,
+    detector: Annotated[str, typer.Option(help="Player detector")] = "rfdetr-small",
+    tracker: Annotated[str, typer.Option(help="Shuttle tracker")] = "tracknetv3-fast",
+    debug: Annotated[bool, typer.Option(help="Write the per-stage debug videos")] = False,
+) -> None:
+    """Everything after calibration: cuts, players, shuttle, hits, stats, overlay.
+    Needs calibration.json (calibrate) and optionally match.json (start) in the run folder."""
+    import time
+
+    out_dir = _out(video, out)
+    t0 = time.perf_counter()
+    steps = [
+        ("cuts", lambda: cuts(video, out_dir, calib=None, threshold=27.0, keep_fit=0.6,
+                              jump_cuts=True, jump_iou=0.5, debug=debug)),
+        ("players", lambda: players(video, out_dir, calib=None, detector=detector, fps=15.0,
+                                    threshold=0.3, seconds=None, debug=debug, resmooth=False)),
+        ("shuttle", lambda: shuttle(video, out_dir, calib=None, tracker=tracker, seconds=None,
+                                    debug=debug)),
+        ("hits", lambda: hits(video, out_dir, calib=None, evaluate=False)),
+        ("stats", lambda: stats(video, out_dir)),
+        ("overlay", lambda: overlay(video, out_dir, calib=None)),
+    ]
+    for name, step in steps:
+        typer.echo(f"== {name} ({time.perf_counter() - t0:.0f}s)")
+        step()
+    typer.echo(f"done in {time.perf_counter() - t0:.0f}s -> {out_dir}")
 
 
 @app.command()

@@ -31,4 +31,5 @@ def test_segments_respect_the_window(tmp_path):
     assert [(a, b) for a, b, _ in segs] == [(0, 30), (35, 50), (50, 70)]  # no window set
     match_window.MatchWindow(start_s=40.0).save(tmp_path)
     segs, _ = st._load_segments(tmp_path, cal)
-    assert [(a, b) for a, b, _ in segs] == [(40.0, 50), (50, 70)]
+    # numbering stays: the first segment is kept as an empty span
+    assert [(a, b) for a, b, _ in segs] == [(0, 0), (40.0, 50), (50, 70)]

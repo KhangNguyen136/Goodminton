@@ -44,6 +44,11 @@ uv run python -m cli start VIDEO --at 62.5 --end 280   # match window: skip warm
 uv run python -m cli players VIDEO       # milestone 2: detect and track both players
 uv run python -m cli label-feet VIDEO    # click feet on 20 frames (ground truth)
 uv run python -m cli players-eval VIDEO  # player position error vs the clicks
+uv run python -m cli shuttle VIDEO       # milestone 3: shuttle in the image (TrackNetV3)
+uv run python -m cli hits VIDEO          # hits and rallies (vs ShuttleSet if labels.json)
+uv run python -m cli stats VIDEO         # winners from the next serve, score, stats
+uv run python -m cli overlay VIDEO       # overlay.mp4 with trail, hits, panel, minimap
+uv run python -m cli run VIDEO           # everything after calibration, in order
 ```
 
 Run outputs go to `cv/runs/<video name>/` (git-ignored).
@@ -108,6 +113,12 @@ Known issues, to improve later:
   margin before the tracker sees it (then filled if short).
 - Distance moved is sensitive to smoothing; treat it as an estimate.
 
+Milestones 3 to 6 (MVP) are built: shuttle tracking (TrackNetV3, no-overlap mode by
+default: ~6 s of CPU per video second), hits and rallies, score from the next serve,
+stats, and the overlay video. On clip 2 against ShuttleSet: hits recall 0.77, precision
+0.84; 8 of 9 rallies found. Broadcast rallies mostly need score confirmation because
+replays cut between them. Open choices and shortcuts: docs/REVIEW.md.
+
 The working sample is the first clip (`dJsE8rE8cbo`). ShuttleSet labels for 3 matches
 are also in `samples/shuttleset/` (MIT, with `shuttleset.py` and `cli labels`), but
 those full-match broadcasts cut to player close-ups and replays a lot, so the user
@@ -129,7 +140,13 @@ Module map: `video_io.py` (the only decoder access, PyAV now, TorchCodec later),
 `synthetic.py` (test clips, including a jump cut), `shuttleset.py` (ground-truth
 labels), `stages/labels.py` (label alignment check), `detectors.py` (person detector
 interface), `stages/players.py` (player tracking), `stages/feet_labels.py` (feet click
-tool and player evaluation).
+tool and player evaluation), `match_window.py` (user-set match start/end),
+`shuttle_trackers.py` (shuttle tracker interface, TrackNetV3 runner; model code in
+`third_party/tracknetv3`, weights in `cv/weights/`), `stages/shuttle.py`, `stages/hits.py`
+(hits and rallies), `stages/stats.py` (score and stats), `stages/overlay.py`.
+
+Decisions waiting for the user and MVP shortcuts are listed in
+[docs/REVIEW.md](docs/REVIEW.md); add to it rather than blocking on a choice.
 
 ## Conventions
 
