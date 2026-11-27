@@ -1,0 +1,98 @@
+"""Stage 11 (MVP): a video with the overlays burned in, for sharing.
+
+Main-camera segments inside the match window only, at 1280 px wide: the shuttle with a
+short trail, a flash at each hit, a panel with the rally, touches so far, score and
+longest rally, and a top-down minimap with both players. The web player will draw the
+same overlays live over the original video later (PLAN.md); this is the share version.
+
+Output: overlay.mp4
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pyarrow.parquet as pq
+
+import video_io
+from stages.calibrate import Calibration, draw_label
+from stages.players import _load_segments, minimap
+
+OUT_W = 1280
+
+
+def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
+    return {round(tt, 3): vals for tt, *vals in zip(t, *cols, strict=True)}
+
+
+def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
+        flash_s: float = 0.25) -> Path:
+    segments, _ = _load_segments(out_dir, calib)
+    sh = pq.read_table(out_dir / "shuttle.parquet").to_pydict()
+    shuttle = sorted((t, x, y) for t, x, y in zip(sh["t"], sh["x"], sh["y"], strict=True)
+                     if np.isfinite(x))
+    s_t = np.array([s[0] for s in shuttle])
+    pl = pq.read_table(out_dir / "players.parquet").to_pydict()
+    p_t = np.array(pl["t"])
+    hits = json.loads((out_dir / "hits.json").read_text())["hits"]
+    stats = json.loads((out_dir / "stats.json").read_text())
+    rallies = stats["rallies"]
+    writer = None
+    path = out_dir / "overlay.mp4"
+    for k, (a, b, _) in enumerate(segments):
+        trails: dict[str, list[tuple[float, float]]] = {"near": [], "far": []}
+        for f in video_io.iter_frames(video, start_s=a, end_s=b):
+            t = f.t
+            img = f.image
+            s = OUT_W / img.shape[1]
+            img = cv2.resize(img, (OUT_W, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+            # shuttle trail
+            i0, i1 = np.searchsorted(s_t, t - trail_s), np.searchsorted(s_t, t + 1e-6)
+            pts = [(int(x * s), int(y * s)) for _, x, y in shuttle[i0:i1]]
+            for p0, p1 in itertools.pairwise(pts):
+                cv2.line(img, p0, p1, (0, 220, 255), 2, cv2.LINE_AA)
+            if pts and t - shuttle[i1 - 1][0] < 0.05:
+                cv2.circle(img, pts[-1], 6, (0, 255, 255), -1, cv2.LINE_AA)
+            # hit flash
+            for h in hits:
+                if h["segment"] == k and 0 <= t - h["t"] < flash_s:
+                    r = int(12 + 60 * (t - h["t"]))
+                    cv2.circle(img, (int(h["x"] * s), int(h["y"] * s)), r, (255, 255, 255), 2,
+                               cv2.LINE_AA)
+            # players on the minimap
+            j = np.nonzero(np.abs(p_t - t) < 0.04)[0]
+            for jj in j:
+                x, y = pl["x"][jj], pl["y"][jj]
+                if np.isfinite(x):
+                    trails[pl["slot"][jj]].append((x, y))
+            mm = minimap(trails, scale=16.0, trail=20)
+            img[8 : 8 + mm.shape[0], img.shape[1] - mm.shape[1] - 8 : img.shape[1] - 8] = mm
+            # panel
+            done = [r for r in rallies if r["end_t"] < t]
+            cur = next((i for i, r in enumerate(rallies)
+                        if r["segment"] == k and r["start_t"] <= t <= r["end_t"] + 1.0), None)
+            score = next((r["score_after"] for r in reversed(done) if r["score_after"]), None)
+            lines = []
+            if cur is not None:
+                touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t) \
+                    if "hit_times" in rallies[cur] else rallies[cur]["touches"]
+                lines.append(f"Rally {cur + 1}   touches {touches}")
+            if done:
+                lines.append(f"Longest rally so far: {max(r['touches'] for r in done)} touches")
+            lines.append("Score (near-far): " + (f"{score['near']}-{score['far']}" if score
+                                                  else "needs confirmation"))
+            panel_h = 14 + 30 * len(lines)
+            cv2.rectangle(img, (8, 8), (470, 8 + panel_h), (30, 30, 30), -1)
+            for n, line in enumerate(lines):
+                draw_label(img, line, (18, 36 + 30 * n), 0.7)
+            if writer is None:
+                writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30,
+                                         (img.shape[1], img.shape[0]))
+            writer.write(img)
+    if writer is not None:
+        writer.release()
+    return path

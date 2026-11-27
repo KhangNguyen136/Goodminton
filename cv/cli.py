@@ -219,8 +219,8 @@ def shuttle(
     out: OutOpt = None,
     calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
     tracker: Annotated[str, typer.Option(
-        help="tracknetv3 (8x overlap, best) or tracknetv3-fast (no overlap, ~8x cheaper)")
-    ] = "tracknetv3",
+        help="tracknetv3-fast (default: no overlap, 6.6x cheaper on CPU) or tracknetv3 (8x overlap)")
+    ] = "tracknetv3-fast",
     seconds: Annotated[float | None, typer.Option(help="Only the first N main-camera seconds")] = None,
     debug: Annotated[bool, typer.Option(help="Write shuttle_debug.mp4")] = True,
 ) -> None:
@@ -239,6 +239,68 @@ def shuttle(
     typer.echo(f"{r.frames} frames, seen in {100 * r.seen:.0f}%, {r.process_seconds:.0f}s "
                f"({r.seconds_per_video_second:.1f}s per video second) -> "
                f"{out_dir / 'shuttle.parquet'}")
+
+
+@app.command()
+def hits(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    evaluate: Annotated[bool, typer.Option(help="Compare with ShuttleSet strokes (labels.json)")] = True,
+) -> None:
+    """Hits (shuttle turns near a player) and rallies, from shuttle.parquet and players.parquet."""
+    from stages import hits as st
+
+    out_dir = _out(video, out)
+    r = st.run(out_dir, _load_calibration(out_dir, calib))
+    for i, ra in enumerate(r["rallies"], 1):
+        typer.echo(f"  rally {i:3d}  {ra['start_t']:7.2f} - {ra['end_t']:7.2f}s  "
+                   f"{ra['touches']:3d} hits, served by {ra['server']}")
+    typer.echo(f"{len(r['hits'])} hits, {len(r['rallies'])} rallies -> {out_dir / 'hits.json'}")
+    if evaluate and (out_dir / "labels.json").exists():
+        e = st.evaluate(out_dir)
+        typer.echo(f"vs ShuttleSet: {e['strokes']} strokes, recall {e['recall']:.2f}, "
+                   f"precision {e['precision']:.2f}; rallies {e['rallies_found']} found vs "
+                   f"{e['rallies_true']} true, {e['rally_starts_matched']} starts matched")
+
+
+@app.command()
+def stats(
+    video: VideoArg,
+    out: OutOpt = None,
+) -> None:
+    """Rally winners (from the next serve), score, touches, distance and shot speed."""
+    from stages import stats as st
+
+    out_dir = _out(video, out)
+    r = st.run(out_dir)
+    for i, ra in enumerate(r["rallies"], 1):
+        sp = ra["avg_shot_speed_kmh_est"]
+        typer.echo(f"  rally {i:3d}  {ra['start_t']:7.2f}s  {ra['touches']:3d} touches  "
+                   f"winner {ra['winner'] or '?':<4} ({ra['winner_basis']})"
+                   f"{f'  ~{sp:.0f} km/h' if sp else ''}")
+    for s, v in r["players"].items():
+        sp = v["avg_shot_speed_kmh_est"]
+        typer.echo(f"  {s:<4} moved {v['distance_m'] or 0:.0f} m, {v['shots']} shots"
+                   f"{f', ~{sp:.0f} km/h average (estimate)' if sp else ''}")
+    lg = r["longest_rally"]
+    typer.echo(f"{r['rallies_total']} rallies, {r['rallies_needing_confirmation']} need "
+               f"confirmation; longest {lg['touches'] if lg else 0} touches -> "
+               f"{out_dir / 'stats.json'}")
+
+
+@app.command()
+def overlay(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+) -> None:
+    """Render overlay.mp4: shuttle trail, hits, rally panel, score and minimap."""
+    from stages import overlay as st
+
+    out_dir = _out(video, out)
+    path = st.run(video, out_dir, _load_calibration(out_dir, calib))
+    typer.echo(f"-> {path}")
 
 
 @app.command()
