@@ -1,15 +1,20 @@
-"""Stage 3a: camera cuts and main-camera segments (broadcast video).
+"""Stage 3a: camera cuts, jump cuts and main-camera segments (broadcast video).
 
-PySceneDetect's ContentDetector finds cuts, fed with real presentation
+PySceneDetect's ContentDetector finds camera cuts, fed with real presentation
 timestamps. Finding cuts is not enough: each shot is then kept only if the
 calibrated court model fits its white lines, which filters out replays,
 close-ups and crowd shots. The broadcast main camera can zoom a little between
 shots, so a shot that almost fits is refined on its own lines and gets its own
 homography.
 
+Main-camera shots are then split at jump cuts (edits that skip time without
+moving the camera, see stages/jump_cuts.py). Rally segmentation must never run
+across a segment boundary.
+
 Outputs:
-    segments.json   shots with start/end time, kind (main/other), court fit, H
-    cuts_debug.mp4  (debug mode) every shot labelled, court model drawn on main shots
+    segments.json   segments with start/end time, why each starts, kind (main/other),
+                    court fit, H
+    cuts_debug.mp4  (debug mode) every segment labelled, court model drawn on main ones
 """
 
 from __future__ import annotations
@@ -36,11 +41,15 @@ from stages.calibrate import (
     line_mask,
     refine_homography,
 )
+from stages.jump_cuts import JumpCutDetector, JumpCutParams
+
+StartReason = Literal["video_start", "camera_cut", "jump_cut"]
 
 
 class Shot(BaseModel):
     start_t: float
     end_t: float
+    start_reason: StartReason = "camera_cut"
     kind: Literal["main", "other"]
     court_fit: float  # median over samples in the shot
     n_samples: int
@@ -51,8 +60,9 @@ class CutsResult(BaseModel):
     video: str
     frame_width: int  # size the homographies refer to
     frame_height: int
-    cuts: list[float]
-    shots: list[Shot]
+    cuts: list[float]  # camera cuts
+    jump_cuts: list[float] = []  # jump cuts inside main-camera shots
+    shots: list[Shot]  # segments, split at both kinds of cut
     main_seconds: float
     total_seconds: float
     usable_fraction: float
@@ -71,14 +81,19 @@ def run(
     try_refine_above: float = 0.15,
     refine_below: float = 0.9,
     work_width: int = 960,
+    jump: JumpCutParams | None = None,
+    detect_jump_cuts: bool = True,
     debug: bool = False,
 ) -> CutsResult:
     out_dir.mkdir(parents=True, exist_ok=True)
     info = video_io.probe(video)
     rate = Fraction(info.avg_fps).limit_denominator(1001) if info.avg_fps else Fraction(30)
     detector = ContentDetector(threshold=threshold, min_scene_len=0.5)
+    jump_params = jump or JumpCutParams()
+    jumper = JumpCutDetector(jump_params) if detect_jump_cuts else None
 
     cuts: list[float] = []
+    jump_candidates: list[float] = []
     samples: list[tuple[float, float, np.ndarray]] = []  # (t, fit, H at work size)
     H_ref: np.ndarray | None = None
     H_good: np.ndarray | None = None  # last homography that fit well
@@ -95,8 +110,16 @@ def run(
             work_size = (img.shape[1], img.shape[0])
             H_ref = calib.H_for(*work_size)
             first_t = fr.t
+            if jumper:
+                jumper.set_homography(calib.H, (calib.frame_width, calib.frame_height), work_size)
         tc = FrameTimecode(Timecode(pts=fr.pts, time_base=fr.time_base), fps=rate)
-        cuts.extend(c.seconds for c in detector.process_frame(tc, img))
+        new_cuts = [c.seconds for c in detector.process_frame(tc, img)]
+        cuts.extend(new_cuts)
+        if jumper:
+            if new_cuts:
+                jumper.reset()  # new camera shot: its background must be learned again
+            if jumper.update(fr.t, img):
+                jump_candidates.append(fr.t)
         if fr.t > last_t:
             last_dt = fr.t - last_t if last_t else last_dt
         last_t = fr.t
@@ -125,8 +148,8 @@ def run(
     end_t = last_t + last_dt
     bounds = [first_t] + sorted(c for c in set(cuts) if first_t < c < end_t) + [end_t]
     to_calib = (work_size, (calib.frame_width, calib.frame_height))
-    shots: list[Shot] = []
-    for a, b in itertools.pairwise(bounds):
+    camera_shots: list[Shot] = []
+    for i, (a, b) in enumerate(itertools.pairwise(bounds)):
         inside = [s for s in samples if a <= s[0] < b]
         fits = [s[1] for s in inside]
         med = float(np.median(fits)) if fits else 0.0
@@ -135,8 +158,31 @@ def run(
         if kind == "main":
             best = max(inside, key=lambda s: s[1])
             H_out = geo.scale_homography(best[2], *to_calib).tolist()
-        shots.append(Shot(start_t=a, end_t=b, kind=kind, court_fit=med, n_samples=len(inside),
-                          homography=H_out))
+        camera_shots.append(Shot(start_t=a, end_t=b, kind=kind, court_fit=med,
+                                 n_samples=len(inside), homography=H_out,
+                                 start_reason="video_start" if i == 0 else "camera_cut"))
+
+    # Split main-camera shots at jump cuts. A candidate right at a camera cut is the camera
+    # cut itself (the jump detector can fire a frame or two before the content detector).
+    shots: list[Shot] = []
+    jump_cuts: list[float] = []
+    guard = 0.5
+    for shot in camera_shots:
+        if shot.kind != "main":
+            shots.append(shot)
+            continue
+        splits = [t for t in jump_candidates if shot.start_t + guard < t < shot.end_t - guard]
+        jump_cuts.extend(splits)
+        edges = [shot.start_t, *splits, shot.end_t]
+        for k, (a, b) in enumerate(itertools.pairwise(edges)):
+            fits = [s[1] for s in samples if a <= s[0] < b]
+            shots.append(shot.model_copy(update={
+                "start_t": a,
+                "end_t": b,
+                "start_reason": shot.start_reason if k == 0 else "jump_cut",
+                "court_fit": float(np.median(fits)) if fits else shot.court_fit,
+                "n_samples": len(fits),
+            }))
 
     main_s = sum(s.end_t - s.start_t for s in shots if s.kind == "main")
     total = end_t - first_t
@@ -145,12 +191,14 @@ def run(
         frame_width=calib.frame_width,
         frame_height=calib.frame_height,
         cuts=bounds[1:-1],
+        jump_cuts=jump_cuts,
         shots=shots,
         main_seconds=main_s,
         total_seconds=total,
         usable_fraction=main_s / total if total > 0 else 0.0,
         params={"threshold": threshold, "min_shot_s": min_shot_s, "sample_every_s": sample_every_s,
-                    "keep_fit": keep_fit, "work_width": work_width},
+                "keep_fit": keep_fit, "work_width": work_width,
+                "jump_cuts": jump_params.__dict__ if detect_jump_cuts else None},
     )
     (out_dir / "segments.json").write_text(result.model_dump_json(indent=2))
     if debug:
@@ -175,10 +223,14 @@ def write_debug_video(video: Path, out_path: Path, result: CutsResult, fps: floa
                                          (result.frame_width, result.frame_height),
                                          (img.shape[1], img.shape[0]))
                 img = draw_court(img, H, thickness=1)
-            label = f"shot {idx + 1}/{len(result.shots)} {shot.kind.upper()} fit {shot.court_fit:.2f}"
+            label = f"seg {idx + 1}/{len(result.shots)} {shot.kind.upper()} fit {shot.court_fit:.2f}"
             draw_label(img, f"t={fr.t:7.2f}s  {label}", (8, 22), 0.55)
+            if fr.t - shot.start_t < 1.0 and shot.start_reason != "video_start":
+                draw_label(img, shot.start_reason.replace("_", " ").upper(), (8, 48), 0.8)
             if shot.kind != "main":
                 cv2.rectangle(img, (0, 0), (img.shape[1] - 1, img.shape[0] - 1), (60, 60, 240), 4)
+            elif shot.start_reason == "jump_cut" and fr.t - shot.start_t < 1.0:
+                cv2.rectangle(img, (0, 0), (img.shape[1] - 1, img.shape[0] - 1), (0, 200, 255), 4)
             writer.write(img)
     finally:
         if writer is not None:

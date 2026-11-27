@@ -56,7 +56,8 @@ def test_court_fit_separates_right_and_wrong(clip):
     bad = calibrate.court_fit(img, shifted)
     assert good.score > 0.9
     assert bad.score < 0.4
-    other = video_io.read_frame_at(path, truth[1].start_t + 0.5).image
+    first_other = next(s for s in truth if s.kind == "other")
+    other = video_io.read_frame_at(path, first_other.start_t + 0.5).image
     assert calibrate.court_fit(other, H_true).score < 0.3
 
 
@@ -84,25 +85,38 @@ def test_cuts_keep_only_main_camera_shots(clip, out_dir):
     path, truth = clip
     calib = calibrate.Calibration.load(out_dir / "calibration.json")
     r = cuts.run(path, out_dir, calib, debug=True)
-    true_cuts = [s.start_t for s in truth[1:]]
-    assert len(r.cuts) == len(true_cuts)
-    for got, want in zip(r.cuts, true_cuts, strict=True):
-        assert abs(got - want) <= 1.5 / FPS
-    assert [s.kind for s in r.shots] == [s.kind for s in truth]
+
+    def assert_times(got, want):
+        assert len(got) == len(want), (got, want)
+        for g, w in zip(got, want, strict=True):
+            assert abs(g - w) <= 1.5 / FPS, (got, want)
+
+    assert_times(r.cuts, [s.start_t for s in truth if s.start_reason == "camera_cut"])
+    assert_times(r.jump_cuts, [s.start_t for s in truth if s.start_reason == "jump_cut"])
+    assert [(s.kind, s.start_reason) for s in r.shots] == [(s.kind, s.start_reason) for s in truth]
     # the zoomed main shot got its own homography, close to the truth
-    zoomed = r.shots[2]
-    assert zoomed.court_fit > 0.8
-    assert _corner_error(np.asarray(zoomed.homography), truth[2].H) < 3.0
+    k = next(i for i, s in enumerate(truth) if s.zoom != 1.0)
+    assert r.shots[k].court_fit > 0.8
+    assert _corner_error(np.asarray(r.shots[k].homography), truth[k].H) < 3.0
     assert (out_dir / "cuts_debug.mp4").stat().st_size > 0
     main_true = sum(s.end_t - s.start_t for s in truth if s.kind == "main")
     assert r.main_seconds == pytest.approx(main_true, abs=0.2)
 
 
+def test_jump_cuts_can_be_turned_off(clip, tmp_path):
+    path, truth = clip
+    calib = calibrate.Calibration(
+        frame_width=960, frame_height=540, points=[], homography=truth[0].H.tolist())
+    r = cuts.run(path, tmp_path, calib, detect_jump_cuts=False)
+    assert r.jump_cuts == []
+    assert all(s.start_reason != "jump_cut" for s in r.shots)
+
+
 def test_check_passes_on_main_shots(clip, out_dir):
     path, truth = clip
     calib = calibrate.Calibration.load(out_dir / "calibration.json")
-    # main shots filmed with the calibrated (unzoomed) camera: the first and the last
-    times = [(truth[0].start_t + truth[0].end_t) / 2, (truth[4].start_t + truth[4].end_t) / 2]
+    # main shots filmed with the calibrated (unzoomed) camera
+    times = [(s.start_t + s.end_t) / 2 for s in truth if s.kind == "main" and s.zoom == 1.0]
     r = calibrate.run_check(path, out_dir, calib, times=times)
     assert r.passed
     assert (out_dir / "check.png").exists()

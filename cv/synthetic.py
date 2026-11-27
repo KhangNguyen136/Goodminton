@@ -35,7 +35,8 @@ def broadcast_homography(width: int = 960, height: int = 540, zoom: float = 1.0,
 
 
 def render_court_frame(H: np.ndarray, width: int, height: int, rng: np.random.Generator,
-                       t: float, line_px: int = 3) -> np.ndarray:
+                       t: float, line_px: int = 3,
+                       player_offset: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
     img = np.empty((height, width, 3), np.uint8)
     img[:] = (70, 60, 55)  # hall floor
     # court surface
@@ -55,8 +56,8 @@ def render_court_frame(H: np.ndarray, width: int, height: int, rng: np.random.Ge
                   (40, 40, 40), 1)
     # two players moving
     for (cx, cy), phase, color in (((3.0, 2.5), 0.0, (30, 30, 200)), ((3.0, 10.5), 1.7, (200, 60, 30))):
-        x = cx + 1.8 * np.sin(1.3 * t + phase)
-        y = cy + 1.2 * np.cos(0.9 * t + phase)
+        x = cx + 1.8 * np.sin(1.3 * t + phase) + player_offset[0]
+        y = cy + 1.2 * np.cos(0.9 * t + phase) + player_offset[1]
         foot = geo.project(H, [(x, y)])[0]
         hgt = 0.16 * height if y < cm.NET_Y else 0.09 * height
         wdt = hgt * 0.35
@@ -85,10 +86,16 @@ class ShotSpec:
     duration: float
     zoom: float = 1.0
     shift: tuple[float, float] = (0.0, 0.0)
+    player_offset: tuple[float, float] = (0.0, 0.0)  # court meters added to player positions
+
+    def same_camera(self, other: ShotSpec) -> bool:
+        return (self.kind == other.kind == "main" and self.zoom == other.zoom
+                and self.shift == other.shift)
 
 
 DEFAULT_SHOTS = [
-    ShotSpec("main", 2.0),
+    ShotSpec("main", 3.0),
+    ShotSpec("main", 2.0, player_offset=(-1.6, 1.5)),  # jump cut: same camera, players moved
     ShotSpec("other", 1.2),
     ShotSpec("main", 2.0, zoom=1.03, shift=(6.0, -4.0)),  # main camera after a slight zoom
     ShotSpec("other", 1.2),
@@ -102,6 +109,8 @@ class TruthShot:
     end_t: float
     kind: str
     H: np.ndarray | None
+    start_reason: str  # video_start, camera_cut or jump_cut
+    zoom: float = 1.0
 
 
 def write_clip(path: Path, shots: list[ShotSpec] | None = None, width: int = 960, height: int = 540,
@@ -122,12 +131,19 @@ def write_clip(path: Path, shots: list[ShotSpec] | None = None, width: int = 960
             for _ in range(n):
                 t = frame_no / fps
                 if H is not None:
-                    img = render_court_frame(H, width, height, rng, t)
+                    img = render_court_frame(H, width, height, rng, t,
+                                             player_offset=spec.player_offset)
                 else:
                     img = render_other_frame(width, height, rng, t, seed=100 + k)
                 writer.write(img)
                 frame_no += 1
-            truth.append(TruthShot(start, frame_no / fps, spec.kind, H))
+            if k == 0:
+                reason = "video_start"
+            elif spec.same_camera(shots[k - 1]):
+                reason = "jump_cut"
+            else:
+                reason = "camera_cut"
+            truth.append(TruthShot(start, frame_no / fps, spec.kind, H, reason, spec.zoom))
     finally:
         writer.release()
     return truth

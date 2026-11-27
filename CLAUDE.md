@@ -47,13 +47,21 @@ Run outputs go to `cv/runs/<video name>/` (git-ignored).
 ## Status
 
 Milestone 1 (court model, click-to-calibrate, reprojection check, cut detection)
-is built and tested on synthetic clips only. Still to do: run it on a real BWF
-tour clip, and try the interactive click window by hand (tests use `--set`).
+is built, tested on synthetic clips, and run on the first BWF clip
+(`samples/bwf/dJsE8rE8cbo.mp4`, 80 s of a highlights video, git-ignored): court fit
+0.99, 0 camera cuts, 6 jump cuts matching the 6 scoreboard changes exactly.
+Still to do: try the interactive click window by hand (tests use `--set`), and a
+clip with real replays/close-ups to exercise the camera-cut filter.
+
+Segments in `segments.json` start at the video start, a camera cut or a jump cut
+(same camera, time skipped: highlight edits). Rally segmentation must never run
+across a segment boundary.
 
 Module map: `video_io.py` (the only decoder access, PyAV now, TorchCodec later),
 `geometry.py` (homographies), `stages/ingest.py`, `stages/calibrate.py`
-(line mask, court fit, line refinement, click tool, check), `stages/cuts.py`,
-`synthetic.py` (test clips).
+(line mask, court fit, line refinement, click tool, check), `stages/cuts.py`
+(camera cuts, segments), `stages/jump_cuts.py` (player-foreground overlap),
+`synthetic.py` (test clips, including a jump cut).
 
 ## Conventions
 

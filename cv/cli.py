@@ -138,17 +138,23 @@ def cuts(
     calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
     threshold: Annotated[float, typer.Option(help="ContentDetector threshold")] = 27.0,
     keep_fit: Annotated[float, typer.Option(help="Min court fit to keep a shot as main camera")] = 0.6,
+    jump_cuts: Annotated[bool, typer.Option(help="Split main shots at jump cuts")] = True,
+    jump_iou: Annotated[float, typer.Option(help="Max player overlap at a jump cut")] = 0.5,
     debug: Annotated[bool, typer.Option(help="Write cuts_debug.mp4")] = True,
 ) -> None:
-    """Detect camera cuts and keep only shots where the court model fits."""
+    """Detect camera cuts and jump cuts; keep only segments where the court model fits."""
     from stages import cuts as st
+    from stages.jump_cuts import JumpCutParams
 
     out_dir = _out(video, out)
     cal = _load_calibration(out_dir, calib)
-    r = st.run(video, out_dir, cal, threshold=threshold, keep_fit=keep_fit, debug=debug)
+    r = st.run(video, out_dir, cal, threshold=threshold, keep_fit=keep_fit,
+               jump=JumpCutParams(iou_cut=jump_iou), detect_jump_cuts=jump_cuts, debug=debug)
     for i, s in enumerate(r.shots, 1):
-        typer.echo(f"  {i:3d}  {s.start_t:8.2f} - {s.end_t:8.2f}s  {s.kind:<5}  fit {s.court_fit:.2f}")
-    typer.echo(f"{len(r.cuts)} cuts, {sum(s.kind == 'main' for s in r.shots)} main shots, "
+        typer.echo(f"  {i:3d}  {s.start_t:8.2f} - {s.end_t:8.2f}s  {s.kind:<5}  "
+                   f"fit {s.court_fit:.2f}  after {s.start_reason.replace('_', ' ')}")
+    typer.echo(f"{len(r.cuts)} camera cuts, {len(r.jump_cuts)} jump cuts, "
+               f"{sum(s.kind == 'main' for s in r.shots)} main segments, "
                f"{r.main_seconds:.1f}s of {r.total_seconds:.1f}s usable "
                f"({100 * r.usable_fraction:.0f}%) -> {out_dir / 'segments.json'}")
 
@@ -165,7 +171,8 @@ def m1(
     ingest(video, out_dir)
     if recalibrate or not (out_dir / "calibration.json").exists():
         calibrate(video, out_dir, t=t, points="corners", set_=None, refine=True)
-    cuts(video, out_dir, calib=None, threshold=27.0, keep_fit=0.6, debug=True)
+    cuts(video, out_dir, calib=None, threshold=27.0, keep_fit=0.6, jump_cuts=True, jump_iou=0.5,
+         debug=True)
     check(video, out_dir, calib=None, samples=8, threshold=0.6)
 
 
