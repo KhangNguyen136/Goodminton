@@ -70,3 +70,18 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 - **ffmpeg** converts the overlay video to H.264 so browsers can play it. The installed
   build uses x264 (GPL), run as a separate program: fine for development; for a product,
   use an LGPL build with a licensed H.264 encoder or a cloud transcoder.
+- **Corrections in the web page** take 5-10 s each (every edit starts a `uv run` subprocess
+  to rerun the stats). Fine for the MVP; the real backend would run stats in-process.
+
+## Not started (needs you)
+
+- **Mobile recording app** (React Native, PLAN.md): needs the Node/React Native toolchain
+  and a phone to test on. Not started: too costly to build blind. Until then, record with
+  the phone's camera app (1x lens, stabilization off, landscape, 60 fps if possible) and
+  upload through the web page.
+- **Proper backend pieces**: S3 storage, PostgreSQL, Celery/RQ + a GPU worker, tus
+  uploads, accounts. Worth it once more than one person uses it.
+- **Next.js web app** with the live overlay player, overlay picker and full correction
+  editor (hits, rally add/delete, player names).
+- **Shuttle in 3D** for real shot speeds and heights (the camera is ready and verified
+  against the net).

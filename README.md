@@ -20,9 +20,12 @@ uv run python -m cli court
 uv run python -m cli m1 ..\samples\bwf\VIDEO.mp4 --t 20   # ingest, click 4 corners, cuts, check
 ```
 
-Milestone 1 is done: court model, click-to-calibrate with a 3D camera, a
-reprojection check on the floor lines and the net height, and camera-cut plus
-jump-cut detection. Outputs go to `cv/runs/<video name>/`.
+The command-line pipeline MVP is done: court calibration with a 3D camera checked
+against the net, camera cuts and jump cuts, player tracking, shuttle tracking
+(TrackNetV3), hits and rallies, score from the next serve, stats, and an overlay video.
+`uv run python -m cli run VIDEO` runs everything after calibration. Outputs go to
+`cv/runs/<video name>/`. TrackNetV3 weights go in `cv/weights/tracknetv3/` (see
+cv/third_party/README.md).
 
 ## Quick start (web page)
 

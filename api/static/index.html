@@ -185,7 +185,7 @@ function showResults(m) {
     const b = (who, label) => `<button onclick="setWinner(${r.start_t}, ${who})">${label}</button>`;
     return `<tr><td>${i + 1}</td><td>${r.start_t.toFixed(1)} s</td><td>${r.touches}</td>` +
       `<td>${r.server}</td><td>${w}</td><td>${r.score_after ? r.score_after.near + "-" + r.score_after.far : ""}</td>` +
-      `<td>${b('"near"', "near won")} ${b('"far"', "far won")} ${r.confirmed ? b("null", "reset") : ""}</td></tr>`;
+      `<td>${b("'near'", "near won")} ${b("'far'", "far won")} ${r.confirmed ? b("null", "reset") : ""}</td></tr>`;
   }).join("");
   $("rallies").innerHTML = `<tr><th>#</th><th>Start</th><th>Touches</th><th>Server</th>` +
     `<th>Winner</th><th>Score (near-far)</th><th>Correct it</th></tr>` + rows;
