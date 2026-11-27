@@ -40,6 +40,9 @@ uv run python -m cli --help   # CLI
 uv run python -m cli court    # print the court keypoints
 uv run python -m cli synth    # write samples/synthetic/clip.mp4 (known cuts and homographies)
 uv run python -m cli m1 VIDEO --t 12.5   # milestone 1: ingest, click-calibrate, cuts, check
+uv run python -m cli players VIDEO       # milestone 2: detect and track both players
+uv run python -m cli label-feet VIDEO    # click feet on 20 frames (ground truth)
+uv run python -m cli players-eval VIDEO  # player position error vs the clicks
 ```
 
 Run outputs go to `cv/runs/<video name>/` (git-ignored).
@@ -50,8 +53,64 @@ Milestone 1 (court model, click-to-calibrate, reprojection check, cut detection)
 is built, tested on synthetic clips, and run on the first BWF clip
 (`samples/bwf/dJsE8rE8cbo.mp4`, 80 s of a highlights video, git-ignored): court fit
 0.99, 0 camera cuts, 6 jump cuts matching the 6 scoreboard changes exactly.
-Still to do: try the interactive click window by hand (tests use `--set`), and a
-clip with real replays/close-ups to exercise the camera-cut filter.
+The click window has been tried by hand and works (guide banner, loupe, right-click/
+Backspace/Ctrl+Z undo).
+
+3D camera and net check: calibration also recovers the 3D camera (focal length and
+pose from the floor homography, square pixels, principal point at the center; see
+`geometry.Camera`). The floor pins the focal length to about 1%. The net (1.55 m at
+the posts) is the independent check of heights: `check` measures the net's height
+through the camera and passes within 10 cm. First clip: net measured 1.60 m (+5 cm,
+the same in all 7 segments), camera 6.8 m high, 21 m behind the near baseline. This
+is the camera that shuttle heights and speeds will use.
+
+Milestone 2 (player detection and tracking) is in progress: `cli players VIDEO`
+detects people with RF-DETR Small (`detectors.py`, Apache 2.0, device picked at run
+time), keeps feet within the court plus 1.5 m, and tracks one player per half of the
+court (`stages/players.py`; our own matching, ByteTrack left supervision in 0.32).
+Outputs `players.parquet`, `players.json` (coverage, tracks, distance moved) and
+`players_debug.mp4` (boxes plus minimap). Ground truth: `cli label-feet VIDEO` (20
+frames: 10 evenly spread, 10 where the raw foot point jumps most; click each player's
+feet in any order, the side of the net decides which player), then
+`cli players-eval VIDEO` for the error in cm, typical and hard frames reported apart.
+On the dev CPU, RF-DETR Small costs about 0.3 to 0.45 s per frame, so 15 fps is
+about 5 to 7 s of compute per video second; Nano is about twice as fast.
+
+First clip (80 s, 7 segments, 1202 frames at 15 fps, 9 min on CPU): near player found
+in 100% of frames, far player in 98%, one track per segment each, officials and crowd
+always rejected; each player moved ~120 m (1.5 m/s).
+
+Foot point: box bottom center, lifted by 4% of box height (the bottom edge is the front
+of the shoes). Jumps are frequent in badminton and push the foot point away from the
+camera (a 40 cm jump reads as ~1.7 m in this view): a short bump of the box bottom
+above the take-off-to-landing line is marked airborne and bridged with a straight line
+from take-off to landing. Then median + mean smoothing over 5 frames. All of this
+reruns from the saved boxes with `cli players VIDEO --resmooth` (seconds, no detection).
+
+Hidden players (cheap handling, by choice): a foot point inside a closer player's box
+on a box shorter than 85% of that player's usual height is a cut-off box and not
+trusted; gaps up to 1.5 s (missed or hidden) are filled with a straight line from the
+last position seen to the next (`filled` column). First clip: far player 25 frames
+hidden, 45 filled.
+
+Against 28 hand-clicked frames (`label-feet`, `players-eval`): near player 28/28 found,
+median 19 cm, 90% under 35 cm; far player 28/28 found, median 34 cm, 90% under 58 cm,
+jump frames 36 cm (were 116 cm raw), filled or hidden frames 64 cm. The 4% lift and
+the jump thresholds were chosen on these same clicks, so confirm them on another clip.
+
+Known issues, to improve later:
+- Hidden players: a straight-line fill is off by tens of cm mid-gap, and gaps over
+  1.5 s stay empty. The hidden-box rule fixes visibly cut-off boxes but showed no
+  measurable gain on the 28 clicks. Better: pose keypoints (hips, knees) or appearance
+  matching. Matters more for doubles.
+- A jump that maps more than 1.5 m behind the baseline is filtered out by the court
+  margin before the tracker sees it (then filled if short).
+- Distance moved is sensitive to smoothing; treat it as an estimate.
+
+The working sample is the first clip (`dJsE8rE8cbo`). ShuttleSet labels for 3 matches
+are also in `samples/shuttleset/` (MIT, with `shuttleset.py` and `cli labels`), but
+those full-match broadcasts cut to player close-ups and replays a lot, so the user
+chose not to use them for now.
 
 Segments in `segments.json` start at the video start, a camera cut or a jump cut
 (same camera, time skipped: highlight edits). Rally segmentation must never run
@@ -61,7 +120,10 @@ Module map: `video_io.py` (the only decoder access, PyAV now, TorchCodec later),
 `geometry.py` (homographies), `stages/ingest.py`, `stages/calibrate.py`
 (line mask, court fit, line refinement, click tool, check), `stages/cuts.py`
 (camera cuts, segments), `stages/jump_cuts.py` (player-foreground overlap),
-`synthetic.py` (test clips, including a jump cut).
+`synthetic.py` (test clips, including a jump cut), `shuttleset.py` (ground-truth
+labels), `stages/labels.py` (label alignment check), `detectors.py` (person detector
+interface), `stages/players.py` (player tracking), `stages/feet_labels.py` (feet click
+tool and player evaluation).
 
 ## Conventions
 

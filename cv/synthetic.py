@@ -34,6 +34,19 @@ def broadcast_homography(width: int = 960, height: int = 540, zoom: float = 1.0,
     return geo.fit_homography(corners_court, corners_img)
 
 
+PLAYER_COLORS = ((30, 30, 200), (200, 60, 30))  # BGR: near player red, far player blue
+
+
+def player_positions(t: float, player_offset: tuple[float, float] = (0.0, 0.0)
+                     ) -> list[tuple[float, float]]:
+    """Feet of the near and far player in court meters at clip time t."""
+    out = []
+    for (cx, cy), phase in (((3.0, 2.5), 0.0), ((3.0, 10.5), 1.7)):
+        out.append((cx + 1.8 * np.sin(1.3 * t + phase) + player_offset[0],
+                    cy + 1.2 * np.cos(0.9 * t + phase) + player_offset[1]))
+    return out
+
+
 def render_court_frame(H: np.ndarray, width: int, height: int, rng: np.random.Generator,
                        t: float, line_px: int = 3,
                        player_offset: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
@@ -55,9 +68,7 @@ def render_court_frame(H: np.ndarray, width: int, height: int, rng: np.random.Ge
     cv2.rectangle(img, (int(l[0]), int(l[1] - lift)), (int(r[0]), int(r[1] - lift * 0.4)),
                   (40, 40, 40), 1)
     # two players moving
-    for (cx, cy), phase, color in (((3.0, 2.5), 0.0, (30, 30, 200)), ((3.0, 10.5), 1.7, (200, 60, 30))):
-        x = cx + 1.8 * np.sin(1.3 * t + phase) + player_offset[0]
-        y = cy + 1.2 * np.cos(0.9 * t + phase) + player_offset[1]
+    for (x, y), color in zip(player_positions(t, player_offset), PLAYER_COLORS, strict=True):
         foot = geo.project(H, [(x, y)])[0]
         hgt = 0.16 * height if y < cm.NET_Y else 0.09 * height
         wdt = hgt * 0.35
@@ -111,6 +122,7 @@ class TruthShot:
     H: np.ndarray | None
     start_reason: str  # video_start, camera_cut or jump_cut
     zoom: float = 1.0
+    player_offset: tuple[float, float] = (0.0, 0.0)
 
 
 def write_clip(path: Path, shots: list[ShotSpec] | None = None, width: int = 960, height: int = 540,
@@ -143,7 +155,8 @@ def write_clip(path: Path, shots: list[ShotSpec] | None = None, width: int = 960
                 reason = "jump_cut"
             else:
                 reason = "camera_cut"
-            truth.append(TruthShot(start, frame_no / fps, spec.kind, H, reason, spec.zoom))
+            truth.append(TruthShot(start, frame_no / fps, spec.kind, H, reason, spec.zoom,
+                                   spec.player_offset))
     finally:
         writer.release()
     return truth

@@ -53,10 +53,24 @@ class Calibration(BaseModel):
     refined: bool = False
     point_rms_px: float | None = None  # clicked points vs final H
     court_fit: float | None = None
+    # 3D camera (square pixels, principal point at the center), see geometry.Camera
+    focal_px: float | None = None  # at frame_width x frame_height
+    camera_center_m: list[float] | None = None  # x, y, height above the floor
+    net_fit: float | None = None  # fraction of the projected net tape on a white pixel
+    net_offset_px: float | None = None  # median (tape in image - model) vertical offset
+    net_height_error_m: float | None = None  # net height as measured minus 1.55 m
 
     @property
     def H(self) -> np.ndarray:
         return np.asarray(self.homography, dtype=np.float64)
+
+    def camera(self, width: int | None = None, height: int | None = None) -> geo.Camera:
+        """3D camera for frames of width x height (default: the calibration frame)."""
+        size = (width or self.frame_width, height or self.frame_height)
+        f = None
+        if self.focal_px is not None:
+            f = self.focal_px * size[0] / self.frame_width
+        return geo.camera_from_homography(self.H_for(*size), size, f)
 
     def H_for(self, width: int, height: int) -> np.ndarray:
         return geo.scale_homography(self.H, (self.frame_width, self.frame_height), (width, height))
@@ -356,7 +370,11 @@ def draw_court(
     color: tuple[int, int, int] = (0, 255, 255),
     thickness: int = 2,
     net: bool = True,
+    camera: geo.Camera | None = None,
+    net_color: tuple[int, int, int] = (255, 0, 255),
 ) -> Image:
+    """Court lines (colored by fit if given) and the net's floor line; with a camera, also
+    the net posts and the net tape in 3D."""
     out = img.copy()
     height, width = out.shape[:2]
     support = {s.name: s.support for s in fit.segments} if fit else {}
@@ -364,6 +382,16 @@ def draw_court(
         c = _fit_color(support[name]) if name in support else color
         for piece in _polyline_pieces(H, pts, width, height):
             cv2.polylines(out, [np.round(piece).astype(np.int32)], False, c, thickness, cv2.LINE_AA)
+    if camera is not None:
+        uv = camera.project3d(net_tape_points(0.1))
+        if np.isfinite(uv).all():
+            cv2.polylines(out, [np.round(uv).astype(np.int32)], False, net_color, thickness,
+                          cv2.LINE_AA)
+        for x in (0.0, cm.COURT_WIDTH):
+            ab = camera.project3d([(x, cm.NET_Y, 0.0), (x, cm.NET_Y, cm.NET_HEIGHT_POSTS)])
+            if np.isfinite(ab).all():
+                a, b = np.round(ab).astype(int)
+                cv2.line(out, tuple(a), tuple(b), net_color, thickness, cv2.LINE_AA)
     if net:
         pts = geo.sample_segment(cm.NET_SEGMENT.start, cm.NET_SEGMENT.end, 0.25)
         for piece in _polyline_pieces(H, pts, width, height):
@@ -438,6 +466,122 @@ def calibrate_frame(
 
 
 # ---------------------------------------------------------------------------
+# 3D camera and the net check
+#
+# The floor homography implies a focal length and pose (geometry.camera_from_homography).
+# The net is the one object of known height in every frame, so it checks the camera's
+# vertical scale: the projected net tape (1.55 m at the posts, 1.524 m in the middle)
+# must land on the white tape in the image. Heights, and so shuttle speeds, are only as
+# good as this check.
+
+
+def net_tape_points(step_m: float = 0.05) -> np.ndarray:
+    """3D points along the middle of the net tape, post to post."""
+    x = np.arange(0.0, cm.COURT_WIDTH + 1e-9, step_m)
+    z = cm.net_height(x) - cm.NET_TAPE_WIDTH / 2
+    return np.column_stack([x, np.full_like(x, cm.NET_Y), z])
+
+
+_NET_PTS = net_tape_points()
+
+
+NET_HEIGHT_TOL_M = 0.10  # the net check passes if the measured net height is this close
+
+
+@dataclass
+class NetFit:
+    score: float  # fraction of in-frame tape samples within tol of a white pixel
+    offset_px: float | None  # median vertical offset (tape band center - model), + = lower
+    n_samples: int
+    # Net height as this camera measures it (tape band center + half the tape, at the
+    # posts) minus the 1.55 m it should be. The camera's height error at the net.
+    height_error_m: float | None = None
+
+    @property
+    def passed(self) -> bool:
+        return self.height_error_m is not None and abs(self.height_error_m) <= NET_HEIGHT_TOL_M
+
+
+def net_fit(img: Image, cam: geo.Camera, *, mask: np.ndarray | None = None,
+            tol_px: float | None = None, search_px: int | None = None) -> NetFit:
+    """Look straight up and down from each projected tape sample for the nearest
+    white-line pixel. Players in front of the net lower the score; that is fine."""
+    height, width = img.shape[:2]
+    if mask is None:
+        mask = line_mask(img)
+    tol = tol_px if tol_px is not None else default_tol_px(width)
+    R = search_px or max(10, round(width / 48))
+    # Far court lines run just below the net in a broadcast view: erase the floor lines
+    # (as this camera sees them) so they are not mistaken for the tape.
+    floor = np.zeros(mask.shape, np.uint8)
+    for _, pts in _SAMPLES_REFINE:
+        for piece in _polyline_pieces(cam.H, pts, width, height):
+            cv2.polylines(floor, [np.round(piece).astype(np.int32)], False, 1,
+                          max(3, round(1.5 * tol)))
+    mask = mask & (floor == 0)
+    uv = cam.project3d(_NET_PTS)
+    ok = np.isfinite(uv).all(axis=1)
+    ok &= (uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= R) & (uv[:, 1] < height - R)
+    if not ok.any():
+        return NetFit(0.0, None, 0)
+    ij = np.round(uv[ok]).astype(int)
+    offs = np.arange(-R, R + 1)
+    cols = mask[ij[:, 1][:, None] + offs[None, :], ij[:, 0][:, None]]  # (n, 2R+1)
+    found = cols.any(axis=1)
+    dist = np.where(cols, np.abs(offs)[None, :], 10**6).argmin(axis=1)
+    nearest = offs[dist]
+    hit = found & (np.abs(nearest) <= tol)
+    # Center of the white band containing the nearest pixel: where the tape really is.
+    centers = []
+    for k in np.nonzero(found)[0]:
+        lo = hi = dist[k]
+        while lo > 0 and cols[k, lo - 1]:
+            lo -= 1
+        while hi < 2 * R and cols[k, hi + 1]:
+            hi += 1
+        centers.append(offs[(lo + hi) // 2] + ((lo + hi) % 2) / 2)
+    if not centers:
+        return NetFit(float(hit.mean()), None, int(ok.sum()))
+    offset = float(np.median(centers))
+    # Pixels per meter of height at the net, to turn the pixel offset into meters.
+    P = _NET_PTS[ok][found]
+    up = cam.project3d(P + [0, 0, 0.1])[:, 1] - cam.project3d(P)[:, 1]  # negative: up
+    px_per_m = float(np.median(-up / 0.1))
+    return NetFit(float(hit.mean()), offset, int(ok.sum()),
+                  height_error_m=-offset / px_per_m if px_per_m > 0 else None)
+
+
+def fit_camera(img: Image, H: np.ndarray, *, mask: np.ndarray | None = None,
+               f_init: float | None = None) -> tuple[geo.Camera, CourtFit, NetFit]:
+    """Camera from the floor, checked against the net. Starts from the f implied by H (or
+    f_init) and searches +-25% around it for the best floor fit: a wrong f bends the court
+    lines, which pins f to about 1%. The net is not used to choose f (it moves only a few
+    pixels per 10% of f); it is the independent check of heights."""
+    size = (img.shape[1], img.shape[0])
+    if mask is None:
+        mask = line_mask(img)
+    f0 = f_init or geo.focal_from_homography(H, size)
+    grid = (f0 * np.geomspace(0.8, 1.25, 31) if f0
+            else max(size) * np.geomspace(0.4, 6.0, 61))
+    best = None
+
+    def consider(f: float) -> None:
+        nonlocal best
+        cam = geo.camera_from_homography(H, size, float(f))
+        floor = court_fit(img, cam.H, mask=mask)
+        key = floor.score + 0.05 * floor.centering
+        if best is None or key > best[0]:
+            best = (key, float(f), cam, floor)
+
+    for f in grid:
+        consider(f)
+    for f in best[1] * np.geomspace(0.985, 1.015, 11):  # finer step around the best
+        consider(f)
+    _, _, cam, floor = best
+    return cam, floor, net_fit(img, cam, mask=mask)
+
+
+# ---------------------------------------------------------------------------
 # Interactive click tool
 
 
@@ -446,7 +590,52 @@ POINT_SETS = {
     "all": sorted(cm.KEYPOINTS, key=lambda n: (cm.KEYPOINTS[n].y, cm.KEYPOINTS[n].x)),
 }
 
-HELP = "click: place | drag: move | s: skip | n/p: next/prev point | u: undo | r: refine on/off | Enter: save | Esc: quit"
+HELP = [
+    "LEFT CLICK: place point  |  drag a point: move it  |  RIGHT CLICK / Backspace / Ctrl+Z / u: undo",
+    "n / p: next / previous point  |  c: clear all  |  r: line snapping on/off  |  ENTER: save  |  Esc: quit",
+]
+BANNER_H = 92
+
+
+def describe_point(name: str) -> str:
+    """'near_baseline__left_doubles' -> plain words for the click guide."""
+    words = {
+        "near": "NEAR (closest to camera)", "far": "FAR (top of picture)",
+        "left": "LEFT", "right": "RIGHT", "center": "CENTER",
+        "baseline": "baseline", "doubles": "doubles sideline (outer)",
+        "singles": "singles sideline (inner)", "short": "short service line",
+        "long": "long service line", "service": "", "net": "net line",
+    }
+    parts = []
+    for half in name.split("__"):
+        parts.append(" ".join(w for w in (words.get(t, t) for t in half.split("_")) if w))
+    return "  x  ".join(parts)
+
+
+def _screen_size() -> tuple[int, int]:
+    """Usable screen size in window-coordinate pixels (taskbar and title bar excluded)."""
+    try:
+        import ctypes
+
+        u32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        return int(u32.GetSystemMetrics(16)), int(u32.GetSystemMetrics(17))  # SM_C[XY]FULLSCREEN
+    except (ImportError, AttributeError, OSError):  # not Windows
+        return 1600, 900
+
+
+def _loupe(img: Image, u: float, v: float, scale: float, zoom: int = 4, half: int = 22) -> Image:
+    """Zoomed crop around (u, v) in full-res pixels, with a crosshair."""
+    r = max(4, round(half / max(scale, 1e-6) / zoom * 2))  # source radius in full-res px
+    cu, cv_ = round(u), round(v)
+    pad = cv2.copyMakeBorder(img, r, r, r, r, cv2.BORDER_CONSTANT, value=(0, 0, 0))
+    crop = pad[cv_ : cv_ + 2 * r + 1, cu : cu + 2 * r + 1]
+    size = 2 * half * zoom // 2 * 2 + 1
+    big = cv2.resize(crop, (size, size), interpolation=cv2.INTER_NEAREST)
+    c = size // 2
+    cv2.line(big, (c, 0), (c, size - 1), (0, 255, 255), 1)
+    cv2.line(big, (0, c), (size - 1, c), (0, 255, 255), 1)
+    cv2.rectangle(big, (0, 0), (size - 1, size - 1), (255, 255, 255), 1)
+    return big
 
 
 def click_points(
@@ -454,15 +643,36 @@ def click_points(
     names: list[str],
     initial: dict[str, tuple[float, float]] | None = None,
     window: str = "calibrate",
-    max_display: tuple[int, int] = (1600, 900),
+    max_display: tuple[int, int] | None = None,
 ) -> tuple[dict[str, tuple[float, float]], bool] | None:
     """OpenCV window to place court keypoints on a frame. Returns (points in px, refine) or
     None if the user quits."""
     height, width = img.shape[:2]
-    scale = min(1.0, max_display[0] / width, max_display[1] / height)
+    sw, sh = max_display or _screen_size()
+    scale = min(1.0, (sw - 20) / width, (sh - 20 - BANNER_H) / height)
     placed: dict[str, tuple[float, float]] = dict(initial or {})
     history: list[str] = []
-    state = {"idx": 0, "drag": None, "refine": True, "dirty": True}
+    state = {"idx": 0, "drag": None, "refine": True, "dirty": True, "mouse": None}
+
+    print("Calibration window open. Click the court points in the order shown at the top.")
+    for i, n in enumerate(names, 1):
+        print(f"  {i}. {describe_point(n)}")
+    print("Undo: right click, Backspace, Ctrl+Z or u. Save: Enter. Quit: Esc.")
+
+    def undo(at: tuple[float, float] | None = None) -> None:
+        target = None
+        if at is not None:
+            near = [n for n, (pu, pv) in placed.items()
+                    if np.hypot(pu - at[0], pv - at[1]) * scale < 12]
+            target = near[0] if near else None
+        if target is None and history:
+            target = history[-1]
+        if target is None:
+            return
+        placed.pop(target, None)
+        if target in history:
+            history.remove(target)
+        state["idx"] = names.index(target)
 
     def next_unplaced(start: int) -> int:
         for k in range(len(names)):
@@ -474,8 +684,18 @@ def click_points(
     state["idx"] = next_unplaced(0)
 
     def on_mouse(event, x, y, flags, param):
-        u, v = x / scale, y / scale
-        if event == cv2.EVENT_LBUTTONDOWN:
+        u, v = x / scale, (y - BANNER_H) / scale
+        inside = 0 <= u < width and 0 <= v < height
+        state["mouse"] = (u, v) if inside else None
+        if event == cv2.EVENT_MOUSEMOVE:
+            state["dirty"] = True
+        if not inside and not state["drag"]:
+            return
+        u, v = min(max(u, 0.0), width - 1.0), min(max(v, 0.0), height - 1.0)
+        if event == cv2.EVENT_RBUTTONDOWN:
+            undo((u, v))
+            state["dirty"] = True
+        elif event == cv2.EVENT_LBUTTONDOWN:
             near = [n for n, (pu, pv) in placed.items() if np.hypot(pu - u, pv - v) * scale < 10]
             if near:
                 state["drag"] = near[0]
@@ -496,33 +716,74 @@ def click_points(
     cv2.setMouseCallback(window, on_mouse)
     mask = line_mask(img)
     view = img
+    fit_cache: dict = {"key": None, "base": None, "status": ""}
     try:
         while True:
             if state["dirty"]:
-                view = img.copy()
-                status = f"{len(placed)} points"
-                if len(placed) >= 4:
-                    try:
-                        H = fit_from_points(placed)
-                        if state["refine"]:
-                            H, fit = refine_homography(img, H, mask=mask)
-                        else:
-                            fit = court_fit(img, H, mask=mask)
-                        view = draw_court(view, H, fit=fit)
-                        status += f" | court fit {fit.score:.2f} | refine {'on' if state['refine'] else 'off'}"
-                    except ValueError as e:
-                        status += f" | {e}"
-                draw_points(view, placed)
-                view = cv2.resize(view, None, fx=scale, fy=scale) if scale < 1 else view
-                diag = court_diagram(names[state["idx"]], set(placed))
+                # The court fit is slow; redo it only when the points change, not on mouse moves.
+                key_pts = (tuple(sorted(placed.items())), state["refine"])
+                if fit_cache["key"] != key_pts:
+                    base = img.copy()
+                    status = f"{len(placed)} of {len(names)} points placed"
+                    if len(placed) >= 4:
+                        try:
+                            H = fit_from_points(placed)
+                            if state["refine"]:
+                                H, fit = refine_homography(img, H, mask=mask)
+                            else:
+                                fit = court_fit(img, H, mask=mask)
+                            base = draw_court(base, H, fit=fit)
+                            status += (f"  |  court fit {fit.score:.2f} (aim for 0.9+)  |  "
+                                       f"snapping {'on' if state['refine'] else 'off'}"
+                                       "  |  press ENTER to save")
+                        except ValueError as e:
+                            status += f"  |  {e}"
+                    draw_points(base, placed)
+                    fit_cache.update(key=key_pts, base=base, status=status)
+                frame = fit_cache["base"]
+                frame = cv2.resize(frame, None, fx=scale, fy=scale,
+                                   interpolation=cv2.INTER_AREA) if scale < 1 else frame.copy()
+                banner = np.full((BANNER_H, frame.shape[1], 3), 30, np.uint8)
+                nxt = names[state["idx"]]
+                if nxt in placed and len(placed) >= len(names):
+                    step = "All points placed. Drag to adjust, then press ENTER to save."
+                else:
+                    step = (f"Point {state['idx'] + 1} of {len(names)}: click the "
+                            f"{describe_point(nxt)} corner")
+                cv2.putText(banner, step, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
+                            (0, 255, 255), 2, cv2.LINE_AA)
+                cv2.putText(banner, fit_cache["status"], (10, 50), cv2.FONT_HERSHEY_SIMPLEX,
+                            0.5, (255, 255, 255), 1, cv2.LINE_AA)
+                for i, line in enumerate(HELP):
+                    cv2.putText(banner, line, (10, 68 + 18 * i), cv2.FONT_HERSHEY_SIMPLEX,
+                                0.45, (180, 180, 180), 1, cv2.LINE_AA)
+                diag = court_diagram(nxt, set(placed), scale=12.0)
                 dh, dw = diag.shape[:2]
-                view[8 : 8 + dh, view.shape[1] - dw - 8 : view.shape[1] - 8] = diag
-                draw_label(view, f"next: {names[state['idx']].replace('__', ' / ')}", (10, 28))
-                draw_label(view, status, (10, 54), 0.55)
-                draw_label(view, HELP, (10, view.shape[0] - 12), 0.45)
+                if dh + 8 < frame.shape[0] and dw + 8 < frame.shape[1]:
+                    frame[8 : 8 + dh, frame.shape[1] - dw - 8 : frame.shape[1] - 8] = diag
+                if state["mouse"] is not None:
+                    lp = _loupe(img, *state["mouse"], scale)
+                    lh, lw = lp.shape[:2]
+                    mx = state["mouse"][0] * scale
+                    x0 = 8 if mx > frame.shape[1] / 2 else frame.shape[1] - lw - 8
+                    y0 = frame.shape[0] - lh - 8
+                    if y0 > 0:
+                        frame[y0 : y0 + lh, x0 : x0 + lw] = lp
+                view = np.vstack([banner, frame])
                 state["dirty"] = False
             cv2.imshow(window, view)
-            key = cv2.waitKey(30) & 0xFF
+            key_full = cv2.waitKeyEx(30)
+            key = key_full & 0xFF if key_full != -1 else 255
+            if key in (8, 26):  # Backspace, Ctrl+Z
+                undo()
+                state["dirty"] = True
+                continue
+            if key == ord("c"):
+                placed.clear()
+                history.clear()
+                state["idx"] = 0
+                state["dirty"] = True
+                continue
             if cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
                 return None  # window closed with its X button
             if key == 27:  # Esc
@@ -538,10 +799,8 @@ def click_points(
                 state["idx"] = (state["idx"] + 1) % len(names)
             elif key == ord("p"):
                 state["idx"] = (state["idx"] - 1) % len(names)
-            elif key == ord("u") and history:
-                name = history.pop()
-                placed.pop(name, None)
-                state["idx"] = names.index(name)
+            elif key == ord("u"):
+                undo()
             elif key == ord("r"):
                 state["refine"] = not state["refine"]
             else:
@@ -587,6 +846,10 @@ def run(
     errs = geo.reprojection_errors(
         H, [cm.KEYPOINTS[n].xy for n in names], [points_px[n] for n in names]
     )
+    try:
+        cam, _, net = fit_camera(img, H)
+    except ValueError:
+        cam, net = None, None
     calib = Calibration(
         frame_width=width,
         frame_height=height,
@@ -597,13 +860,22 @@ def run(
         refined=refined,
         point_rms_px=float(np.sqrt(np.mean(errs**2))),
         court_fit=fit.score,
+        focal_px=cam.f if cam else None,
+        camera_center_m=[round(float(v), 3) for v in cam.center] if cam else None,
+        net_fit=net.score if net else None,
+        net_offset_px=net.offset_px if net else None,
+        net_height_error_m=net.height_error_m if net else None,
     )
     calib.save(out_dir / "calibration.json")
 
-    view = draw_court(img, H, fit=fit)
+    view = draw_court(img, H, fit=fit, camera=cam)
     draw_points(view, points_px)
+    net_txt = ""
+    if cam and net and net.height_error_m is not None:
+        net_txt = (f"  net {cm.NET_HEIGHT_POSTS + net.height_error_m:.2f}m "
+                   f"({'ok' if net.passed else 'CHECK'})  camera {cam.center[2]:.1f}m high")
     draw_label(view, f"court fit {fit.score:.2f}  point rms {calib.point_rms_px:.1f}px  "
-                     f"refined {refined}  t={frame.t:.2f}s")
+                     f"refined {refined}  t={frame.t:.2f}s{net_txt}")
     cv2.imwrite(str(out_dir / "calibration.png"), view)
     return calib
 
@@ -613,6 +885,9 @@ class FrameCheck(BaseModel):
     court_fit: float
     coverage: float
     mean_dist_px: float
+    net_fit: float | None = None
+    net_height_error_m: float | None = None
+    focal_px: float | None = None
 
 
 class CheckResult(BaseModel):
@@ -620,6 +895,9 @@ class CheckResult(BaseModel):
     point_rms_px: float | None
     frames: list[FrameCheck]
     median_fit: float
+    median_net_fit: float | None = None
+    median_net_height_error_m: float | None = None
+    net_passed: bool | None = None  # |median net height error| <= NET_HEIGHT_TOL_M
     passed: bool
     threshold: float
 
@@ -657,18 +935,38 @@ def run_check(
             H = geo.scale_homography(np.asarray(H_shot), (calib.frame_width, calib.frame_height), size)
         else:
             H = calib.H_for(*size)
-        fit = court_fit(img, H)
+        mask = line_mask(img)
+        fit = court_fit(img, H, mask=mask)
+        try:  # each shot may be zoomed differently, so fit its own focal length
+            f_init = calib.focal_px * size[0] / calib.frame_width if calib.focal_px else None
+            cam, _, net = fit_camera(img, H, mask=mask, f_init=f_init)
+        except ValueError:
+            cam, net = None, None
         checks.append(FrameCheck(t=frame.t, court_fit=fit.score, coverage=fit.coverage,
-                                 mean_dist_px=fit.mean_dist_px))
-        tile = draw_court(img, H, fit=fit)
-        draw_label(tile, f"t={frame.t:.1f}s fit {fit.score:.2f}", (10, 40), 1.2)
-        tiles.append(cv2.resize(tile, (480, int(480 * img.shape[0] / img.shape[1]))))
+                                 mean_dist_px=fit.mean_dist_px,
+                                 net_fit=net.score if net else None,
+                                 net_height_error_m=net.height_error_m if net else None,
+                                 focal_px=cam.f if cam else None))
+        tile = draw_court(img, H, fit=fit, camera=cam, thickness=3)
+        tile = cv2.resize(tile, (640, int(640 * img.shape[0] / img.shape[1])),
+                          interpolation=cv2.INTER_AREA)
+        net_txt = ""
+        if net and net.height_error_m is not None:
+            net_txt = f" net {cm.NET_HEIGHT_POSTS + net.height_error_m:.2f}m"
+        draw_label(tile, f"t={frame.t:.1f}s fit {fit.score:.2f}{net_txt}", (10, 28), 0.7)
+        tiles.append(tile)
     median = float(np.median([c.court_fit for c in checks])) if checks else 0.0
+    nets = [c.net_fit for c in checks if c.net_fit is not None]
+    errs = [c.net_height_error_m for c in checks if c.net_height_error_m is not None]
+    net_err = float(np.median(errs)) if errs else None
     result = CheckResult(
         calibration_fit=calib.court_fit,
         point_rms_px=calib.point_rms_px,
         frames=checks,
         median_fit=median,
+        median_net_fit=float(np.median(nets)) if nets else None,
+        median_net_height_error_m=net_err,
+        net_passed=None if net_err is None else abs(net_err) <= NET_HEIGHT_TOL_M,
         passed=median >= threshold,
         threshold=threshold,
     )

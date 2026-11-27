@@ -15,4 +15,9 @@ cd cv
 uv sync
 uv run pytest
 uv run python -m cli court
+uv run python -m cli m1 ..\samples\bwf\VIDEO.mp4 --t 20   # ingest, click 4 corners, cuts, check
 ```
+
+Milestone 1 is done: court model, click-to-calibrate with a 3D camera, a
+reprojection check on the floor lines and the net height, and camera-cut plus
+jump-cut detection. Outputs go to `cv/runs/<video name>/`.

@@ -16,6 +16,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
+import numpy as np
+
 # Overall court (doubles)
 COURT_LENGTH = 13.40
 COURT_WIDTH = 6.10
@@ -29,6 +31,15 @@ DOUBLES_LONG_SERVICE_FROM_BASELINE = 0.76
 LINE_WIDTH = 0.04
 NET_HEIGHT_CENTER = 1.524
 NET_HEIGHT_POSTS = 1.55
+NET_TAPE_WIDTH = 0.075  # white tape folded over the top cord
+
+
+def net_height(x):
+    """Height of the net top at x: 1.55 m at the posts (on the doubles sidelines),
+    sagging linearly to 1.524 m in the middle."""
+    x = np.asarray(x, float)
+    sag = 1 - np.abs(x - COURT_WIDTH / 2) / (COURT_WIDTH / 2)
+    return NET_HEIGHT_POSTS + (NET_HEIGHT_CENTER - NET_HEIGHT_POSTS) * np.clip(sag, 0, 1)
 
 Side = Literal["near", "far"]
 

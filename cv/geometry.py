@@ -80,6 +80,97 @@ def scale_homography(H: Array, from_size: tuple[int, int], to_size: tuple[int, i
     return S @ H
 
 
+# ---------------------------------------------------------------------------
+# 3D camera from the floor homography
+#
+# World frame: court meters x, y on the floor (as above) and z up. A pinhole camera with
+# square pixels and the principal point at the image center has K = [[f,0,cx],[0,f,cy],
+# [0,0,1]], and its floor homography is H ~ K [r1 r2 t]. That fixes f (two constraints
+# from r1 . r2 = 0 and |r1| = |r2|) and then the pose. f is the weak part: with the
+# sidelines nearly vertical and the baselines nearly horizontal in a broadcast view, the
+# constraints are poorly conditioned, so the net (known height) is used to check and
+# correct it; see stages/calibrate.py.
+
+
+class Camera:
+    def __init__(self, K: Array, R: Array, t: Array, size: tuple[int, int]):
+        self.K, self.R, self.t, self.size = K, R, t.reshape(3), size
+
+    @property
+    def f(self) -> float:
+        return float(self.K[0, 0])
+
+    @property
+    def center(self) -> Array:
+        """Camera position in court meters (z = height above the floor)."""
+        return -self.R.T @ self.t
+
+    @property
+    def H(self) -> Array:
+        """Floor homography of this camera."""
+        H = self.K @ np.column_stack([self.R[:, 0], self.R[:, 1], self.t])
+        return H / H[2, 2]
+
+    def project3d(self, pts) -> Array:
+        """Court points (x, y, z) in meters -> pixels. Points behind the camera give nan."""
+        P = np.asarray(pts, float).reshape(-1, 3)
+        c = P @ self.R.T + self.t
+        with np.errstate(divide="ignore", invalid="ignore"):
+            uv = (c @ self.K.T)[:, :2] / c[:, 2:3]
+        uv[c[:, 2] <= 0] = np.nan
+        return uv
+
+    def ray(self, uv) -> tuple[Array, Array]:
+        """Viewing rays for pixels: (origin, unit directions) in court meters."""
+        p = _as_pts(uv)
+        d = np.hstack([p, np.ones((len(p), 1))]) @ np.linalg.inv(self.K).T @ self.R
+        return self.center, d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
+def _principal(size: tuple[int, int]) -> tuple[float, float]:
+    return size[0] / 2.0, size[1] / 2.0
+
+
+def focal_from_homography(H: Array, size: tuple[int, int]) -> float | None:
+    """Focal length in pixels implied by a floor homography (None if inconsistent)."""
+    cx, cy = _principal(size)
+    Hc = np.array([[1, 0, -cx], [0, 1, -cy], [0, 0, 1.0]]) @ H
+    a, b = Hc[:, 0], Hc[:, 1]
+    # w = 1/f^2:  w (a0 b0 + a1 b1) + a2 b2 = 0  and  w (|a01|^2 - |b01|^2) + a2^2 - b2^2 = 0
+    A = np.array([a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2])
+    B = np.array([a[2] * b[2], a[2] ** 2 - b[2] ** 2])
+    n = np.linalg.norm(A)
+    if n == 0:
+        return None
+    w = -float(A @ B) / float(A @ A)
+    if not np.isfinite(w) or w <= 0:
+        return None
+    return float(1 / np.sqrt(w))
+
+
+def camera_from_homography(H: Array, size: tuple[int, int], f: float | None = None) -> Camera:
+    """Pose for focal length f (default: the one implied by H). The floor projection of the
+    result matches H closely for any reasonable f; f only changes heights."""
+    if f is None:
+        f = focal_from_homography(H, size)
+        if f is None:
+            raise ValueError("homography does not imply a valid focal length")
+    cx, cy = _principal(size)
+    K = np.array([[f, 0, cx], [0, f, cy], [0, 0, 1.0]])
+    M = np.linalg.inv(K) @ H
+    lam = (np.linalg.norm(M[:, 0]) + np.linalg.norm(M[:, 1])) / 2
+    M = M / lam
+    if M[2, 2] < 0:  # the court origin must be in front of the camera
+        M = -M
+    r1, r2, t = M[:, 0], M[:, 1], M[:, 2]
+    R = np.column_stack([r1, r2, np.cross(r1, r2)])
+    U, _, Vt = np.linalg.svd(R)
+    R = U @ Vt
+    if np.linalg.det(R) < 0:
+        R = U @ np.diag([1, 1, -1]) @ Vt
+    return Camera(K, R, t, size)
+
+
 def sample_segment(
     start: tuple[float, float], end: tuple[float, float], step_m: float = 0.05
 ) -> Array:

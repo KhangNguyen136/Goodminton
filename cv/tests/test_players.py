@@ -1,0 +1,306 @@
+"""Player stage: the per-half tracker, distance maths, and the whole stage on the synthetic
+clip with a fake detector (colored boxes, plus a decoy official beside the court)."""
+
+import json
+
+import cv2
+import numpy as np
+import pyarrow.parquet as pq
+import pytest
+
+import court_model as cm
+import geometry as geo
+import synthetic
+from detectors import PersonBoxes
+from stages import calibrate, cuts
+from stages import players as st
+
+FPS = 25
+
+
+def test_tracker_keeps_sides_and_gates_jumps():
+    p = st.PlayerParams()
+    near, far = st.SlotTracker("near", p), st.SlotTracker("far", p)
+    xy = np.array([[3.0, 2.0], [3.0, 11.0]])
+    conf = np.array([0.9, 0.9])
+    assert near.update(0.0, xy, conf, set()) == 0
+    assert far.update(0.0, xy, conf, {0}) == 1
+    # next frame: a person 6 m away on the near side is not the same player 1/15 s later
+    xy2 = np.array([[3.0, 2.1], [0.2, 6.0]])
+    assert near.update(1 / 15, xy2[[1]], conf[:1], set()) is None
+    assert near.update(1 / 15, xy2, np.array([0.5, 0.95]), set()) == 0  # nearest wins over conf
+    assert near.track == 1
+    # unseen for longer than lost_after_s: re-acquired as a new track
+    assert near.update(2.0, np.array([[5.0, 1.0]]), np.array([0.8]), set()) == 0
+    assert near.track == 2
+
+
+def test_tracker_prefers_people_inside_the_lines_when_acquiring():
+    tr = st.SlotTracker("near", st.PlayerParams())
+    official = (-1.0, 4.0)  # inside the 1.5 m margin, outside the lines
+    xy = np.array([official, (3.0, 3.0)])
+    assert tr.update(0.0, xy, np.array([0.9, 0.75]), set()) == 1
+
+
+def test_smooth_and_path_length():
+    p = st.PlayerParams(fps=15)
+    t = np.arange(0, 2, 1 / 15)
+    xy = np.column_stack([1.5 * t, np.zeros_like(t)])  # 1.5 m/s straight line
+    t = np.concatenate([t, 5 + t])  # a gap: two stretches
+    xy = np.concatenate([xy, xy + [0, 5]])
+    sm, pieces = st.smooth_track(t, xy, p)
+    assert len(pieces) == 2
+    n = len(t) // 2
+    for a in (0, n):  # away from each stretch's ends, a straight line survives smoothing
+        assert np.allclose(sm[a + 5 : a + n - 5], xy[a + 5 : a + n - 5], atol=1e-9)
+    true = 2 * 1.5 * (t[29] - t[0])
+    assert st.path_length(sm, pieces) == pytest.approx(true, rel=0.1)
+
+
+def _boxes(bottoms, h=200.0, u=500.0):
+    b = np.asarray(bottoms, float)
+    return np.column_stack([np.full_like(b, u - 40), b - h, np.full_like(b, u + 40), b])
+
+
+def test_find_jumps_and_bridge():
+    p = st.PlayerParams(fps=15)
+    t = np.arange(0, 4, 1 / 15)
+    bottom = 400 + 20 * np.sin(t)  # walking slowly: the bottom drifts 20 px
+    jump = (t >= 2.0) & (t < 2.5)
+    lift = 0.2 * 200 * np.sin(np.pi * (t - 2.0) / 0.5)  # 40 px up and back down in 0.5 s
+    bottom = np.where(jump, bottom - lift, bottom)
+    air = st.find_jumps(t, _boxes(bottom), p)
+    assert air[jump & (lift > 0.1 * 200)].all()  # the high part of the jump is caught
+    assert not air[(t < 1.9) | (t > 2.6)].any()  # walking is not a jump
+    # bridging: the in-air frames lie on the line from take-off to landing
+    xy = np.column_stack([t, np.where(air, 9.0, 0.0)])  # in the air the y is garbage
+    fixed = st.bridge(t, xy, air)
+    assert np.allclose(fixed[air, 1], 0.0)
+    assert np.allclose(fixed[:, 0], t)
+
+
+def test_slow_rise_is_not_a_jump():
+    """A player walking back for 1.5 s moves the bottom up steadily: not a jump."""
+    p = st.PlayerParams(fps=15)
+    t = np.arange(0, 4, 1 / 15)
+    bottom = np.interp(t, [0, 1.5, 3.0, 4.0], [450, 450, 390, 390])
+    assert not st.find_jumps(t, _boxes(bottom), p).any()
+
+
+def test_foot_lift_moves_point_toward_box_middle():
+    H = synthetic.broadcast_homography(960, 540)
+    b = np.array([[400.0, 200.0, 440.0, 300.0]])
+    low = st.foot_points(b, H, 0.0)[0]
+    lifted = st.foot_points(b, H, 0.1)[0]
+    assert lifted[1] > low[1]  # higher in the image = further from the camera
+    v = geo.project(H, [lifted])[0][1]
+    assert v == pytest.approx(290.0, abs=1e-6)
+
+
+def test_feet_hidden_only_behind_a_closer_person():
+    far = np.array([500.0, 300.0, 560.0, 480.0])
+    near_in_front = np.array([470.0, 420.0, 600.0, 800.0])  # covers far's feet, lower bottom
+    near_beside = np.array([700.0, 420.0, 800.0, 800.0])
+    assert st.feet_hidden(far, [near_in_front])
+    assert not st.feet_hidden(far, [near_beside])
+    assert not st.feet_hidden(near_in_front, [far])  # far is behind, it cannot hide near
+
+
+def test_fill_gaps_bridges_short_gaps_only():
+    t_all = np.round(np.arange(0, 6, 0.1), 4)
+    t = t_all[(t_all < 1.0) | ((t_all >= 1.5) & (t_all < 3.0)) | (t_all >= 5.0)]
+    xy = np.column_stack([t, np.zeros_like(t)])  # moving at 1 m/s
+    tf, xyf = st.fill_gaps(t_all, t, xy, max_gap_s=1.5)
+    # the 0.6 s gap is filled on the straight line; the 2.1 s gap is left empty
+    assert np.allclose(tf, t_all[(t_all >= 1.0) & (t_all < 1.5)])
+    assert np.allclose(xyf[:, 0], tf)
+
+
+def test_hidden_far_player_is_filled_not_trusted():
+    """Far player's feet behind the near player for 5 frames, with a cut-off box: those
+    frames get positions on the line between the frames around them."""
+    p = st.PlayerParams(fps=15)
+    H = synthetic.broadcast_homography(960, 540)
+    rows = []
+    for i in range(30):
+        t = i / 15
+        far_xy = (2.0 + 0.05 * i, 10.0)
+        u, v = geo.project(H, [far_xy])[0]
+        far_box = [u - 10, v - 50, u + 10, v]
+        near_box = [u - 40, v + 40, u + 40, v + 240]  # in front, off to the side
+        if 10 <= i < 15:
+            far_box = [u - 10, v - 50, u + 10, v - 15]  # cut off: bottom 15 px hidden
+            near_box = [u - 40, v - 30, u + 40, v + 170]  # in front, covering far's feet
+        nu, nv = (near_box[0] + near_box[2]) / 2, near_box[3]
+        nxy = geo.unproject(H, [(nu, nv)])[0]
+        rows.append(st._Row(t, 0, "far", 1, 0, 0, 0, 0, 0.9, far_box))
+        rows.append(st._Row(t, 0, "near", 1, float(nxy[0]), float(nxy[1]), 0, 0, 0.9, near_box))
+    sums = st._smooth_and_summarize(rows, 30, [H], p)
+    far = [r for r in rows if r.slot == "far"]
+    assert sums[1].hidden_frames == 5
+    hidden = [r for r in far if r.hidden]
+    assert [round(r.t * 15) for r in hidden] == [10, 11, 12, 13, 14]
+    for r in hidden:  # on the straight path, not 15 px of cut-off box further away
+        i = round(r.t * 15)
+        assert abs(r.x - (2.0 + 0.05 * i)) < 0.15 and abs(r.y - 10.0) < 0.3
+
+
+class FakeColorDetector:
+    """Finds the synthetic players by color; adds a seated official beside the court."""
+
+    name = "fake-color"
+    device = "cpu"
+
+    def __init__(self, H_by_size=None):
+        self.official_px = None
+
+    def detect(self, img):
+        boxes, confs = [], []
+        for color in synthetic.PLAYER_COLORS:
+            m = (np.abs(img.astype(int) - color).max(axis=2) < 40).astype(np.uint8)
+            n, _, stats, _ = cv2.connectedComponentsWithStats(m)
+            if n > 1:
+                k = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+                x, y, w, h, area = stats[k]
+                if area > 30:
+                    boxes.append([x, y, x + w, y + h])
+                    confs.append(0.9)
+        if self.official_px is not None:
+            u, v = self.official_px
+            boxes.append([u - 8, v - 40, u + 8, v])
+            confs.append(0.95)
+        if not boxes:
+            return PersonBoxes.empty()
+        return PersonBoxes(np.array(boxes, float), np.array(confs, float))
+
+
+@pytest.fixture(scope="module")
+def run_dir(tmp_path_factory):
+    d = tmp_path_factory.mktemp("players")
+    path = d / "clip.mp4"
+    truth = synthetic.write_clip(path, fps=FPS)
+    H0 = truth[0].H
+    calib = calibrate.Calibration(frame_width=960, frame_height=540, points=[],
+                                  homography=H0.tolist())
+    cuts.run(path, d, calib, debug=False)
+    return d, path, truth, calib
+
+
+def test_players_stage_on_synthetic_clip(run_dir):
+    d, path, truth, calib = run_dir
+    det = FakeColorDetector()
+    det.official_px = tuple(geo.project(truth[0].H, [(-1.0, 5.0)])[0])  # beside the near half
+    r = st.run(path, d, calib, det, params=st.PlayerParams(fps=15), debug=True)
+    main = [s for s in truth if s.kind == "main"]
+    assert r.segments == len(main)
+    for s in r.slots:
+        assert s.coverage > 0.95, s
+        assert s.tracks == len(main), s  # one track per segment, restarted at every cut
+    df = pq.read_table(d / "players.parquet").to_pydict()
+    errs = []
+    for t, seg, slot, x, y in zip(df["t"], df["segment"], df["slot"], df["x_raw"], df["y_raw"],
+                                  strict=True):
+        shot = main[seg]
+        tx, ty = synthetic.player_positions(t, shot.player_offset)[0 if slot == "near" else 1]
+        errs.append(np.hypot(x - tx, y - ty))
+    errs = np.array(errs)
+    assert np.median(errs) < 0.1
+    assert errs.max() < 0.4  # never the official
+    # distance moved is close to the true path length over the tracked time
+    true = 0.0
+    for s in r.slots:
+        rows = [(t, seg) for t, seg, sl in zip(df["t"], df["segment"], df["slot"], strict=True)
+                if sl == s.slot]
+        k = 0 if s.slot == "near" else 1
+        for seg in {g for _, g in rows}:
+            ts = np.array([t for t, g in rows if g == seg])
+            fine = np.linspace(ts[0], ts[-1], 400)
+            pts = np.array([synthetic.player_positions(t, main[seg].player_offset)[k]
+                            for t in fine])
+            true += np.linalg.norm(np.diff(pts, axis=0), axis=1).sum()
+    got = sum(s.distance_m for s in r.slots)
+    assert got == pytest.approx(true, rel=0.15)
+    assert (d / "players_debug.mp4").stat().st_size > 0
+    summary = json.loads((d / "players.json").read_text())
+    assert summary["detector"] == "fake-color"
+    assert all(cm.in_court(x, y, 1.5) for x, y in zip(df["x"], df["y"], strict=True))
+
+
+def test_sample_times_spread_over_main_segments():
+    from stages.feet_labels import sample_times
+
+    segs = [(0.0, 3.0, None), (3.0, 5.0, None), (6.2, 8.2, None)]
+    ts = sample_times(segs, 10)
+    assert len(ts) == 10
+    assert [k for _, k in ts] == sorted(k for _, k in ts)
+    for t, k in ts:
+        a, b, _ = segs[k]
+        assert a + 0.3 <= t <= b - 0.3
+
+
+def test_pick_frames_mixes_typical_and_hardest(run_dir, tmp_path):
+    import shutil
+
+    from stages import feet_labels as fl
+
+    d, path, _, calib = run_dir
+    if not (d / "players.parquet").exists():
+        st.run(path, d, calib, FakeColorDetector(), debug=False)
+    work = tmp_path / "w"
+    work.mkdir()
+    for f in ("segments.json", "players.parquet", "players.json"):
+        shutil.copy(d / f, work / f)
+    # plant one big spike in the raw track, away from the evenly spread frames and from
+    # segment edges: that frame must be picked as hard
+    import pyarrow as pa
+
+    segments, _ = st._load_segments(work, calib)
+    typical = [t for t, _ in fl.sample_times(segments, 5)]
+    tab = pq.read_table(work / "players.parquet").to_pydict()
+    j = next(j for j, (t, g) in enumerate(zip(tab["t"], tab["segment"], strict=True))
+             if min(abs(t - u) for u in typical) > 0.6
+             and segments[g][0] + 0.4 < t < segments[g][1] - 0.4)
+    tab["x_raw"][j] += 2.0
+    pq.write_table(pa.table(tab), work / "players.parquet")
+    frames = fl.pick_frames(work, segments, 10)
+    kinds = [k for _, _, k in frames]
+    assert kinds.count("typical") == 5 and kinds.count("hard") == 5
+    assert [t for t, _, _ in frames] == sorted(t for t, _, _ in frames)
+    hard = [t for t, _, k in frames if k == "hard"]
+    assert any(abs(t - tab["t"][j]) < 1e-3 for t in hard)
+    ts = sorted(t for t, _, _ in frames)
+    assert min(np.diff(ts)) >= 0.5  # not crowded onto near-identical frames
+
+
+def test_players_eval_against_feet_labels(run_dir):
+    from stages import feet_labels as fl
+
+    d, path, truth, calib = run_dir
+    if not (d / "players.parquet").exists():
+        st.run(path, d, calib, FakeColorDetector(), debug=False)
+    main = [s for s in truth if s.kind == "main"]
+    segments, _ = st._load_segments(d, calib)
+    labels = []
+    for t, k in fl.sample_times(segments, 12):
+        near, far = synthetic.player_positions(t, main[k].player_offset)
+        H = main[k].H
+        lb = fl.FeetLabel(t=t, segment=k, near=tuple(geo.project(H, [near])[0]),
+                          far=tuple(geo.project(H, [far])[0]))
+        labels.append(lb)
+    labels[0].far = None  # labelled not visible, but the tracker has the player: an extra
+    fl.FeetLabels(video=str(path), frame_width=960, frame_height=540,
+                  labels=labels).save(d / fl.LABEL_FILE)
+    # labels are exact, but the nearest tracked frame is up to 0.6/15 s away
+    r = fl.evaluate(d, calib)
+    near, far = r.slots
+    assert (near.labelled, near.missed, near.extra) == (12, 0, 0)
+    assert (far.labelled, far.missed, far.extra) == (11, 0, 1)
+    for s in r.slots:
+        assert s.median_error_m < 0.15, s
+    assert (d / "players_eval.json").exists()
+
+
+def test_players_requires_segments(tmp_path, run_dir):
+    _, path, _, calib = run_dir
+    with pytest.raises(FileNotFoundError):
+        st.run(path, tmp_path, calib, FakeColorDetector(), debug=False)

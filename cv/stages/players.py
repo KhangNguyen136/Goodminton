@@ -1,0 +1,537 @@
+"""Stage 4: player detection and tracking (singles).
+
+For every main-camera segment from the cut stage, at ~15 fps:
+  1. detect people (RF-DETR behind detectors.PersonDetector) in a crop around the court,
+     so the far player gets more of the detector's input pixels;
+  2. map each box's foot point (bottom center) to court meters with the segment's
+     homography, and keep people on the court plus a margin (drops umpires, line judges,
+     photographers and the crowd);
+  3. track one player per half of the court. In singles each player stays on their side
+     of the net, so tracking is matching the next foot point to the last one within a
+     speed limit; no general multi-object tracker is needed. Tracks restart at every
+     segment boundary (camera cut or jump cut).
+
+Distance moved comes from smoothed positions, summed only over continuous stretches.
+
+Outputs:
+    players.parquet   one row per frame and player: t, segment, slot (near/far), track,
+                      x, y (court m), raw x, y, confidence, box (px)
+    players.json      per-player coverage and distance, detector, processing speed
+    players_debug.mp4 boxes, foot points and a top-down minimap (debug mode)
+"""
+
+from __future__ import annotations
+
+import itertools
+import json
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+from pydantic import BaseModel
+
+import court_model as cm
+import geometry as geo
+import video_io
+from detectors import PersonBoxes, PersonDetector
+from stages.calibrate import Calibration, draw_court, draw_label
+from stages.jump_cuts import court_region
+
+SLOTS = ("near", "far")  # near: the half closer to the camera (y < 6.70)
+
+
+@dataclass
+class PlayerParams:
+    fps: float = 15.0  # detection rate
+    margin_m: float = 1.5  # keep feet within the court plus this margin
+    crop_margin_m: float = 2.5  # detection crop: court plus this margin...
+    crop_head_room: float = 0.30  # ...extended up by this fraction of frame height
+    max_speed_mps: float = 9.0  # faster than any player: a jump beyond this is another person
+    gate_m: float = 0.7  # plus this slack on top of max_speed * dt
+    lost_after_s: float = 0.6  # a player unseen this long is re-acquired from scratch
+    smooth_s: float = 0.35  # moving-average window for positions
+    in_court_bonus: float = 0.3  # prefer people inside the lines when acquiring
+    # The box's bottom edge is the front of the shoes, not the point between the feet:
+    # lift the foot point by this fraction of box height (hand clicks, first clip: 2-6%).
+    foot_lift: float = 0.04
+    # Jumps: feet off the floor push the foot point away from the camera. A jump is a
+    # stretch where the box bottom rises above its running median by > jump_rise of box
+    # height, peaking above jump_peak, for at most jump_max_s; positions in it are bridged
+    # from take-off to landing. (First clip: jumps lift the bottom 11-23% of box height.)
+    jump_rise: float = 0.06
+    jump_peak: float = 0.10
+    jump_max_s: float = 0.9
+    jump_window_s: float = 1.4  # running-median window for the box bottom
+    # Hidden players. A box whose foot point lies inside the box of a player closer to the
+    # camera AND that is shorter than hidden_height x this player's median box height over
+    # the surrounding second is cut off: its foot point is not trusted. (Inside alone is
+    # too loose: boxes include empty space around a raised racket arm; short alone is a
+    # lunge.) Missing or hidden stretches up to fill_max_s are filled with a straight line
+    # from the last position seen to the next; longer gaps stay gaps. See CLAUDE.md.
+    hidden_height: float = 0.85
+    fill_max_s: float = 1.5
+
+
+class SlotTracker:
+    """One player on one half of the court."""
+
+    def __init__(self, slot: str, p: PlayerParams):
+        self.slot, self.p = slot, p
+        self.last_xy: np.ndarray | None = None
+        self.last_t = -np.inf
+        self.track = 0  # increments each time the player is (re)acquired
+
+    def on_my_side(self, xy: np.ndarray) -> np.ndarray:
+        return xy[:, 1] < cm.NET_Y if self.slot == "near" else xy[:, 1] >= cm.NET_Y
+
+    def update(self, t: float, xy: np.ndarray, conf: np.ndarray, taken: set[int]) -> int | None:
+        """Pick this player's detection among candidates; returns its index or None."""
+        cand = [i for i in np.nonzero(self.on_my_side(xy))[0] if i not in taken]
+        if not cand:
+            return None
+        cand = np.array(cand)
+        if self.last_xy is not None and t - self.last_t <= self.p.lost_after_s:
+            d = np.linalg.norm(xy[cand] - self.last_xy, axis=1)
+            gate = self.p.max_speed_mps * (t - self.last_t) + self.p.gate_m
+            ok = d <= gate
+            if not ok.any():
+                return None
+            i = int(cand[ok][np.argmin(d[ok] - 0.2 * conf[cand][ok])])
+        else:
+            inside = np.array([cm.in_court(x, y) for x, y in xy[cand]])
+            score = conf[cand] + self.p.in_court_bonus * inside
+            i = int(cand[np.argmax(score)])
+            self.track += 1
+        self.last_xy, self.last_t = xy[i], t
+        return i
+
+
+class SlotSummary(BaseModel):
+    slot: str
+    frames: int  # frames processed in main segments
+    detected: int  # frames where this player was found
+    coverage: float
+    tracks: int  # number of (re)acquisitions; 1 per segment is ideal
+    distance_m: float  # summed over continuous stretches of smoothed positions
+    tracked_seconds: float  # time covered by those stretches
+    airborne_frames: int = 0  # frames bridged as jumps
+    hidden_frames: int = 0  # detected, but feet behind the other player: not trusted
+    filled_frames: int = 0  # positions filled in across a gap (missed or hidden)
+
+
+class PlayersResult(BaseModel):
+    video: str
+    detector: str
+    device: str
+    fps: float
+    segments: int
+    frames: int
+    slots: list[SlotSummary]
+    process_seconds: float
+    video_seconds: float  # main-camera seconds processed
+    seconds_per_video_second: float
+    params: dict
+    frame_width: int | None = None  # size the boxes are in
+    frame_height: int | None = None
+
+
+@dataclass
+class _Row:
+    t: float
+    segment: int
+    slot: str
+    track: int
+    x: float  # final: foot lift, jumps bridged, smoothed
+    y: float
+    x_raw: float  # box bottom center straight onto the floor
+    y_raw: float
+    conf: float
+    box: list[float] = field(default_factory=list)  # empty for a filled row
+    airborne: bool = False
+    hidden: bool = False  # foot point behind a closer player's box
+    filled: bool = False  # position filled across a gap, not seen
+
+
+def crop_box(H: np.ndarray, size: tuple[int, int], margin_m: float, head_room: float
+             ) -> tuple[int, int, int, int]:
+    region = court_region(H, size, margin_m, head_room)
+    ys, xs = np.nonzero(region)
+    if len(xs) == 0:
+        return 0, 0, size[0], size[1]
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def smooth_track(t: np.ndarray, xy: np.ndarray, p: PlayerParams
+                 ) -> tuple[np.ndarray, list[slice]]:
+    """Median filter, then moving average, over continuous stretches (no gap longer than
+    lost_after_s). The median removes one- and two-frame spikes: the box's bottom edge
+    drops in a lunge and rises in a jump, moving the 'feet' by up to 1 m in 1/15 s.
+    On the first clip this takes each player's path from ~175 m raw to ~125 m."""
+    out = xy.astype(float).copy()
+    if len(t) == 0:
+        return out, []
+    breaks = np.nonzero(np.diff(t) > p.lost_after_s)[0] + 1
+    bounds = np.concatenate([[0], breaks, [len(t)]])
+    pieces = [slice(a, b) for a, b in itertools.pairwise(bounds)]
+    k = max(1, round(p.smooth_s * p.fps)) | 1
+    h = k // 2
+    for s in pieces:
+        seg = xy[s]
+        if len(seg) >= k:
+            pad = np.pad(seg, ((h, h), (0, 0)), mode="edge")
+            win = np.lib.stride_tricks.sliding_window_view(pad, k, axis=0)  # (n, 2, k)
+            med = np.median(win, axis=2)
+            pad = np.pad(med, ((h, h), (0, 0)), mode="edge")
+            ker = np.ones(k) / k
+            out[s] = np.column_stack([np.convolve(pad[:, j], ker, mode="valid") for j in (0, 1)])
+    return out, pieces
+
+
+def foot_points(boxes: np.ndarray, H: np.ndarray, lift: float) -> np.ndarray:
+    """Floor point of each box: bottom center, lifted by `lift` x box height."""
+    b = np.asarray(boxes, float).reshape(-1, 4)
+    uv = np.column_stack([(b[:, 0] + b[:, 2]) / 2, b[:, 3] - lift * (b[:, 3] - b[:, 1])])
+    return geo.unproject(H, uv)
+
+
+def find_jumps(t: np.ndarray, boxes: np.ndarray, p: PlayerParams) -> np.ndarray:
+    """Frames where the player is in the air (one track, time order): the box bottom
+    rises above its running median, briefly, and comes back down: the peak must stand
+    above the straight line from take-off to landing, which steady movement (walking or
+    running toward or away from the camera) does not. Returns a boolean mask."""
+    b = np.asarray(boxes, float).reshape(-1, 4)
+    n = len(b)
+    air = np.zeros(n, bool)
+    if n < 5:
+        return air
+    v = b[:, 3]
+    h = np.maximum(b[:, 3] - b[:, 1], 1.0)
+    half = p.jump_window_s / 2
+    base = np.array([np.median(v[(t >= t[i] - half) & (t <= t[i] + half)]) for i in range(n)])
+    scale = np.median(h)
+    rise = (base - v) / scale  # > 0: bottom higher in the image than usual
+    above = rise > p.jump_rise
+    i = 0
+    while i < n:
+        if not above[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < n and above[j + 1] and t[j + 1] - t[j] < p.lost_after_s:
+            j += 1
+        if t[j] - t[i] <= p.jump_max_s:
+            a, b = max(i - 1, 0), min(j + 1, n - 1)  # take-off and landing frames
+            chord = np.interp(t[i : j + 1], [t[a], t[b]], [v[a], v[b]])
+            bump = (chord - v[i : j + 1]) / scale
+            if bump.max() > p.jump_peak:
+                air[i : j + 1] = True
+        i = j + 1
+    return air
+
+
+def feet_hidden(box: np.ndarray, others: list[np.ndarray], pad: float = 0.02) -> bool:
+    """The box's foot point lies inside the box of someone closer to the camera (whose
+    bottom edge is lower in the image): the feet are behind that person."""
+    u = (box[0] + box[2]) / 2
+    v = box[3]
+    for o in others:
+        if o[3] <= v:  # not in front
+            continue
+        w = (o[2] - o[0]) * pad
+        if o[0] - w <= u <= o[2] + w and o[1] <= v <= o[3]:
+            return True
+    return False
+
+
+def fill_gaps(t_all: np.ndarray, t: np.ndarray, xy: np.ndarray, max_gap_s: float
+              ) -> tuple[np.ndarray, np.ndarray]:
+    """Times in t_all missing from t that sit in a gap no longer than max_gap_s between two
+    known positions, with positions on the straight line across the gap."""
+    if len(t) < 2:
+        return np.zeros(0), np.zeros((0, 2))
+    known = np.isin(np.round(t_all, 4), np.round(t, 4))
+    cand = t_all[~known]
+    j = np.searchsorted(t, cand)
+    inside = (j > 0) & (j < len(t))
+    cand, j = cand[inside], j[inside]
+    ok = t[j] - t[j - 1] <= max_gap_s
+    cand = cand[ok]
+    if not len(cand):
+        return cand, np.zeros((0, 2))
+    return cand, np.column_stack([np.interp(cand, t, xy[:, k]) for k in (0, 1)])
+
+
+def bridge(t: np.ndarray, xy: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """Replace masked positions by the straight line between the nearest unmasked ones
+    (take-off and landing); at a track's ends, hold the nearest unmasked position."""
+    out = xy.astype(float).copy()
+    good = ~mask
+    if mask.any() and good.any():
+        for j in (0, 1):
+            out[mask, j] = np.interp(t[mask], t[good], xy[good, j])
+    return out
+
+
+def path_length(xy: np.ndarray, pieces: list[slice]) -> float:
+    return float(sum(np.linalg.norm(np.diff(xy[s], axis=0), axis=1).sum() for s in pieces
+                     if s.stop - s.start > 1))
+
+
+def _load_segments(out_dir: Path, calib: Calibration
+                   ) -> tuple[list[tuple[float, float, np.ndarray]], tuple[int, int]]:
+    """Main-camera segments (start, end, H) and the frame size their H refers to."""
+    path = out_dir / "segments.json"
+    if not path.exists():
+        raise FileNotFoundError(f"{path} missing: run the cuts stage first")
+    seg = json.loads(path.read_text())
+    size = (seg["frame_width"], seg["frame_height"])
+    out = []
+    for s in seg["shots"]:
+        if s["kind"] != "main":
+            continue
+        H = np.asarray(s["homography"]) if s.get("homography") else calib.H
+        if size != (calib.frame_width, calib.frame_height) and not s.get("homography"):
+            H = calib.H_for(*size)
+        out.append((s["start_t"], s["end_t"], H))
+    return out, size
+
+
+def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector, *,
+        params: PlayerParams | None = None, debug: bool = True,
+        max_seconds: float | None = None) -> PlayersResult:
+    p = params or PlayerParams()
+    segments, seg_size = _load_segments(out_dir, calib)
+    rows: list[_Row] = []
+    frames_per_seg: list[int] = [0] * len(segments)
+    writer = None
+    trails: dict[str, list[tuple[float, float]]] = {s: [] for s in SLOTS}
+    t_start = time.perf_counter()
+    video_seconds = 0.0
+    for k, (a, b, H_seg) in enumerate(segments):
+        if max_seconds is not None and video_seconds >= max_seconds:
+            break
+        end = b if max_seconds is None else min(b, a + max_seconds - video_seconds)
+        video_seconds += end - a
+        trackers = {s: SlotTracker(s, p) for s in SLOTS}
+        trails = {s: [] for s in SLOTS}
+        H = crop = size = None
+        # 0.9/fps: frame times are rounded, so exactly 1/fps would sometimes skip a frame
+        for f in video_io.iter_frames(video, start_s=a, end_s=end, min_interval_s=0.9 / p.fps):
+            img = f.image
+            if size is None:
+                size = (img.shape[1], img.shape[0])
+                H = geo.scale_homography(H_seg, seg_size, size)
+                crop = crop_box(H, size, p.crop_margin_m, p.crop_head_room)
+            x0, y0, x1, y1 = crop
+            boxes = detector.detect(img[y0:y1, x0:x1]).offset(x0, y0)
+            frames_per_seg[k] += 1
+            xy = geo.unproject(H, boxes.feet) if len(boxes) else np.zeros((0, 2))
+            keep = np.array([cm.in_court(x, y, margin=p.margin_m) for x, y in xy], bool)
+            kept = PersonBoxes(boxes.xyxy[keep], boxes.conf[keep]) if len(boxes) else boxes
+            xy = xy[keep] if len(boxes) else xy
+            taken: set[int] = set()
+            chosen: dict[str, int] = {}
+            for s in SLOTS:
+                i = trackers[s].update(f.t, xy, kept.conf, taken)
+                if i is not None:
+                    taken.add(i)
+                    chosen[s] = i
+                    rows.append(_Row(f.t, k, s, trackers[s].track, float(xy[i, 0]),
+                                     float(xy[i, 1]), float(xy[i, 0]), float(xy[i, 1]),
+                                     float(kept.conf[i]), [float(v) for v in kept.xyxy[i]]))
+                    trails[s].append((float(xy[i, 0]), float(xy[i, 1])))
+            if debug:
+                vis = _draw_frame(img, H, boxes, kept, chosen, trails, crop, f.t, k)
+                if writer is None:
+                    writer = cv2.VideoWriter(str(out_dir / "players_debug.mp4"),
+                                             cv2.VideoWriter_fourcc(*"mp4v"), p.fps,
+                                             (vis.shape[1], vis.shape[0]))
+                writer.write(vis)
+    if writer is not None:
+        writer.release()
+    elapsed = time.perf_counter() - t_start
+    frame_size = size or seg_size
+    Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
+    summaries = _smooth_and_summarize(rows, sum(frames_per_seg), Hs, p)
+    _write_rows(rows, out_dir)
+    result = PlayersResult(
+        video=str(video), detector=detector.name, device=getattr(detector, "device", "n/a"),
+        fps=p.fps, segments=len(segments), frames=sum(frames_per_seg), slots=summaries,
+        process_seconds=round(elapsed, 1), video_seconds=round(video_seconds, 2),
+        seconds_per_video_second=round(elapsed / video_seconds, 2) if video_seconds else 0.0,
+        params=asdict(p), frame_width=frame_size[0], frame_height=frame_size[1],
+    )
+    (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
+    return result
+
+
+def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = None
+             ) -> PlayersResult:
+    """Redo foot points, jumps, smoothing and distances from the boxes in players.parquet,
+    without detecting again. Parameters not in the saved run take today's defaults."""
+    prev = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
+    defaults = asdict(PlayerParams())
+    detect_keys = ("fps", "margin_m", "crop_margin_m", "crop_head_room", "max_speed_mps",
+                   "gate_m", "lost_after_s", "in_court_bonus")  # these shaped the detection
+    p = params or PlayerParams(**{**defaults, **{k: prev.params[k] for k in detect_keys
+                                                 if k in prev.params}})
+    segments, seg_size = _load_segments(out_dir, calib)
+    frame_size = (prev.frame_width or seg_size[0], prev.frame_height or seg_size[1])
+    Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
+    d = pq.read_table(out_dir / "players.parquet").to_pydict()
+    filled = d.get("filled") or [False] * len(d["t"])
+    rows = [_Row(t, g, s, tr, x, y, x, y, c, list(b)) for t, g, s, tr, x, y, c, b, f in zip(
+        d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
+        d["box"], filled, strict=True) if not f]  # detections only; fills are redone
+    summaries = _smooth_and_summarize(rows, prev.frames, Hs, p)
+    _write_rows(rows, out_dir)
+    result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
+                                     "frame_width": frame_size[0],
+                                     "frame_height": frame_size[1]})
+    (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
+    return result
+
+
+def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
+                          p: PlayerParams) -> list[SlotSummary]:
+    """Per (segment, player): drop foot points hidden behind the other player, foot points
+    with the lift, jumps bridged, short gaps filled, then smoothed. Updates rows in place
+    (x, y, airborne, hidden) and appends filled rows; measures distance."""
+    rows[:] = [r for r in rows if not r.filled]  # filled rows are rebuilt every time
+    by_frame: dict[tuple[int, float], list[_Row]] = {}
+    for r in rows:
+        by_frame.setdefault((r.segment, round(r.t, 4)), []).append(r)
+    for group in by_frame.values():
+        for r in group:  # candidates; confirmed below with the box height
+            others = [np.asarray(o.box) for o in group if o is not r]
+            r.hidden = feet_hidden(np.asarray(r.box), others)
+    summaries = []
+    for s in SLOTS:
+        dist = secs = 0.0
+        tracks = air_n = hid_n = fill_n = 0
+        for k, H in enumerate(Hs):
+            seg_rows = [r for r in rows if r.segment == k]
+            mine = sorted((r for r in seg_rows if r.slot == s), key=lambda r: r.t)
+            if not mine:
+                continue
+            tm = np.array([r.t for r in mine])
+            hm = np.array([r.box[3] - r.box[1] for r in mine])
+            for i, r in enumerate(mine):
+                if r.hidden:
+                    usual = np.median(hm[np.abs(tm - tm[i]) <= 1.0])
+                    r.hidden = bool(hm[i] < p.hidden_height * usual)
+            seen = [r for r in mine if not r.hidden]
+            hid_n += len(mine) - len(seen)
+            tracks += len({r.track for r in mine})
+            if not seen:
+                continue
+            t = np.array([r.t for r in seen])
+            boxes = np.array([r.box for r in seen], float)
+            xy = bridge(t, foot_points(boxes, H, p.foot_lift), air := find_jumps(t, boxes, p))
+            air_n += int(air.sum())
+            for r, a in zip(seen, air, strict=True):
+                r.airborne = bool(a)
+            # every processed frame of this segment (either player found) is a time slot
+            t_all = np.unique(np.round([r.t for r in seg_rows], 4))
+            t_fill, xy_fill = fill_gaps(t_all, t, xy, p.fill_max_s)
+            hidden_at = {round(r.t, 4): r for r in mine if r.hidden}
+            filled: list[_Row] = []
+            for tf, (x, y) in zip(t_fill, xy_fill, strict=True):
+                r = hidden_at.get(round(tf, 4))
+                if r is None:  # not detected at all: a new row
+                    prev = seen[max(0, int(np.searchsorted(t, tf)) - 1)]
+                    r = _Row(float(tf), k, s, prev.track, x, y, x, y, 0.0, [], filled=True)
+                    rows.append(r)
+                filled.append(r)
+            fill_n += len(t_fill)
+            series = sorted([*zip(seen, xy, strict=True), *zip(filled, xy_fill, strict=True)],
+                            key=lambda q: q[0].t)
+            ts = np.array([q[0].t for q in series])
+            sm, pieces = smooth_track(ts, np.array([q[1] for q in series]), p)
+            for (r, _), (x, y) in zip(series, sm, strict=True):
+                r.x, r.y = float(x), float(y)
+            filled_ids = {id(r) for r in filled}
+            for r in mine:  # hidden and not filled (gap too long): no trusted position
+                if r.hidden and id(r) not in filled_ids:
+                    r.x = r.y = float("nan")
+            dist += path_length(sm, pieces)
+            secs += float(sum(ts[q.stop - 1] - ts[q.start] for q in pieces))
+        det = sum(1 for r in rows if r.slot == s and not r.filled and not r.hidden)
+        summaries.append(SlotSummary(slot=s, frames=n_frames, detected=det,
+                                     coverage=det / n_frames if n_frames else 0.0, tracks=tracks,
+                                     distance_m=round(dist, 2), tracked_seconds=round(secs, 2),
+                                     airborne_frames=air_n, hidden_frames=hid_n,
+                                     filled_frames=fill_n))
+    rows.sort(key=lambda r: (r.t, r.slot))
+    return summaries
+
+
+def _write_rows(rows: list[_Row], out_dir: Path) -> None:
+    table = pa.table({
+        "t": [r.t for r in rows], "segment": [r.segment for r in rows],
+        "slot": [r.slot for r in rows], "track": [r.track for r in rows],
+        "x": [r.x for r in rows], "y": [r.y for r in rows],
+        "x_raw": [r.x_raw for r in rows], "y_raw": [r.y_raw for r in rows],
+        "conf": [r.conf for r in rows],
+        "box": pa.array([r.box for r in rows], type=pa.list_(pa.float32())),
+        "airborne": [r.airborne for r in rows],
+        "hidden": [r.hidden for r in rows],
+        "filled": [r.filled for r in rows],
+    })
+    pq.write_table(table, out_dir / "players.parquet")
+
+
+# ---------------------------------------------------------------------------
+# Debug drawing
+
+_SLOT_COLOR = {"near": (0, 255, 255), "far": (255, 255, 0)}
+
+
+def minimap(trails: dict[str, list[tuple[float, float]]], scale: float = 22.0,
+            trail: int = 30) -> np.ndarray:
+    """Top-down court, near baseline at the bottom, with each player's recent path."""
+    pad = 14
+    w = int(cm.COURT_WIDTH * scale) + 2 * pad
+    h = int(cm.COURT_LENGTH * scale) + 2 * pad
+    img = np.full((h, w, 3), (60, 110, 45), np.uint8)
+
+    def px(x: float, y: float) -> tuple[int, int]:
+        return int(pad + x * scale), int(h - pad - y * scale)
+
+    for seg in cm.SEGMENTS:
+        cv2.line(img, px(*seg.start), px(*seg.end), (235, 235, 235), 1, cv2.LINE_AA)
+    cv2.line(img, px(*cm.NET_SEGMENT.start), px(*cm.NET_SEGMENT.end), (255, 0, 255), 2)
+    for s, pts in trails.items():
+        pts = pts[-trail:]
+        for q0, q1 in itertools.pairwise(pts):
+            cv2.line(img, px(*q0), px(*q1), _SLOT_COLOR[s], 1, cv2.LINE_AA)
+        if pts:
+            cv2.circle(img, px(*pts[-1]), 5, _SLOT_COLOR[s], -1, cv2.LINE_AA)
+    return img
+
+
+def _draw_frame(img, H, boxes: PersonBoxes, kept: PersonBoxes, chosen: dict[str, int],
+                trails, crop, t: float, segment: int) -> np.ndarray:
+    out = draw_court(img, H, color=(80, 200, 80), thickness=1)
+    cv2.rectangle(out, crop[:2], crop[2:], (120, 120, 120), 1)
+    for b in boxes.xyxy:
+        b = np.round(b).astype(int)
+        cv2.rectangle(out, tuple(b[:2]), tuple(b[2:]), (110, 110, 110), 1)
+    for s, i in chosen.items():
+        b = np.round(kept.xyxy[i]).astype(int)
+        c = _SLOT_COLOR[s]
+        cv2.rectangle(out, tuple(b[:2]), tuple(b[2:]), c, 2)
+        foot = (int((b[0] + b[2]) / 2), int(b[3]))
+        cv2.circle(out, foot, 5, c, -1, cv2.LINE_AA)
+        draw_label(out, f"{s} {kept.conf[i]:.2f}", (b[0], b[1] - 6), 0.6)
+    out = cv2.resize(out, (1280, round(out.shape[0] * 1280 / out.shape[1])),
+                     interpolation=cv2.INTER_AREA)
+    mm = minimap(trails)
+    out[8 : 8 + mm.shape[0], out.shape[1] - mm.shape[1] - 8 : out.shape[1] - 8] = mm
+    draw_label(out, f"t={t:.2f}s  segment {segment + 1}  people {len(boxes)}  "
+                    f"on court {len(kept)}", (10, 28), 0.7)
+    return out

@@ -11,11 +11,14 @@ dependencies = [
     "pyarrow>=16.0",
     "scenedetect>=0.7",  # 0.7 accepts real presentation timestamps (Timecode)
     "av>=14",  # PyAV (BSD): frame timestamps and decoding until TorchCodec arrives with torch
+    # Person detection (Apache 2.0; Nano to Large weights only). Pulls in torch (CPU build
+    # on the dev PC) and supervision (MIT). Tracking is our own (stages/players.py):
+    # ByteTrack left supervision in 0.32, and two players need only per-half matching.
+    "rfdetr>=1.12.1",
 ]
 
 # Added at the milestones that need them (heavy installs):
-#   torch, torchcodec          GPU decoding behind the same reader as video_io.py
-#   rfdetr, supervision        player detection and tracking (Apache 2.0 / MIT)
+#   torchcodec                 GPU decoding behind the same reader as video_io.py
 #   TrackNetV3                 shuttle tracking (MIT, vendored behind an interface)
 
 [dependency-groups]

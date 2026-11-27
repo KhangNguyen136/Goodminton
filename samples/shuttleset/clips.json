@@ -1,0 +1,6 @@
+{
+  "_comment": "Clips cut from ShuttleSet match videos (samples/bwf/<stem>.mp4, git-ignored). clip_start_s is where the clip starts in the full YouTube video; download with: yt-dlp --download-sections \"*M:SS-M:SS\" --force-keyframes-at-cuts",
+  "j7_cjmJDYNU": {"match_id": 44, "clip_start_s": 499, "clip_end_s": 799},
+  "boQC4J4E1ZQ": {"match_id": 13, "clip_start_s": 594, "clip_end_s": 894},
+  "gloiZ_gTJaE": {"match_id": 21, "clip_start_s": 365, "clip_end_s": 665}
+}

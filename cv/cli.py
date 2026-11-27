@@ -95,6 +95,14 @@ def calibrate(
         raise typer.Exit(1)
     typer.echo(f"court fit {calib.court_fit:.2f}, point rms {calib.point_rms_px:.1f}px, "
                f"refined {calib.refined} -> {out_dir / 'calibration.json'}")
+    if calib.focal_px:
+        x, y, z = calib.camera_center_m
+        typer.echo(f"camera: focal {calib.focal_px:.0f}px, at x {x:.1f} y {y:.1f} m, "
+                   f"{z:.1f} m high")
+        if calib.net_height_error_m is not None:
+            e = calib.net_height_error_m
+            typer.echo(f"net check: measured {cm.NET_HEIGHT_POSTS + e:.2f}m vs "
+                       f"{cm.NET_HEIGHT_POSTS}m ({e * 100:+.0f}cm)")
     typer.echo(f"Check the overlay: {out_dir / 'calibration.png'}")
 
 
@@ -124,9 +132,18 @@ def check(
     r = st.run_check(video, out_dir, cal, samples=samples, threshold=threshold, times=times,
                      homographies=homs)
     for f in r.frames:
-        typer.echo(f"  t={f.t:8.2f}s  fit {f.court_fit:.2f}  coverage {f.coverage:.2f}")
-    typer.echo(f"median fit {r.median_fit:.2f} -> {'PASS' if r.passed else 'FAIL'} "
-               f"(threshold {threshold}); see {out_dir / 'check.png'}")
+        net = ""
+        if f.net_height_error_m is not None:
+            net = (f"  net {cm.NET_HEIGHT_POSTS + f.net_height_error_m:.2f}m "
+                   f"({f.net_height_error_m * 100:+.0f}cm)  focal {f.focal_px:.0f}px")
+        typer.echo(f"  t={f.t:8.2f}s  fit {f.court_fit:.2f}  coverage {f.coverage:.2f}{net}")
+    typer.echo(f"floor: median fit {r.median_fit:.2f} -> {'PASS' if r.passed else 'FAIL'} "
+               f"(threshold {threshold})")
+    if r.median_net_height_error_m is not None:
+        e = r.median_net_height_error_m
+        typer.echo(f"net:   measured {cm.NET_HEIGHT_POSTS + e:.2f}m vs {cm.NET_HEIGHT_POSTS}m "
+                   f"({e * 100:+.0f}cm) -> {'PASS' if r.net_passed else 'FAIL'} (within 10cm)")
+    typer.echo(f"see {out_dir / 'check.png'}")
     if not r.passed:
         raise typer.Exit(2)
 
@@ -160,6 +177,90 @@ def cuts(
 
 
 @app.command()
+def players(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    detector: Annotated[str, typer.Option(help="rfdetr-nano|small|medium|large")] = "rfdetr-small",
+    fps: Annotated[float, typer.Option(help="Detection rate")] = 15.0,
+    threshold: Annotated[float, typer.Option(help="Detector confidence threshold")] = 0.3,
+    seconds: Annotated[float | None, typer.Option(help="Only the first N main-camera seconds")] = None,
+    debug: Annotated[bool, typer.Option(help="Write players_debug.mp4")] = True,
+    resmooth: Annotated[bool, typer.Option(
+        help="Only redo smoothing and distances from players.parquet (no detection)")] = False,
+) -> None:
+    """Detect and track the two singles players in each main-camera segment."""
+    from stages import players as st
+
+    out_dir = _out(video, out)
+    if resmooth:
+        r = st.resmooth(out_dir, _load_calibration(out_dir, calib))
+    else:
+        from detectors import make_detector
+
+        cal = _load_calibration(out_dir, calib)
+        det = make_detector(detector, threshold=threshold)
+        typer.echo(f"{det.name} on {getattr(det, 'device', '?')}")
+        r = st.run(video, out_dir, cal, det, params=st.PlayerParams(fps=fps), debug=debug,
+                   max_seconds=seconds)
+    for s in r.slots:
+        typer.echo(f"  {s.slot:<4}  found in {100 * s.coverage:3.0f}% of {s.frames} frames, "
+                   f"{s.tracks} tracks, moved {s.distance_m:.1f} m in {s.tracked_seconds:.1f} s, "
+                   f"{s.airborne_frames} in the air, {s.hidden_frames} feet hidden, "
+                   f"{s.filled_frames} filled")
+    typer.echo(f"{r.frames} frames in {r.segments} segments, {r.process_seconds:.0f}s "
+               f"({r.seconds_per_video_second:.1f}s per video second) -> "
+               f"{out_dir / 'players.parquet'}")
+
+
+@app.command("label-feet")
+def label_feet(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    n: Annotated[int, typer.Option(help="Frames to label: half typical, half hardest")] = 20,
+) -> None:
+    """Click both players' feet, in any order, on frames across the video (ground truth
+    for players-eval). Saved after every frame; run again to resume."""
+    from stages import feet_labels as st
+
+    out_dir = _out(video, out)
+    data = st.label(video, out_dir, _load_calibration(out_dir, calib), n=n)
+    typer.echo(f"{len(data.labels) if data else 0} frames labelled -> {out_dir / st.LABEL_FILE}")
+
+
+@app.command("players-eval")
+def players_eval(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+) -> None:
+    """Player positions vs the clicked feet: error in court meters, misses and extras."""
+    from stages import feet_labels as st
+
+    out_dir = _out(video, out)
+    r = st.evaluate(out_dir, _load_calibration(out_dir, calib))
+    typer.echo(f"{r.labels} labelled frames")
+    for s in r.slots:
+        err = "no matches"
+        if s.median_error_m is not None:
+            err = (f"final error median {100 * s.median_error_smoothed_m:.0f} cm, 90% under "
+                   f"{100 * s.p90_error_smoothed_m:.0f} cm")
+            for kind in ("typical", "hard"):
+                v = getattr(s, f"median_error_{kind}_m")
+                if v is not None:
+                    err += f"; {kind} frames {100 * v:.0f} cm"
+            if s.filled_matched:
+                err += (f"; {s.filled_matched} filled/hidden frames "
+                        f"{100 * s.median_error_filled_m:.0f} cm")
+            err += (f" (raw box bottom: median {100 * s.median_error_m:.0f} cm, "
+                    f"max {100 * s.max_error_m:.0f} cm)")
+        typer.echo(f"  {s.slot:<4}  {s.matched}/{s.labelled} found, {s.missed} missed, "
+                   f"{s.extra} extra; {err}")
+    typer.echo(f"-> {out_dir / 'players_eval.json'}")
+
+
+@app.command()
 def m1(
     video: VideoArg,
     out: OutOpt = None,
@@ -174,6 +275,40 @@ def m1(
     cuts(video, out_dir, calib=None, threshold=27.0, keep_fit=0.6, jump_cuts=True, jump_iou=0.5,
          debug=True)
     check(video, out_dir, calib=None, samples=8, threshold=0.6)
+
+
+@app.command()
+def labels(
+    video: VideoArg,
+    out: OutOpt = None,
+    root: Annotated[Path, typer.Option(help="ShuttleSet folder with match.csv and clips.json")] = Path(
+        "../samples/shuttleset"),
+    samples: Annotated[int, typer.Option(help="Strokes to draw in labels_check.png")] = 8,
+) -> None:
+    """Ground truth for a clip cut from a ShuttleSet match: writes labels.json (clip time,
+    court meters) and labels_check.png (labelled player positions drawn on the video)."""
+    import shuttleset as ss
+    from stages import labels as st
+
+    clips = json.loads((root / "clips.json").read_text(encoding="utf-8"))
+    if video.stem not in clips:
+        typer.echo(f"{video.stem} is not in {root / 'clips.json'}", err=True)
+        raise typer.Exit(1)
+    c = clips[video.stem]
+    match = ss.load_match(root, c["match_id"])
+    lab = ss.clip_labels(match, video.stem, c["clip_start_s"], c["clip_end_s"])
+    out_dir = _out(video, out)
+    lab.save(out_dir / "labels.json")
+    strokes = sum(len(r.strokes) for r in lab.rallies)
+    typer.echo(f"match {match.id}: {match.winner} vs {match.loser}, {match.fps:g} fps labels")
+    typer.echo(f"{len(lab.rallies)} rallies, {strokes} strokes in the clip -> "
+               f"{out_dir / 'labels.json'}")
+    for r in lab.rallies:
+        typer.echo(f"  set {r.set} rally {r.rally:3d}  {r.start_t:7.2f} - {r.end_t:7.2f}s  "
+                   f"{len(r.strokes):3d} strokes  -> {r.score_a}-{r.score_b} "
+                   f"won by {r.winner or '?'} ({r.end_reason or '-'})")
+    path = st.draw_check(video, out_dir, lab, samples=samples)
+    typer.echo(f"Check alignment (dots should sit on the players' feet): {path}")
 
 
 @app.command()
