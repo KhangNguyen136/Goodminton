@@ -1,0 +1,59 @@
+"""User corrections, kept as edits on top of the pipeline's output (edits.json in the run
+folder), never overwriting it (PLAN.md, Output and corrections).
+
+MVP: rally winners only. An edit names a rally by its start time (stable across re-runs
+of the stats); the latest edit for a rally wins; undo removes the latest edit. Stages
+that use edits (stats) apply them when they run, so a correction only reruns the stats.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+FILE = "edits.json"
+WINNERS = ("near", "far")
+
+
+def load(out_dir: Path) -> list[dict]:
+    path = out_dir / FILE
+    return json.loads(path.read_text()) if path.exists() else []
+
+
+def _save(out_dir: Path, edits: list[dict]) -> None:
+    (out_dir / FILE).write_text(json.dumps(edits, indent=1))
+
+
+def rally_key(start_t: float) -> str:
+    return f"{start_t:.2f}"
+
+
+def set_rally_winner(out_dir: Path, rally_start_t: float, winner: str | None) -> dict:
+    """winner: near, far, or None to go back to the pipeline's answer."""
+    if winner is not None and winner not in WINNERS:
+        raise ValueError(f"winner must be one of {WINNERS} or None")
+    edit = {"kind": "rally_winner", "rally": rally_key(rally_start_t), "winner": winner,
+            "at": datetime.now(UTC).isoformat(timespec="seconds")}
+    edits = load(out_dir)
+    edits.append(edit)
+    _save(out_dir, edits)
+    return edit
+
+
+def undo(out_dir: Path) -> dict | None:
+    edits = load(out_dir)
+    if not edits:
+        return None
+    last = edits.pop()
+    _save(out_dir, edits)
+    return last
+
+
+def rally_winners(edits: list[dict]) -> dict[str, str | None]:
+    """Rally key -> corrected winner (None: back to the pipeline's answer)."""
+    out: dict[str, str | None] = {}
+    for e in edits:
+        if e.get("kind") == "rally_winner":
+            out[e["rally"]] = e["winner"]
+    return out

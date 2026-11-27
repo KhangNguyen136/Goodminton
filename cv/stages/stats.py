@@ -1,5 +1,7 @@
 """Stages 9 and 10 (MVP): rally winners and score, and the statistics.
 
+Corrections from edits.json (edits.py) override the inferred winner.
+
 Score: under rally-point scoring the server always won the previous rally, so a rally's
 winner is the server of the next rally, when the next rally follows directly in the same
 footage (same segment). Across a cut (a broadcast replay or highlight edit can hide
@@ -43,8 +45,11 @@ def run(out_dir: Path) -> dict:
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
     psum = json.loads((out_dir / "players.json").read_text())
     rallies = hits["rallies"]
+    import edits as ed
 
-    # winners from the next serve
+    fixed = {k: v for k, v in ed.rally_winners(ed.load(out_dir)).items() if v is not None}
+
+    # winners from the next serve, unless the user said otherwise
     score = {"near": 0, "far": 0}
     known_so_far = True
     out_rallies = []
@@ -55,6 +60,8 @@ def run(out_dir: Path) -> dict:
             winner, why = nxt["server"], "served next"
         else:
             winner, why = None, "last rally" if nxt is None else "cut before the next serve"
+        if ed.rally_key(r["start_t"]) in fixed:
+            winner, why = fixed[ed.rally_key(r["start_t"])], "confirmed by the user"
         if winner:
             score[winner] += 1
         known_so_far = known_so_far and winner is not None
@@ -71,6 +78,7 @@ def run(out_dir: Path) -> dict:
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
+            "confirmed": why == "confirmed by the user",
             "avg_shot_speed_kmh_est": round(float(np.mean(speeds)), 1) if speeds else None,
             "score_after": dict(score) if known_so_far else None,
         })

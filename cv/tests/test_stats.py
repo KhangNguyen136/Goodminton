@@ -44,3 +44,24 @@ def test_winner_is_next_server_within_footage(tmp_path):
     # hitters 9 m apart, shots 1 s apart: 9 m/s = 32.4 km/h
     assert r["rallies"][0]["avg_shot_speed_kmh_est"] == pytest.approx(32.4)
     assert r["players"]["near"]["distance_m"] == 10.0
+
+
+def test_user_corrections_override_and_undo(tmp_path):
+    import edits
+
+    rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+               _rally(1, 40.0, "far", [40.0, 41.0], ["far", "near"])]
+    rows = [(t, s, 3.0, 2.0) for t in [0, 1, 40, 41] for s in ("near", "far")]
+    _write(tmp_path, rallies, rows)
+    assert [x["winner"] for x in stats.run(tmp_path)["rallies"]] == [None, None]
+    edits.set_rally_winner(tmp_path, 0.0, "near")
+    edits.set_rally_winner(tmp_path, 40.0, "far")
+    r = stats.run(tmp_path)
+    assert [x["winner"] for x in r["rallies"]] == ["near", "far"]
+    assert r["rallies"][1]["score_after"] == {"near": 1, "far": 1}
+    assert r["rallies"][0]["confirmed"] and r["rallies_needing_confirmation"] == 0
+    edits.undo(tmp_path)
+    assert [x["winner"] for x in stats.run(tmp_path)["rallies"]] == ["near", None]
+    edits.set_rally_winner(tmp_path, 0.0, None)  # back to the pipeline's answer
+    assert stats.run(tmp_path)["rallies"][0]["winner"] is None
+    assert len(edits.load(tmp_path)) == 2  # history kept: near for rally 1, then reset

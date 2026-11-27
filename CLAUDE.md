@@ -27,8 +27,10 @@ samples/          short test clips + expected outputs (git LFS)
 ```
 
 Build order: the CV pipeline from the CLI first, then the backend, then the
-phone app. Do not start api/, worker/, web/ or mobile/ until the plan's
-milestones reach them.
+phone app. The CLI pipeline MVP (milestones 1 to 6) is done; `api/` now holds an MVP
+backend plus a plain web page (see api/README.md). `worker/`, `web/` (Next.js) and
+`mobile/` are not started: the MVP worker is a thread in api/, the MVP web app is
+api/static/index.html.
 
 ## Commands (from `cv/`)
 

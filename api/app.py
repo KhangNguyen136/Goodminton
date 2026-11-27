@@ -1,0 +1,274 @@
+"""MVP backend: upload a match video, calibrate it, set the match window, run the cv/
+pipeline as a background job, serve the results, and take rally-winner corrections.
+
+    cd api; uv run uvicorn app:app --port 8000     # then open http://localhost:8000
+
+MVP shortcuts (see docs/REVIEW.md): local folders instead of S3 and PostgreSQL; one
+worker thread running the cv CLI as a subprocess instead of Celery/RQ; jobs are lost if
+the server restarts; no accounts. Each match lives in DATA/<id>/, which is also its cv
+run folder (calibration.json, segments.json, stats.json, overlay.mp4, ...).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Annotated, Protocol
+
+import cv2
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from pydantic import BaseModel
+
+HERE = Path(__file__).resolve().parent
+CV_DIR = HERE.parent / "cv"
+DATA = Path(os.environ.get("SHUTTLE_DATA", HERE / "data"))
+VIDEO_EXTS = {".mp4", ".mov", ".mkv"}
+CORNERS = ("near_baseline__left_doubles", "near_baseline__right_doubles",
+           "far_baseline__right_doubles", "far_baseline__left_doubles")
+RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
+                "segments.json", "players.json", "shuttle.json", "video.json",
+                "calibration.json", "match.json", "job.log", "edits.json"}
+
+
+# ---------------------------------------------------------------------------------------
+# Jobs
+
+
+@dataclass
+class Job:
+    match_id: str
+    name: str  # what the user sees: ingest, calibrate, process, ...
+    steps: list[list[str]]  # cv CLI argument lists, run in order
+
+
+class Runner(Protocol):
+    def submit(self, job: Job) -> None: ...
+
+
+@dataclass
+class CliRunner:
+    """One worker thread; each step is `python -m cli ...` in cv/, output to job.log."""
+
+    q: queue.Queue = field(default_factory=queue.Queue)
+
+    def __post_init__(self):
+        threading.Thread(target=self._work, daemon=True).start()
+
+    def submit(self, job: Job) -> None:
+        set_status(job.match_id, state="queued", job=job.name)
+        self.q.put(job)
+
+    def _work(self) -> None:
+        while True:
+            job = self.q.get()
+            folder = DATA / job.match_id
+            log = folder / "job.log"
+            set_status(job.match_id, state="running", job=job.name)
+            ok = True
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"\n=== {job.name} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                for args in job.steps:
+                    f.write(f"$ cli {' '.join(args)}\n")
+                    f.flush()
+                    # the API's own virtualenv must not leak into the cv project's
+                    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+                    r = subprocess.run(["uv", "run", "python", "-W", "ignore", "-m", "cli", *args],
+                                       check=False, cwd=CV_DIR, env=env, stdout=f,
+                                       stderr=subprocess.STDOUT)
+                    if r.returncode != 0:
+                        ok = False
+                        break
+            set_status(job.match_id, state="done" if ok else "failed", job=job.name)
+
+
+def status_path(match_id: str) -> Path:
+    return DATA / match_id / "status.json"
+
+
+def get_status(match_id: str) -> dict:
+    p = status_path(match_id)
+    return json.loads(p.read_text()) if p.exists() else {"state": "idle"}
+
+
+def set_status(match_id: str, **kw) -> None:
+    s = {**get_status(match_id), **kw, "updated": time.time()}
+    status_path(match_id).write_text(json.dumps(s))
+
+
+# ---------------------------------------------------------------------------------------
+# App
+
+app = FastAPI(title="shuttle-stats MVP")
+app.state.runner = None  # created on first use, so tests can put a fake one in first
+
+
+def runner() -> Runner:
+    if app.state.runner is None:
+        app.state.runner = CliRunner()
+    return app.state.runner
+
+
+def folder(match_id: str) -> Path:
+    d = DATA / match_id
+    if not match_id.isalnum() or not d.is_dir():
+        raise HTTPException(404, "no such match")
+    return d
+
+
+def video_of(d: Path) -> Path:
+    v = next((p for p in d.iterdir()
+              if p.stem == "video" and p.suffix in VIDEO_EXTS), None)  # not video.json
+    if v is None:
+        raise HTTPException(404, "video missing")
+    return v
+
+
+def cli_paths(d: Path) -> list[str]:
+    """The video and --out arguments every cv command takes (absolute paths)."""
+    return [str(video_of(d).resolve()), "--out", str(d.resolve())]
+
+
+@app.get("/", response_class=HTMLResponse)
+def index() -> str:
+    return (HERE / "static" / "index.html").read_text(encoding="utf-8")
+
+
+@app.post("/api/matches")
+def create_match(video: Annotated[UploadFile, File()]) -> dict:
+    ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
+    if ext not in VIDEO_EXTS:
+        raise HTTPException(400, "upload an .mp4, .mov or .mkv video")
+    match_id = uuid.uuid4().hex[:12]
+    d = DATA / match_id
+    d.mkdir(parents=True)
+    with open(d / f"video{ext}", "wb") as f:
+        shutil.copyfileobj(video.file, f)
+    (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": video.filename,
+                                             "created": time.time()}))
+    set_status(match_id, state="idle")
+    runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)]]))
+    return {"id": match_id}
+
+
+@app.get("/api/matches")
+def list_matches() -> list[dict]:
+    if not DATA.exists():
+        return []
+    out = []
+    for d in sorted(DATA.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
+        if (d / "meta.json").exists():
+            out.append({**json.loads((d / "meta.json").read_text()), "status": get_status(d.name)})
+    return out
+
+
+@app.get("/api/matches/{match_id}")
+def get_match(match_id: str) -> dict:
+    d = folder(match_id)
+
+    def read(name: str):
+        p = d / name
+        return json.loads(p.read_text()) if p.exists() else None
+
+    return {**read("meta.json"), "status": get_status(match_id), "video": read("video.json"),
+            "calibration": read("calibration.json"), "window": read("match.json"),
+            "stats": read("stats.json"),
+            "files": sorted(p.name for p in d.iterdir() if p.name in RESULT_FILES)}
+
+
+@app.get("/api/matches/{match_id}/frame")
+def frame(match_id: str, t: float = 0.0, width: int = 1280) -> Response:
+    cap = cv2.VideoCapture(str(video_of(folder(match_id))))
+    cap.set(cv2.CAP_PROP_POS_MSEC, max(t, 0.0) * 1000)
+    ok, img = cap.read()
+    cap.release()
+    if not ok:
+        raise HTTPException(404, "no frame at that time")
+    h, w = img.shape[:2]
+    img = cv2.resize(img, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+    return Response(jpg.tobytes(), media_type="image/jpeg")
+
+
+class CalibrationIn(BaseModel):
+    t: float
+    points: dict[str, tuple[float, float]]  # corner name -> (u, v) normalized 0..1
+
+
+@app.post("/api/matches/{match_id}/calibration")
+def calibrate(match_id: str, body: CalibrationIn) -> dict:
+    d = folder(match_id)
+    info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
+    if info is None:
+        raise HTTPException(409, "video not ingested yet")
+    if set(body.points) != set(CORNERS):
+        raise HTTPException(400, f"need exactly the 4 corners {CORNERS}")
+    w, h = info["width"], info["height"]
+    sets = [f"--set={n}={u * w:.1f},{v * h:.1f}" for n, (u, v) in body.points.items()]
+    runner().submit(Job(match_id, "calibrate",
+                        [["calibrate", *cli_paths(d), f"--t={body.t}", *sets],
+                         ["check", *cli_paths(d)]]))
+    return {"queued": "calibrate"}
+
+
+class WindowIn(BaseModel):
+    start: float = 0.0
+    end: float | None = None
+
+
+@app.post("/api/matches/{match_id}/window")
+def window(match_id: str, body: WindowIn) -> dict:
+    d = folder(match_id)
+    args = ["start", *cli_paths(d), f"--at={body.start}"]
+    if body.end is not None:
+        args.append(f"--end={body.end}")
+    runner().submit(Job(match_id, "window", [args]))
+    return {"queued": "window"}
+
+
+@app.post("/api/matches/{match_id}/process")
+def process(match_id: str) -> dict:
+    d = folder(match_id)
+    if not (d / "calibration.json").exists():
+        raise HTTPException(409, "calibrate first")
+    runner().submit(Job(match_id, "process", [["run", *cli_paths(d)]]))
+    return {"queued": "process"}
+
+
+class WinnerIn(BaseModel):
+    rally_start_t: float
+    winner: str | None  # near, far, or null: back to the pipeline's answer
+
+
+@app.post("/api/matches/{match_id}/rallies/winner")
+def set_winner(match_id: str, body: WinnerIn) -> dict:
+    d = folder(match_id)
+    if body.winner not in ("near", "far", None):
+        raise HTTPException(400, "winner must be near, far or null")
+    runner().submit(Job(match_id, "confirm", [["confirm", *cli_paths(d),
+                                               f"--rally={body.rally_start_t}",
+                                               f"--winner={body.winner or 'none'}"]]))
+    return {"queued": "confirm"}
+
+
+@app.post("/api/matches/{match_id}/undo")
+def undo(match_id: str) -> dict:
+    d = folder(match_id)
+    runner().submit(Job(match_id, "undo", [["undo", *cli_paths(d)]]))
+    return {"queued": "undo"}
+
+
+@app.get("/api/matches/{match_id}/files/{name}")
+def result_file(match_id: str, name: str) -> FileResponse:
+    d = folder(match_id)
+    if name not in RESULT_FILES or not (d / name).exists():
+        raise HTTPException(404, "no such file")
+    return FileResponse(d / name)

@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shuttle Stats</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --warn: #b35c00; --bad: #b3261e; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  main { display: grid; grid-template-columns: 260px 1fr; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+          padding: 14px 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+           background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  input[type=number] { width: 90px; font: inherit; padding: 4px 6px; }
+  #matches div { padding: 8px; border-radius: 6px; cursor: pointer; }
+  #matches div:hover, #matches div.sel { background: #e8f2ec; }
+  .state { font-size: 12px; padding: 1px 6px; border-radius: 10px; background: #eee; }
+  .state.running, .state.queued { background: #fff1d6; color: var(--warn); }
+  .state.failed { background: #fbe0de; color: var(--bad); }
+  .state.done { background: #dcefe4; color: var(--accent); }
+  #frameWrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; }
+  #frame { max-width: 100%; display: block; }
+  #pts { position: absolute; inset: 0; pointer-events: none; }
+  img.result, video { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
+  td button { padding: 2px 8px; font-size: 13px; }
+  .need { color: var(--warn); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shuttle Stats</h1>
+  <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-matroska">
+  <button class="primary" id="upload">Upload video</button>
+  <span class="muted" id="upmsg"></span>
+</header>
+<main>
+  <section>
+    <div class="card"><h2>Matches</h2><div id="matches" class="muted">none yet</div></div>
+  </section>
+  <section id="view" class="hidden">
+    <div class="card">
+      <h2 id="title"></h2>
+      <div class="row"><span>Job: <b id="job"></b></span> <span id="state" class="state"></span>
+        <a id="log" target="_blank">log</a></div>
+      <div class="muted" id="vinfo"></div>
+    </div>
+
+    <div class="card">
+      <h2>1. Line up the court</h2>
+      <div class="muted">Pick a moment where the whole court is visible, then click the 4 outer
+        corners in this order: <b id="next"></b></div>
+      <div class="row">Time (s) <input type="number" id="t" value="5" step="0.5" min="0">
+        <button id="load">Show frame</button> <button id="clear">Clear points</button>
+        <button class="primary" id="calib" disabled>Calibrate</button></div>
+      <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div>
+      <div id="calres" class="row"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. When does the match start and end?</h2>
+      <div class="muted">Skip the warm-up and anything after the last point.</div>
+      <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
+        End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
+        <button id="win">Save</button> <span class="muted" id="winmsg"></span></div>
+    </div>
+
+    <div class="card">
+      <h2>3. Process</h2>
+      <div class="muted">Players, shuttle, hits, rallies, score and the overlay video. Takes a
+        while on a CPU (about 15 s per second of video).</div>
+      <div class="row"><button class="primary" id="process">Process match</button></div>
+    </div>
+
+    <div class="card" id="results">
+      <h2>Results</h2>
+      <div id="summary" class="muted">Not processed yet.</div>
+      <video id="overlay" controls class="hidden"></video>
+      <h2 style="margin-top:14px">Rallies</h2>
+      <div class="muted">The winner comes from who serves next. Where that is unknown, please
+        confirm it. <button id="undo">Undo last correction</button></div>
+      <table id="rallies"></table>
+    </div>
+  </section>
+</main>
+<script>
+const CORNERS = [["near_baseline__left_doubles", "near left"],
+                 ["near_baseline__right_doubles", "near right"],
+                 ["far_baseline__right_doubles", "far right"],
+                 ["far_baseline__left_doubles", "far left"]];
+let cur = null, points = [], timer = null;
+const $ = (id) => document.getElementById(id);
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, opts);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  return r.json();
+};
+const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"},
+                                        body: JSON.stringify(body || {})});
+
+async function refreshList() {
+  const ms = await api("/api/matches");
+  const el = $("matches");
+  if (!ms.length) { el.textContent = "none yet"; return; }
+  el.innerHTML = "";
+  for (const m of ms) {
+    const d = document.createElement("div");
+    d.className = m.id === cur ? "sel" : "";
+    d.innerHTML = `${m.filename} <span class="state ${m.status.state}">${m.status.state}</span>`;
+    d.onclick = () => select(m.id);
+    el.appendChild(d);
+  }
+}
+
+async function select(id) {
+  cur = id; points = []; drawPoints();
+  $("view").classList.remove("hidden");
+  $("frame").src = "";
+  await refresh();
+  refreshList();
+}
+
+function file(name) { return `/api/matches/${cur}/files/${name}?v=${Date.now()}`; }
+
+async function refresh() {
+  if (!cur) return;
+  const m = await api(`/api/matches/${cur}`);
+  $("title").textContent = m.filename;
+  $("job").textContent = m.status.job || "-";
+  $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
+  $("log").href = file("job.log");
+  $("vinfo").textContent = m.video ? `${m.video.width}x${m.video.height}, ` +
+      `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` : "reading video...";
+  const busy = ["queued", "running"].includes(m.status.state);
+  for (const b of ["calib", "win", "process", "undo"]) $(b).disabled = busy || (b === "calib" && points.length < 4);
+  $("process").disabled = busy || !m.calibration;
+  // calibration results
+  const cr = $("calres"); cr.innerHTML = "";
+  if (m.calibration) {
+    const c = m.calibration;
+    cr.innerHTML = `<span>Court fit <b>${c.court_fit.toFixed(2)}</b>` +
+      (c.net_height_error_m != null ? `, net measured ${(1.55 + c.net_height_error_m).toFixed(2)} m (should be 1.55)` : "") +
+      `</span><img class="result" src="${file("calibration.png")}" alt="calibration check">`;
+  }
+  if (m.window) { $("ws").value = m.window.start_s; $("we").value = m.window.end_s ?? ""; }
+  showResults(m);
+  clearTimeout(timer);
+  if (busy) timer = setTimeout(() => { refresh(); refreshList(); }, 3000);
+}
+
+function showResults(m) {
+  const s = m.stats;
+  if (!s) { $("summary").textContent = "Not processed yet."; $("rallies").innerHTML = "";
+            $("overlay").classList.add("hidden"); return; }
+  const p = s.players;
+  const sp = (v) => v == null ? "-" : `~${v.toFixed(0)} km/h`;
+  $("summary").innerHTML =
+    `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
+    `longest ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
+    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m, ${p.near.shots} shots, ${sp(p.near.avg_shot_speed_kmh_est)}. ` +
+    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m, ${p.far.shots} shots, ${sp(p.far.avg_shot_speed_kmh_est)}. ` +
+    `<span class="muted">(shot speeds are estimates)</span>`;
+  if (m.files.includes("overlay.mp4")) {
+    const v = $("overlay"); v.classList.remove("hidden");
+    if (!v.dataset.loaded) { v.src = file("overlay.mp4"); v.dataset.loaded = "1"; }
+  }
+  const rows = s.rallies.map((r, i) => {
+    const w = r.winner ? `<b>${r.winner}</b> <span class="muted">(${r.winner_basis})</span>`
+                       : `<span class="need">? ${r.winner_basis}</span>`;
+    const b = (who, label) => `<button onclick="setWinner(${r.start_t}, ${who})">${label}</button>`;
+    return `<tr><td>${i + 1}</td><td>${r.start_t.toFixed(1)} s</td><td>${r.touches}</td>` +
+      `<td>${r.server}</td><td>${w}</td><td>${r.score_after ? r.score_after.near + "-" + r.score_after.far : ""}</td>` +
+      `<td>${b('"near"', "near won")} ${b('"far"', "far won")} ${r.confirmed ? b("null", "reset") : ""}</td></tr>`;
+  }).join("");
+  $("rallies").innerHTML = `<tr><th>#</th><th>Start</th><th>Touches</th><th>Server</th>` +
+    `<th>Winner</th><th>Score (near-far)</th><th>Correct it</th></tr>` + rows;
+}
+
+async function setWinner(t, who) {
+  await post(`/api/matches/${cur}/rallies/winner`, {rally_start_t: t, winner: who});
+  refresh();
+}
+
+function drawPoints() {
+  const img = $("frame"), svg = $("pts");
+  svg.setAttribute("viewBox", `0 0 ${img.clientWidth || 1} ${img.clientHeight || 1}`);
+  svg.innerHTML = points.map(([u, v], i) =>
+    `<circle cx="${u * img.clientWidth}" cy="${v * img.clientHeight}" r="7" fill="none" stroke="#ff00ff" stroke-width="2"/>` +
+    `<text x="${u * img.clientWidth + 10}" y="${v * img.clientHeight - 8}" fill="#ff00ff" font-size="13">${CORNERS[i][1]}</text>`).join("");
+  $("next").textContent = points.length < 4 ? CORNERS.map((c, i) => i === points.length ? `[${c[1]}]` : c[1]).join(", ")
+                                            : "all 4 placed, press Calibrate";
+  $("calib").disabled = points.length < 4;
+}
+
+$("frame").onclick = (e) => {
+  if (points.length >= 4) return;
+  const img = $("frame");
+  points.push([e.offsetX / img.clientWidth, e.offsetY / img.clientHeight]);
+  drawPoints();
+};
+$("frame").onload = drawPoints;
+window.onresize = drawPoints;
+$("load").onclick = () => { $("frame").src = `/api/matches/${cur}/frame?t=${$("t").value}`; };
+$("clear").onclick = () => { points = []; drawPoints(); };
+$("calib").onclick = async () => {
+  const pts = Object.fromEntries(points.map((p, i) => [CORNERS[i][0], p]));
+  await post(`/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
+  refresh();
+};
+$("win").onclick = async () => {
+  const end = $("we").value === "" ? null : parseFloat($("we").value);
+  await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end});
+  $("winmsg").textContent = "saved"; refresh();
+};
+$("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };
+$("undo").onclick = async () => { await post(`/api/matches/${cur}/undo`); refresh(); };
+$("upload").onclick = async () => {
+  const f = $("file").files[0];
+  if (!f) { $("upmsg").textContent = "choose a video first"; return; }
+  $("upmsg").textContent = "uploading...";
+  const fd = new FormData(); fd.append("video", f);
+  try {
+    const r = await api("/api/matches", {method: "POST", body: fd});
+    $("upmsg").textContent = ""; await select(r.id);
+  } catch (e) { $("upmsg").textContent = e.message; }
+};
+refreshList();
+drawPoints();
+</script>
+</body>
+</html>

@@ -60,4 +60,13 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   change; if `cuts` is re-run, later stages must be re-run too (segment numbers change).
 - **Player identity** is the court side (near/far) per segment; who is who and end changes
   between games are not handled.
-- **Backend jobs** (next): run the CLI pipeline as a subprocess, one job at a time.
+- **Backend (api/):** FastAPI with local folders instead of S3/PostgreSQL, one worker
+  thread running the cv CLI instead of Celery/RQ + a GPU worker, jobs lost on restart, no
+  accounts or upload sessions (tus). Fine for one user on one machine.
+- **Web app:** one plain HTML page served by the API instead of Next.js. No overlay
+  picker, no live overlay player (it shows the burned-in overlay video), corrections are
+  rally winners only (no hit edits, rally add/delete, player names), undo is "remove the
+  latest edit".
+- **ffmpeg** converts the overlay video to H.264 so browsers can play it. The installed
+  build uses x264 (GPL), run as a separate program: fine for development; for a product,
+  use an LGPL build with a licensed H.264 encoder or a cloud transcoder.

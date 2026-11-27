@@ -399,6 +399,32 @@ def players_eval(
 
 
 @app.command()
+def confirm(
+    video: VideoArg,
+    out: OutOpt = None,
+    rally: Annotated[float, typer.Option(help="Start time (s) of the rally, as in stats.json")] = 0.0,
+    winner: Annotated[str, typer.Option(help="near, far, or none (back to the pipeline's answer)")] = "none",
+) -> None:
+    """Correct a rally's winner (saved in edits.json) and rerun the stats."""
+    import edits
+
+    out_dir = _out(video, out)
+    edits.set_rally_winner(out_dir, rally, None if winner == "none" else winner)
+    stats(video, out_dir)
+
+
+@app.command()
+def undo(video: VideoArg, out: OutOpt = None) -> None:
+    """Undo the latest correction and rerun the stats."""
+    import edits
+
+    out_dir = _out(video, out)
+    e = edits.undo(out_dir)
+    typer.echo(f"undid {e}" if e else "nothing to undo")
+    stats(video, out_dir)
+
+
+@app.command()
 def run(
     video: VideoArg,
     out: OutOpt = None,

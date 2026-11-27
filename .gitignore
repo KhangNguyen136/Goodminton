@@ -45,3 +45,6 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# API: uploaded matches and their results (videos, often copyrighted or personal)
+api/data/

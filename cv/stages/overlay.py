@@ -95,4 +95,25 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             writer.write(img)
     if writer is not None:
         writer.release()
+        to_h264(path)
     return path
+
+
+def to_h264(path: Path) -> bool:
+    """Re-encode to H.264 so browsers can play it (OpenCV writes MPEG-4 Part 2), if ffmpeg
+    is installed. ffmpeg runs as a separate program; see REVIEW.md for its license."""
+    import shutil
+    import subprocess
+
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None:
+        return False
+    tmp = path.with_suffix(".h264.mp4")
+    r = subprocess.run([ffmpeg, "-y", "-loglevel", "error", "-i", str(path), "-c:v", "libx264",
+                        "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                        "-movflags", "+faststart", str(tmp)], check=False, capture_output=True)
+    if r.returncode != 0 or not tmp.exists():
+        tmp.unlink(missing_ok=True)
+        return False
+    tmp.replace(path)
+    return True
