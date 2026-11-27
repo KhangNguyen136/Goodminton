@@ -1,0 +1,185 @@
+"""Stage 3a: camera cuts and main-camera segments (broadcast video).
+
+PySceneDetect's ContentDetector finds cuts, fed with real presentation
+timestamps. Finding cuts is not enough: each shot is then kept only if the
+calibrated court model fits its white lines, which filters out replays,
+close-ups and crowd shots. The broadcast main camera can zoom a little between
+shots, so a shot that almost fits is refined on its own lines and gets its own
+homography.
+
+Outputs:
+    segments.json   shots with start/end time, kind (main/other), court fit, H
+    cuts_debug.mp4  (debug mode) every shot labelled, court model drawn on main shots
+"""
+
+from __future__ import annotations
+
+import itertools
+from fractions import Fraction
+from pathlib import Path
+from typing import Literal
+
+import cv2
+import numpy as np
+from pydantic import BaseModel
+from scenedetect import FrameTimecode
+from scenedetect.common import Timecode
+from scenedetect.detectors import ContentDetector
+
+import geometry as geo
+import video_io
+from stages.calibrate import (
+    Calibration,
+    court_fit,
+    draw_court,
+    draw_label,
+    line_mask,
+    refine_homography,
+)
+
+
+class Shot(BaseModel):
+    start_t: float
+    end_t: float
+    kind: Literal["main", "other"]
+    court_fit: float  # median over samples in the shot
+    n_samples: int
+    homography: list[list[float]] | None = None  # court m -> px at the calibration frame size
+
+
+class CutsResult(BaseModel):
+    video: str
+    frame_width: int  # size the homographies refer to
+    frame_height: int
+    cuts: list[float]
+    shots: list[Shot]
+    main_seconds: float
+    total_seconds: float
+    usable_fraction: float
+    params: dict
+
+
+def run(
+    video: Path,
+    out_dir: Path,
+    calib: Calibration,
+    *,
+    threshold: float = 27.0,
+    min_shot_s: float = 1.0,
+    sample_every_s: float = 0.5,
+    keep_fit: float = 0.6,
+    try_refine_above: float = 0.15,
+    refine_below: float = 0.9,
+    work_width: int = 960,
+    debug: bool = False,
+) -> CutsResult:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    info = video_io.probe(video)
+    rate = Fraction(info.avg_fps).limit_denominator(1001) if info.avg_fps else Fraction(30)
+    detector = ContentDetector(threshold=threshold, min_scene_len=0.5)
+
+    cuts: list[float] = []
+    samples: list[tuple[float, float, np.ndarray]] = []  # (t, fit, H at work size)
+    H_ref: np.ndarray | None = None
+    H_good: np.ndarray | None = None  # last homography that fit well
+    work_size = (0, 0)
+    first_t: float | None = None
+    last_t = 0.0
+    last_dt = 1.0 / float(rate)
+    last_sample = -np.inf
+    tc = None
+
+    for fr in video_io.iter_frames(video, max_width=work_width):
+        img = fr.image
+        if H_ref is None:
+            work_size = (img.shape[1], img.shape[0])
+            H_ref = calib.H_for(*work_size)
+            first_t = fr.t
+        tc = FrameTimecode(Timecode(pts=fr.pts, time_base=fr.time_base), fps=rate)
+        cuts.extend(c.seconds for c in detector.process_frame(tc, img))
+        if fr.t > last_t:
+            last_dt = fr.t - last_t if last_t else last_dt
+        last_t = fr.t
+
+        if fr.t - last_sample >= sample_every_s:
+            last_sample = fr.t
+            mask = line_mask(img)
+            H, fit = H_ref, court_fit(img, H_ref, mask=mask)
+            if H_good is not None and H_good is not H_ref:
+                fit_g = court_fit(img, H_good, mask=mask)
+                if fit_g.better_than(fit):
+                    H, fit = H_good, fit_g
+            if try_refine_above <= fit.score < refine_below:
+                H2, fit2 = refine_homography(img, H, mask=mask)
+                if fit2.better_than(fit):
+                    H, fit = H2, fit2
+            if fit.score >= keep_fit:
+                H_good = H
+            samples.append((fr.t, fit.score, H))
+
+    if tc is not None:
+        cuts.extend(c.seconds for c in detector.post_process(tc))
+    if first_t is None:
+        raise ValueError(f"{video}: no frames decoded")
+
+    end_t = last_t + last_dt
+    bounds = [first_t] + sorted(c for c in set(cuts) if first_t < c < end_t) + [end_t]
+    to_calib = (work_size, (calib.frame_width, calib.frame_height))
+    shots: list[Shot] = []
+    for a, b in itertools.pairwise(bounds):
+        inside = [s for s in samples if a <= s[0] < b]
+        fits = [s[1] for s in inside]
+        med = float(np.median(fits)) if fits else 0.0
+        kind: Literal["main", "other"] = "main" if (b - a >= min_shot_s and med >= keep_fit) else "other"
+        H_out = None
+        if kind == "main":
+            best = max(inside, key=lambda s: s[1])
+            H_out = geo.scale_homography(best[2], *to_calib).tolist()
+        shots.append(Shot(start_t=a, end_t=b, kind=kind, court_fit=med, n_samples=len(inside),
+                          homography=H_out))
+
+    main_s = sum(s.end_t - s.start_t for s in shots if s.kind == "main")
+    total = end_t - first_t
+    result = CutsResult(
+        video=str(video),
+        frame_width=calib.frame_width,
+        frame_height=calib.frame_height,
+        cuts=bounds[1:-1],
+        shots=shots,
+        main_seconds=main_s,
+        total_seconds=total,
+        usable_fraction=main_s / total if total > 0 else 0.0,
+        params={"threshold": threshold, "min_shot_s": min_shot_s, "sample_every_s": sample_every_s,
+                    "keep_fit": keep_fit, "work_width": work_width},
+    )
+    (out_dir / "segments.json").write_text(result.model_dump_json(indent=2))
+    if debug:
+        write_debug_video(video, out_dir / "cuts_debug.mp4", result)
+    return result
+
+
+def write_debug_video(video: Path, out_path: Path, result: CutsResult, fps: float = 10.0,
+                      width: int = 640) -> None:
+    writer = None
+    try:
+        for fr in video_io.iter_frames(video, min_interval_s=1.0 / fps, max_width=width):
+            img = fr.image
+            if writer is None:
+                h, w = img.shape[:2]
+                writer = cv2.VideoWriter(str(out_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
+            idx = next((i for i, s in enumerate(result.shots) if s.start_t <= fr.t < s.end_t),
+                       len(result.shots) - 1)
+            shot = result.shots[idx]
+            if shot.kind == "main" and shot.homography is not None:
+                H = geo.scale_homography(np.asarray(shot.homography),
+                                         (result.frame_width, result.frame_height),
+                                         (img.shape[1], img.shape[0]))
+                img = draw_court(img, H, thickness=1)
+            label = f"shot {idx + 1}/{len(result.shots)} {shot.kind.upper()} fit {shot.court_fit:.2f}"
+            draw_label(img, f"t={fr.t:7.2f}s  {label}", (8, 22), 0.55)
+            if shot.kind != "main":
+                cv2.rectangle(img, (0, 0), (img.shape[1] - 1, img.shape[0] - 1), (60, 60, 240), 4)
+            writer.write(img)
+    finally:
+        if writer is not None:
+            writer.release()

@@ -34,10 +34,26 @@ milestones reach them.
 
 ```
 uv sync                       # create .venv and install deps
-uv run pytest                 # tests
+uv run pytest                 # tests (includes milestone 1 end to end on a synthetic clip)
+uv run ruff check .           # lint
 uv run python -m cli --help   # CLI
 uv run python -m cli court    # print the court keypoints
+uv run python -m cli synth    # write samples/synthetic/clip.mp4 (known cuts and homographies)
+uv run python -m cli m1 VIDEO --t 12.5   # milestone 1: ingest, click-calibrate, cuts, check
 ```
+
+Run outputs go to `cv/runs/<video name>/` (git-ignored).
+
+## Status
+
+Milestone 1 (court model, click-to-calibrate, reprojection check, cut detection)
+is built and tested on synthetic clips only. Still to do: run it on a real BWF
+tour clip, and try the interactive click window by hand (tests use `--set`).
+
+Module map: `video_io.py` (the only decoder access, PyAV now, TorchCodec later),
+`geometry.py` (homographies), `stages/ingest.py`, `stages/calibrate.py`
+(line mask, court fit, line refinement, click tool, check), `stages/cuts.py`,
+`synthetic.py` (test clips).
 
 ## Conventions
 

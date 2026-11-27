@@ -9,11 +9,12 @@ dependencies = [
     "pydantic>=2.7",
     "typer>=0.12",
     "pyarrow>=16.0",
-    "scenedetect>=0.6.4",
+    "scenedetect>=0.7",  # 0.7 accepts real presentation timestamps (Timecode)
+    "av>=14",  # PyAV (BSD): frame timestamps and decoding until TorchCodec arrives with torch
 ]
 
 # Added at the milestones that need them (heavy installs):
-#   torch, torchcodec          video ingest with exact timestamps
+#   torch, torchcodec          GPU decoding behind the same reader as video_io.py
 #   rfdetr, supervision        player detection and tracking (Apache 2.0 / MIT)
 #   TrackNetV3                 shuttle tracking (MIT, vendored behind an interface)
 
