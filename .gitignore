@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Pipeline outputs (stage outputs and debug videos are regenerated from samples)
+runs/
+out/
+cv/outputs/
+
+# Model weights are downloaded, not committed
+*.pt
+*.pth
+*.onnx
+*.ckpt
+weights/
+
+# Raw footage lives outside the repo; only short clips under samples/ go in (via LFS)
+/footage/
+/data/
+
+# Node (web/, mobile/)
+node_modules/
+.next/
+dist/
+build/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+.env.*
+!.env.example

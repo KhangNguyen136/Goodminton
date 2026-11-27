@@ -1,0 +1,37 @@
+[project]
+name = "shuttle-cv"
+version = "0.1.0"
+description = "Computer-vision pipeline for badminton video stats"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python>=4.10",  # full build: the click-to-calibrate tool needs GUI windows
+    "pydantic>=2.7",
+    "typer>=0.12",
+    "pyarrow>=16.0",
+    "scenedetect>=0.6.4",
+]
+
+# Added at the milestones that need them (heavy installs):
+#   torch, torchcodec          video ingest with exact timestamps
+#   rfdetr, supervision        player detection and tracking (Apache 2.0 / MIT)
+#   TrackNetV3                 shuttle tracking (MIT, vendored behind an interface)
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+]
+
+[tool.uv]
+# Not an installable package: modules live directly in cv/ as laid out in docs/PLAN.md.
+# Run everything from inside cv/ (uv run python -m cli ..., uv run pytest).
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"

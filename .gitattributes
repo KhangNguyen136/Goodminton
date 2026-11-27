@@ -1,0 +1,9 @@
+* text=auto eol=lf
+
+# Sample clips and binary outputs go through git LFS
+samples/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+samples/**/*.mov filter=lfs diff=lfs merge=lfs -text
+samples/**/*.mkv filter=lfs diff=lfs merge=lfs -text
+samples/**/*.parquet filter=lfs diff=lfs merge=lfs -text
+samples/**/*.png filter=lfs diff=lfs merge=lfs -text
+samples/**/*.jpg filter=lfs diff=lfs merge=lfs -text
