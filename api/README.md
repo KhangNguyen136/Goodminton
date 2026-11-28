@@ -9,7 +9,8 @@ uv run uvicorn app:app --port 8000     # open http://localhost:8000
 uv run pytest                          # API tests (fake job runner)
 ```
 
-The page walks through: upload a video, line up the court (click 4 corners on a frame),
+The page walks through: upload a video, check the court found automatically (drag a
+corner to adjust, or click the 4 corners yourself),
 set when the match starts and ends, process, then the results: summary stats, the overlay
 video, and the rally list where unknown winners are confirmed (saved as edits on top of
 the pipeline's output; undo removes the latest).

@@ -71,6 +71,26 @@ def ingest(video: VideoArg, out: OutOpt = None) -> None:
         typer.echo(f"  warning: {w}")
 
 
+@app.command("detect-court")
+def detect_court(
+    video: VideoArg,
+    out: OutOpt = None,
+    t: Annotated[float | None, typer.Option(help="Only this time (s); default: 6 frames across the video")] = None,
+) -> None:
+    """Find the court automatically: proposes the 4 outer corners (court_guess.json) for
+    the user to check before calibrating."""
+    from stages import court_detect as st
+
+    out_dir = _out(video, out)
+    g = st.run(video, out_dir, None if t is None else [t])
+    if g is None:
+        typer.echo("no court found: place the corners by hand (calibrate)")
+        return
+    typer.echo(f"court found at t={g.t:.2f}s, fit {g.court_fit:.2f} -> {out_dir / 'court_guess.json'}")
+    sets = " ".join(f"--set {n}={u:.0f},{v:.0f}" for n, (u, v) in g.corners_px.items())
+    typer.echo(f"to accept it: calibrate VIDEO --t {g.t:.2f} {sets}")
+
+
 @app.command()
 def calibrate(
     video: VideoArg,

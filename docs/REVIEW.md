@@ -92,3 +92,10 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   editor (hits, rally add/delete, player names).
 - **Shuttle in 3D** for real shot speeds and heights (the camera is ready and verified
   against the net).
+- **Court detection** (`detect-court`, run after every upload; the user checks and can
+  drag the corners): straight white lines on the court floor, every pair of horizontal
+  and slanted lines tried as the outer court (each also as its look-alike line), best
+  fit kept, then snapped. Both clips: corners within 1 px of the hand calibration, about
+  3 s. Assumes the camera is behind a baseline with the whole court in view and the
+  floor coloured differently from its surroundings (green/blue mats); otherwise the
+  user places the corners by hand.

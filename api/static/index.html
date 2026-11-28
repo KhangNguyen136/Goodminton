@@ -63,8 +63,10 @@
 
     <div class="card">
       <h2>1. Line up the court</h2>
-      <div class="muted">Pick a moment where the whole court is visible, then click the 4 outer
-        corners in this order: <b id="next"></b></div>
+      <div class="muted" id="guessnote"></div>
+      <div class="muted">Corners, in this order: <b id="next"></b>. Drag a point to move it,
+        or <i>Clear points</i> and click them yourself on a moment where the whole court
+        is visible.</div>
       <div class="row">Time (s) <input type="number" id="t" value="5" step="0.5" min="0">
         <button id="load">Show frame</button> <button id="clear">Clear points</button>
         <button class="primary" id="calib" disabled>Calibrate</button></div>
@@ -104,7 +106,7 @@ const CORNERS = [["near_baseline__left_doubles", "near left"],
                  ["near_baseline__right_doubles", "near right"],
                  ["far_baseline__right_doubles", "far right"],
                  ["far_baseline__left_doubles", "far left"]];
-let cur = null, points = [], timer = null;
+let cur = null, points = [], timer = null, prefilled = null, drag = -1;
 const $ = (id) => document.getElementById(id);
 const api = async (path, opts = {}) => {
   const r = await fetch(path, opts);
@@ -129,7 +131,7 @@ async function refreshList() {
 }
 
 async function select(id) {
-  cur = id; points = []; drawPoints();
+  cur = id; points = []; prefilled = null; drawPoints();
   $("view").classList.remove("hidden");
   $("frame").src = "";
   await refresh();
@@ -150,6 +152,18 @@ async function refresh() {
   const busy = ["queued", "running"].includes(m.status.state);
   for (const b of ["calib", "win", "process", "undo"]) $(b).disabled = busy || (b === "calib" && points.length < 4);
   $("process").disabled = busy || !m.calibration;
+  // detected court: show it for the user to check (once per match)
+  const g = m.court_guess;
+  if (g && g.points && prefilled !== cur && points.length === 0) {
+    prefilled = cur;
+    $("t").value = g.t.toFixed(2);
+    points = CORNERS.map((c) => g.points[c[0]]);
+    $("frame").src = `/api/matches/${cur}/frame?t=${g.t}`;
+    $("guessnote").innerHTML = `<b>Court found automatically</b> (fit ${g.court_fit.toFixed(2)}): ` +
+      `check that the 4 points sit on the outer corners, then press Calibrate.`;
+  } else if (g && !g.points) {
+    $("guessnote").textContent = "The court was not found automatically: place the corners yourself.";
+  }
   // calibration results
   const cr = $("calres"); cr.innerHTML = "";
   if (m.calibration) {
@@ -214,7 +228,21 @@ function drawPoints() {
   $("calib").disabled = points.length < 4;
 }
 
-$("frame").onclick = (e) => {
+function near(e) {  // index of a placed point under the mouse, or -1
+  const img = $("frame");
+  return points.findIndex(([u, v]) =>
+    Math.hypot(u * img.clientWidth - e.offsetX, v * img.clientHeight - e.offsetY) < 12);
+}
+$("frame").ondragstart = (e) => e.preventDefault();
+$("frame").onmousedown = (e) => { drag = near(e); };
+$("frame").onmousemove = (e) => {
+  if (drag < 0) return;
+  const img = $("frame");
+  points[drag] = [e.offsetX / img.clientWidth, e.offsetY / img.clientHeight];
+  drawPoints();
+};
+$("frame").onmouseup = (e) => {
+  if (drag >= 0) { drag = -1; return; }  // a drag, not a click
   if (points.length >= 4) return;
   const img = $("frame");
   points.push([e.offsetX / img.clientWidth, e.offsetY / img.clientHeight]);

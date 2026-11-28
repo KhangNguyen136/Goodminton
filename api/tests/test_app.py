@@ -46,7 +46,7 @@ def test_upload_ingest_and_frame(client, tmp_path):
     assert r.status_code == 200
     mid = r.json()["id"]
     assert client.runner.jobs[0].name == "ingest"
-    assert client.runner.jobs[0].steps[0][0] == "ingest"
+    assert [s[0] for s in client.runner.jobs[0].steps] == ["ingest", "detect-court"]
     m = client.get(f"/api/matches/{mid}").json()
     assert m["filename"] == "game.mp4" and m["video"]["width"] == 320
     assert [x["id"] for x in client.get("/api/matches").json()] == [mid]

@@ -36,7 +36,7 @@ CORNERS = ("near_baseline__left_doubles", "near_baseline__right_doubles",
            "far_baseline__right_doubles", "far_baseline__left_doubles")
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
-                "calibration.json", "match.json", "job.log", "edits.json"}
+                "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -155,7 +155,9 @@ def create_match(video: Annotated[UploadFile, File()]) -> dict:
     (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": video.filename,
                                              "created": time.time()}))
     set_status(match_id, state="idle")
-    runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)]]))
+    # read the video, then propose the court corners for the user to check
+    runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)],
+                                             ["detect-court", *cli_paths(d)]]))
     return {"id": match_id}
 
 
@@ -180,6 +182,7 @@ def get_match(match_id: str) -> dict:
 
     return {**read("meta.json"), "status": get_status(match_id), "video": read("video.json"),
             "calibration": read("calibration.json"), "window": read("match.json"),
+            "court_guess": read("court_guess.json"),
             "stats": read("stats.json"),
             "files": sorted(p.name for p in d.iterdir() if p.name in RESULT_FILES)}
 
