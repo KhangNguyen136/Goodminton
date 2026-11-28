@@ -42,7 +42,8 @@ uv run python -m cli --help   # CLI
 uv run python -m cli court    # print the court keypoints
 uv run python -m cli synth    # write samples/synthetic/clip.mp4 (known cuts and homographies)
 uv run python -m cli m1 VIDEO --t 12.5   # milestone 1: ingest, click-calibrate, cuts, check
-uv run python -m cli detect-court VIDEO  # propose the 4 court corners (court_guess.json)
+uv run python -m cli download URL --out DIR  # YouTube link -> DIR/video.<ext> (yt-dlp)
+uv run python -m cli detect-court VIDEO  # propose the 4 court corners (court_guess.json; inside the match window if set)
 uv run python -m cli start VIDEO --at 62.5 --end 280   # match window: skip warm-up and after-match
 uv run python -m cli players VIDEO       # milestone 2: detect and track both players
 uv run python -m cli label-feet VIDEO    # click feet on 20 frames (ground truth)
@@ -147,7 +148,8 @@ tool and player evaluation), `match_window.py` (user-set match start/end),
 `shuttle_trackers.py` (shuttle tracker interface, TrackNetV3 runner; model code in
 `third_party/tracknetv3`, weights in `cv/weights/`), `stages/shuttle.py`, `stages/hits.py`
 (hits and rallies), `stages/stats.py` (score and stats), `stages/overlay.py`,
-`stages/court_detect.py` (automatic court corners), `edits.py` (user corrections).
+`stages/court_detect.py` (automatic court corners), `edits.py` (user corrections),
+`download.py` (YouTube links, yt-dlp).
 
 Decisions waiting for the user and MVP shortcuts are listed in
 [docs/REVIEW.md](docs/REVIEW.md); add to it rather than blocking on a choice.

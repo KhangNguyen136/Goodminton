@@ -15,6 +15,7 @@ dependencies = [
     # on the dev PC) and supervision (MIT). Tracking is our own (stages/players.py):
     # ByteTrack left supervision in 0.32, and two players need only per-half matching.
     "rfdetr>=1.12.1",
+    "yt-dlp>=2025.1",
 ]
 
 # Added at the milestones that need them (heavy installs):

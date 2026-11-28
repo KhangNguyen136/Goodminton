@@ -24,6 +24,9 @@
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
   button:disabled { opacity: .5; cursor: default; }
   input[type=number] { width: 90px; font: inherit; padding: 4px 6px; }
+  #scrub { width: 100%; }
+  #wframe { max-width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+  .off { opacity: .45; pointer-events: none; }
   #matches div { padding: 8px; border-radius: 6px; cursor: pointer; }
   #matches div:hover, #matches div.sel { background: #e8f2ec; }
   .state { font-size: 12px; padding: 1px 6px; border-radius: 10px; background: #eee; }
@@ -45,8 +48,11 @@
 <body>
 <header>
   <h1>Shuttle Stats</h1>
-  <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-matroska">
+  <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm">
   <button class="primary" id="upload">Upload video</button>
+  <span class="muted">or</span>
+  <input type="url" id="link" placeholder="YouTube link" style="width:280px;font:inherit;padding:5px 6px">
+  <button class="primary" id="addlink">Add from YouTube</button>
   <span class="muted" id="upmsg"></span>
 </header>
 <main>
@@ -64,7 +70,22 @@
     </div>
 
     <div class="card">
-      <h2>1. Line up the court</h2>
+      <h2>1. When does the match start and end?</h2>
+      <div class="muted">Skip the warm-up and anything after the last point. Drag the slider to
+        look through the video, then set the start and end there (or type the times).
+        Default: the whole clip.</div>
+      <input type="range" id="scrub" min="0" max="1" step="0.5" value="0">
+      <div class="row"><span>At <b id="scrubt">0.0</b> s</span>
+        <button id="setstart">Start here</button> <button id="setend">End here</button></div>
+      <img id="wframe" alt="">
+      <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
+        End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
+        <button class="primary" id="win">Save and find the court</button>
+        <span class="muted" id="winmsg"></span></div>
+    </div>
+
+    <div class="card" id="courtcard">
+      <h2>2. Check the court</h2>
       <div class="muted" id="guessnote"></div>
       <div class="muted">Corners, in this order: <b id="next"></b>. Drag a point to move it,
         or <i>Clear points</i> and click them yourself on a moment where the whole court
@@ -74,15 +95,6 @@
         <button class="primary" id="calib" disabled>Calibrate</button></div>
       <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div>
       <div id="calres" class="row"></div>
-    </div>
-
-    <div class="card">
-      <h2>2. When does the match start and end?</h2>
-      <div class="muted">Skip the warm-up and anything after the last point. Default: the
-        whole clip.</div>
-      <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
-        End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
-        <button id="win">Save</button> <span class="muted" id="winmsg"></span></div>
     </div>
 
     <div class="card">
@@ -108,7 +120,7 @@ const CORNERS = [["near_baseline__left_doubles", "near left"],
                  ["near_baseline__right_doubles", "near right"],
                  ["far_baseline__right_doubles", "far right"],
                  ["far_baseline__left_doubles", "far left"]];
-let cur = null, points = [], timer = null, prefilled = null, drag = -1;
+let cur = null, points = [], timer = null, prefilled = null, drag = -1, winLoaded = null;
 const $ = (id) => document.getElementById(id);
 const when = (ts) => new Date(ts * 1000).toLocaleString([], {day: "numeric", month: "short",
                                                               hour: "2-digit", minute: "2-digit"});
@@ -136,7 +148,8 @@ async function refreshList() {
 }
 
 async function select(id) {
-  cur = id; points = []; prefilled = null; drawPoints();
+  cur = id; points = []; prefilled = null; winLoaded = null; drawPoints();
+  $("wframe").src = ""; $("winmsg").textContent = "";
   $("view").classList.remove("hidden");
   $("frame").src = "";
   await refresh();
@@ -153,19 +166,29 @@ async function refresh() {
   $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
   $("log").href = file("job.log");
   $("vinfo").textContent = m.video ? `${m.video.width}x${m.video.height}, ` +
-      `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` : "reading video...";
+      `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` +
+      (m.url ? ` - from ${m.url}` : "")
+    : m.status.state === "failed" ? "could not get the video (see the log)"
+    : m.status.job === "download" ? "downloading from YouTube..." : "reading video...";
   const busy = ["queued", "running"].includes(m.status.state);
   for (const b of ["calib", "win", "process", "undo"]) $(b).disabled = busy || (b === "calib" && points.length < 4);
   $("process").disabled = busy || !m.calibration;
-  // detected court: show it for the user to check (once per match)
-  const g = m.court_guess;
-  if (g && g.points && prefilled !== cur && points.length === 0) {
-    prefilled = cur;
+  // step 2 waits for the match window (the court is searched for inside it)
+  const ready = m.window || m.calibration;  // calibrated before this order existed: fine
+  $("courtcard").classList.toggle("off", !ready);
+  if (!ready) $("guessnote").textContent = "Save the match window first: the court is then found inside it.";
+  // detected court: show it for the user to check (once per guess)
+  const g = ready ? m.court_guess : null;
+  const gkey = g && g.points ? `${cur}/${g.t}/${g.court_fit}` : null;
+  if (gkey && prefilled !== gkey && points.length === 0) {
+    prefilled = gkey;
     $("t").value = g.t.toFixed(2);
     points = CORNERS.map((c) => g.points[c[0]]);
     $("frame").src = `/api/matches/${cur}/frame?t=${g.t}`;
     $("guessnote").innerHTML = `<b>Court found automatically</b> (fit ${g.court_fit.toFixed(2)}): ` +
       `check that the 4 points sit on the outer corners, then press Calibrate.`;
+  } else if (m.window && busy && m.status.job === "window") {
+    $("guessnote").textContent = "Looking for the court inside the match window...";
   } else if (g && !g.points) {
     $("guessnote").textContent = "The court was not found automatically: place the corners yourself.";
   }
@@ -177,10 +200,18 @@ async function refresh() {
       (c.net_height_error_m != null ? `, net measured ${(1.55 + c.net_height_error_m).toFixed(2)} m (should be 1.55)` : "") +
       `</span><img class="result" src="${file("calibration.png")}" alt="calibration check">`;
   }
-  // default window: the whole clip (start 0, end = its length)
+  // window: the saved one, else the whole clip (start 0, end = its length); filled in
+  // once per match so a refresh never overwrites what the user is typing
   const dur = m.video ? m.video.duration_s.toFixed(1) : "";
-  if (m.window) { $("ws").value = m.window.start_s; $("we").value = m.window.end_s ?? dur; }
-  else if (document.activeElement !== $("we")) { $("ws").value = 0; $("we").value = dur; }
+  if (m.video && winLoaded !== cur) {
+    winLoaded = cur;
+    $("ws").value = m.window ? m.window.start_s : 0;
+    $("we").value = m.window ? (m.window.end_s ?? dur) : dur;
+    $("scrub").max = m.video.duration_s.toFixed(1);
+    $("scrub").value = $("ws").value; showScrub();
+  }
+  $("win").disabled = busy || !m.video;
+  if (!busy && $("winmsg").textContent.startsWith("saved;")) $("winmsg").textContent = "saved";
   showResults(m);
   clearTimeout(timer);
   if (busy) timer = setTimeout(() => { refresh(); refreshList(); }, 3000);
@@ -273,10 +304,25 @@ $("calib").onclick = async () => {
   await post(`/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
   refresh();
 };
+function showScrub() {
+  $("scrubt").textContent = parseFloat($("scrub").value).toFixed(1);
+  $("wframe").src = `/api/matches/${cur}/frame?t=${$("scrub").value}&width=960`;
+}
+let scrubTimer = null;
+$("scrub").oninput = () => {  // wait until the slider rests before fetching a frame
+  $("scrubt").textContent = parseFloat($("scrub").value).toFixed(1);
+  clearTimeout(scrubTimer); scrubTimer = setTimeout(showScrub, 150);
+};
+$("setstart").onclick = () => { $("ws").value = $("scrub").value; };
+$("setend").onclick = () => { $("we").value = $("scrub").value; };
 $("win").onclick = async () => {
   const end = $("we").value === "" ? null : parseFloat($("we").value);
-  await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end});
-  $("winmsg").textContent = "saved"; refresh();
+  try {
+    await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end});
+  } catch (e) { $("winmsg").textContent = e.message; return; }
+  $("winmsg").textContent = "saved; finding the court...";
+  points = []; prefilled = null; drawPoints();  // a new court guess will come
+  refresh();
 };
 $("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };
 $("del").onclick = async () => {
@@ -286,6 +332,14 @@ $("del").onclick = async () => {
   cur = null; $("view").classList.add("hidden"); refreshList();
 };
 $("undo").onclick = async () => { await post(`/api/matches/${cur}/undo`); refresh(); };
+$("addlink").onclick = async () => {
+  const url = $("link").value.trim();
+  if (!url) { $("upmsg").textContent = "paste a YouTube link first"; return; }
+  try {
+    const r = await post("/api/matches/youtube", {url});
+    $("upmsg").textContent = ""; $("link").value = ""; await select(r.id);
+  } catch (e) { $("upmsg").textContent = e.message; }
+};
 $("upload").onclick = async () => {
   const f = $("file").files[0];
   if (!f) { $("upmsg").textContent = "choose a video first"; return; }

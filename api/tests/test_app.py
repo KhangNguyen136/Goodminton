@@ -46,7 +46,7 @@ def test_upload_ingest_and_frame(client, tmp_path):
     assert r.status_code == 200
     mid = r.json()["id"]
     assert client.runner.jobs[0].name == "ingest"
-    assert [s[0] for s in client.runner.jobs[0].steps] == ["ingest", "detect-court"]
+    assert [s[0] for s in client.runner.jobs[0].steps] == ["ingest"]  # court after the window
     m = client.get(f"/api/matches/{mid}").json()
     assert m["filename"] == "game.mp4" and m["video"]["width"] == 320
     assert [x["id"] for x in client.get("/api/matches").json()] == [mid]
@@ -87,7 +87,10 @@ def test_window_winner_undo_and_files(client, tmp_path):
     mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
                       ).json()["id"]
     client.post(f"/api/matches/{mid}/window", json={"start": 12.5, "end": 300})
-    assert client.runner.jobs[-1].steps[0][-2:] == ["--at=12.5", "--end=300.0"]
+    job = client.runner.jobs[-1]
+    assert job.steps[0][-2:] == ["--at=12.5", "--end=300.0"]
+    assert job.steps[1][0] == "detect-court"  # the court is found inside the window
+    assert client.post(f"/api/matches/{mid}/window", json={"start": 50, "end": 20}).status_code == 400
     assert client.post(f"/api/matches/{mid}/rallies/winner",
                        json={"rally_start_t": 61.07, "winner": "left"}).status_code == 400
     client.post(f"/api/matches/{mid}/rallies/winner", json={"rally_start_t": 61.07, "winner": None})
@@ -111,3 +114,17 @@ def test_delete_match(client, tmp_path):
     assert not (tmp_path / mid).exists()
     assert client.get(f"/api/matches/{mid}").status_code == 404
     assert client.delete("/api/matches/..%2F..").status_code == 404
+
+
+def test_match_from_youtube_link(client):
+    for bad in ["https://evil.example/watch?v=x", "file:///etc/passwd", "not a link",
+                "http://youtube.com.evil.example/x"]:
+        assert client.post("/api/matches/youtube", json={"url": bad}).status_code == 400
+    r = client.post("/api/matches/youtube", json={"url": " https://youtu.be/dJsE8rE8cbo "})
+    assert r.status_code == 200
+    job = client.runner.jobs[-1]
+    assert job.name == "download"
+    assert [s[0] for s in job.steps] == ["download", "ingest"]
+    assert job.steps[0][1] == "https://youtu.be/dJsE8rE8cbo" and job.steps[1][1] == "{video}"
+    m = client.get(f"/api/matches/{r.json()['id']}").json()
+    assert m["url"] == "https://youtu.be/dJsE8rE8cbo"

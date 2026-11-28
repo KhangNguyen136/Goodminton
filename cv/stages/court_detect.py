@@ -223,6 +223,16 @@ def detect_frame(img: np.ndarray, max_lines: int = 7) -> tuple[np.ndarray, float
     return H_full, fit.score
 
 
+def window_times(video: Path, window, n: int = 6) -> list[float]:
+    """n times spread over the match window (its end defaults to the video's end)."""
+    dur = video_io.probe(video).duration_s or 0.0
+    a = min(window.start_s, dur)
+    b = min(window.end_s if window.end_s is not None else dur, dur)
+    if b <= a:
+        a, b = 0.0, dur
+    return [a + (b - a) * (i + 0.5) / n for i in range(n)]
+
+
 def detect(video: Path, times: list[float] | None = None, n: int = 6) -> CourtGuess | None:
     """Try several frames (default: n spread over the video), keep the best fit."""
     if times is None:

@@ -11,6 +11,7 @@ run folder (calibration.json, segments.json, stats.json, overlay.mp4, ...).
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import queue
@@ -31,12 +32,18 @@ from pydantic import BaseModel
 HERE = Path(__file__).resolve().parent
 CV_DIR = HERE.parent / "cv"
 DATA = Path(os.environ.get("SHUTTLE_DATA", HERE / "data"))
-VIDEO_EXTS = {".mp4", ".mov", ".mkv"}
+VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
 CORNERS = ("near_baseline__left_doubles", "near_baseline__right_doubles",
            "far_baseline__right_doubles", "far_baseline__left_doubles")
+# cv/download.py (the link check; the download itself runs in the cv job). Loaded by path:
+# the api and cv are separate projects.
+_spec = importlib.util.spec_from_file_location("cv_download", CV_DIR / "download.py")
+_cv_download = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_cv_download)
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
-                "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json"}
+                "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
+                "source.json"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -77,6 +84,13 @@ class CliRunner:
             with open(log, "a", encoding="utf-8") as f:
                 f.write(f"\n=== {job.name} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
                 for args in job.steps:
+                    if "{video}" in args:  # a step after the download
+                        try:
+                            v = str(video_of(folder).resolve())
+                        except HTTPException:
+                            ok = False
+                            break
+                        args = [v if a == "{video}" else a for a in args]
                     f.write(f"$ cli {' '.join(args)}\n")
                     f.flush()
                     # the API's own virtualenv must not leak into the cv project's
@@ -155,9 +169,31 @@ def create_match(video: Annotated[UploadFile, File()]) -> dict:
     (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": video.filename,
                                              "created": time.time()}))
     set_status(match_id, state="idle")
-    # read the video, then propose the court corners for the user to check
-    runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)],
-                                             ["detect-court", *cli_paths(d)]]))
+    # read the video; the court is found after the user sets the match window
+    runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)]]))
+    return {"id": match_id}
+
+
+class LinkIn(BaseModel):
+    url: str
+
+
+@app.post("/api/matches/youtube")
+def create_from_link(body: LinkIn) -> dict:
+    """A match from a YouTube link: downloaded by the job runner, then ingested."""
+    url = body.url.strip()
+    if not _cv_download.is_youtube(url):  # the same host check the CLI uses
+        raise HTTPException(400, "paste a YouTube link (youtube.com or youtu.be)")
+    match_id = uuid.uuid4().hex[:12]
+    d = DATA / match_id
+    d.mkdir(parents=True)
+    (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": url, "url": url,
+                                             "created": time.time()}))
+    set_status(match_id, state="idle")
+    out = str(d.resolve())
+    # the video file name is known only after the download (its container varies)
+    runner().submit(Job(match_id, "download", [["download", url, "--out", out],
+                                               ["ingest", "{video}", "--out", out]]))
     return {"id": match_id}
 
 
@@ -168,7 +204,10 @@ def list_matches() -> list[dict]:
     out = []
     for d in sorted(DATA.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if (d / "meta.json").exists():
-            out.append({**json.loads((d / "meta.json").read_text()), "status": get_status(d.name)})
+            meta = json.loads((d / "meta.json").read_text())
+            if (d / "source.json").exists():
+                meta["filename"] = json.loads((d / "source.json").read_text()).get("title")                     or meta["filename"]
+            out.append({**meta, "status": get_status(d.name)})
     return out
 
 
@@ -180,7 +219,11 @@ def get_match(match_id: str) -> dict:
         p = d / name
         return json.loads(p.read_text()) if p.exists() else None
 
-    return {**read("meta.json"), "status": get_status(match_id), "video": read("video.json"),
+    meta = read("meta.json")
+    src = read("source.json")
+    if src and src.get("title"):  # downloaded: show the video's title
+        meta["filename"] = src["title"]
+    return {**meta, "status": get_status(match_id), "video": read("video.json"),
             "calibration": read("calibration.json"), "window": read("match.json"),
             "court_guess": read("court_guess.json"),
             "stats": read("stats.json"),
@@ -230,10 +273,13 @@ class WindowIn(BaseModel):
 @app.post("/api/matches/{match_id}/window")
 def window(match_id: str, body: WindowIn) -> dict:
     d = folder(match_id)
+    if body.end is not None and body.end <= body.start:
+        raise HTTPException(400, "the end must be after the start")
     args = ["start", *cli_paths(d), f"--at={body.start}"]
     if body.end is not None:
         args.append(f"--end={body.end}")
-    runner().submit(Job(match_id, "window", [args]))
+    # then find the court inside the window for the user to check
+    runner().submit(Job(match_id, "window", [args, ["detect-court", *cli_paths(d)]]))
     return {"queued": "window"}
 
 

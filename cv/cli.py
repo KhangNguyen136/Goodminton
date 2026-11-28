@@ -60,6 +60,21 @@ def court() -> None:
 
 
 @app.command()
+def download(
+    url: Annotated[str, typer.Argument(help="YouTube link")],
+    out: Annotated[Path, typer.Option("--out", help="Folder for video.<ext> and source.json")],
+) -> None:
+    """Download a match video from YouTube (video only, up to 1080p)."""
+    import download as dl
+
+    try:
+        path = dl.download(url, out)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo(f"-> {path}")
+
+
+@app.command()
 def ingest(video: VideoArg, out: OutOpt = None) -> None:
     """Read frame timestamps and run the format checks."""
     from stages import ingest as st
@@ -75,14 +90,19 @@ def ingest(video: VideoArg, out: OutOpt = None) -> None:
 def detect_court(
     video: VideoArg,
     out: OutOpt = None,
-    t: Annotated[float | None, typer.Option(help="Only this time (s); default: 6 frames across the video")] = None,
+    t: Annotated[float | None, typer.Option(help="Only this time (s); default: 6 frames across the match window")] = None,
 ) -> None:
     """Find the court automatically: proposes the 4 outer corners (court_guess.json) for
-    the user to check before calibrating."""
+    the user to check before calibrating. Looks inside the match window (match.json) if
+    one is set, so warm-up or studio shots before the match are not used."""
+    import match_window
     from stages import court_detect as st
 
     out_dir = _out(video, out)
-    g = st.run(video, out_dir, None if t is None else [t])
+    times = [t] if t is not None else None
+    if times is None and (out_dir / match_window.FILE).exists():
+        times = st.window_times(video, match_window.load(out_dir))
+    g = st.run(video, out_dir, times)
     if g is None:
         typer.echo("no court found: place the corners by hand (calibrate)")
         return

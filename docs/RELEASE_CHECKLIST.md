@@ -14,6 +14,10 @@ Things to settle before any public or commercial release. Not needed for develop
       and weights.
 - [ ] **ffmpeg:** the dev build uses x264 (GPL). Ship an LGPL build with a licensed H.264
       encoder, or transcode in a cloud service.
+- [ ] **yt-dlp** (Unlicense, public domain) downloads YouTube links. Downloading may
+      break YouTube's Terms of Service, and most match videos are copyrighted: decide
+      whether a public release keeps link input (e.g. only for the user's own uploads)
+      or drops it for file upload only.
 - [ ] Re-check the license of every dependency, model and dataset (PLAN.md, Risks).
 
 ## Data and privacy

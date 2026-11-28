@@ -9,14 +9,16 @@ uv run uvicorn app:app --port 8000     # open http://localhost:8000
 uv run pytest                          # API tests (fake job runner)
 ```
 
-The page walks through: upload a video, check the court found automatically (drag a
-corner to adjust, or click the 4 corners yourself),
-set when the match starts and ends, process, then the results: summary stats, the overlay
-video, and the rally list where unknown winners are confirmed (saved as edits on top of
-the pipeline's output; undo removes the latest).
+The page walks through: upload a video or paste a YouTube link (downloaded by a job:
+video only, up to 1080p), set when the match starts and ends (a slider shows the video's
+frames; "Start here" / "End here"), check the court, which is found automatically inside
+that window (drag a corner to adjust, or click the 4 corners yourself), process, then the
+results: summary stats, the overlay video, and the rally list where unknown winners are
+confirmed (saved as edits on top of the pipeline's output; undo removes the latest).
 
 Each match is a folder `api/data/<id>/` (git-ignored) that is also its cv run folder.
-Jobs run the cv CLI (`ingest`, `calibrate` + `check`, `start`, `run`, `confirm`, `undo`)
+Jobs run the cv CLI (`download`, `ingest`, `start` + `detect-court`, `calibrate` +
+`check`, `run`, `confirm`, `undo`)
 one at a time in a background thread.
 
 MVP shortcuts (docs/REVIEW.md): local folders instead of S3 and PostgreSQL, a thread

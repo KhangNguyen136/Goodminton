@@ -138,3 +138,11 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   3 s. Assumes the camera is behind a baseline with the whole court in view and the
   floor coloured differently from its surroundings (green/blue mats); otherwise the
   user places the corners by hand.
+- **Order of the steps (decided):** add a video (file or YouTube link), set the match
+  window, then check the court. The court is searched for on 6 frames inside the window,
+  so warm-up and studio shots are not used. YouTube: video only, up to 1080p, H.264 MP4
+  preferred, otherwise the best stream at or under 1080p (VP9 WebM is read fine); videos
+  over 3 h are refused; only youtube.com / youtu.be links are accepted (the server must
+  not fetch arbitrary URLs). Later: playlists, other sites, a progress bar for the
+  download, trimming the download to the window (yt-dlp can download sections, but that
+  needs ffmpeg and cuts on keyframes).

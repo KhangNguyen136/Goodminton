@@ -1,0 +1,54 @@
+"""Get a match video from a YouTube link (yt-dlp, Unlicense).
+
+Video only (stats need no sound), at most 1080p, H.264 in MP4 preferred (fast to decode,
+plays in every browser), otherwise the best stream at or under 1080p in any container
+PyAV reads. A single stream needs no ffmpeg merge. Saved as <out_dir>/video.<ext>, with
+source.json (link, title, duration) next to it.
+
+Only links on YouTube hosts are accepted: the server must not fetch arbitrary URLs.
+Downloading may break YouTube's terms for some videos and broadcast footage is
+copyrighted (docs/RELEASE_CHECKLIST.md): private testing only.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from urllib.parse import urlparse
+
+YOUTUBE_HOSTS = {"youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+                 "youtu.be", "www.youtu.be"}
+FORMAT = ("bv*[height<=1080][vcodec^=avc1][ext=mp4]/bv*[height<=1080][ext=mp4]"
+          "/bv*[height<=1080]/b[height<=1080]/b")
+MAX_DURATION_S = 3 * 3600  # a long match is about 1.5 h
+
+
+def is_youtube(url: str) -> bool:
+    try:
+        u = urlparse(url.strip())
+    except ValueError:
+        return False
+    return u.scheme in ("http", "https") and (u.hostname or "").lower() in YOUTUBE_HOSTS
+
+
+def download(url: str, out_dir: Path) -> Path:
+    if not is_youtube(url):
+        raise ValueError("only YouTube links are supported")
+    import yt_dlp
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    opts = {"format": FORMAT, "outtmpl": str(out_dir / "video.%(ext)s"), "noplaylist": True,
+            "quiet": True, "no_warnings": True, "noprogress": True,
+            "match_filter": yt_dlp.utils.match_filter_func(f"duration <= {MAX_DURATION_S}")}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        if info is None:
+            raise ValueError("nothing downloaded (video too long or unavailable)")
+        path = Path(ydl.prepare_filename(info))
+    if not path.exists():
+        raise ValueError("nothing downloaded (video too long or unavailable)")
+    (out_dir / "source.json").write_text(json.dumps(
+        {"url": url, "id": info.get("id"), "title": info.get("title"),
+         "duration_s": info.get("duration"), "height": info.get("height"),
+         "vcodec": info.get("vcodec")}, indent=1))
+    return path
