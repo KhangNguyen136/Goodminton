@@ -66,7 +66,7 @@ def test_outlier_points_removed():
 
 def test_rallies_split_on_long_gaps_and_segments():
     p = hs.HitParams(max_gap_s=3.0, min_rally_hits=1)
-    H = [hs.Hit(t, g, pl, 0, 0, 2.0) for t, g, pl in
+    H = [hs.Hit(t, g, pl, 0, 0, 2.0, out=500) for t, g, pl in
          [(0, 0, "near"), (1, 0, "far"), (2, 0, "near"), (10, 0, "far"), (11, 0, "near"),
           (11.5, 1, "far")]]
     rallies = hs.rallies_from_hits(H, p)
@@ -76,7 +76,7 @@ def test_rallies_split_on_long_gaps_and_segments():
 
 def test_single_hits_dropped_and_missed_serve_put_back():
     p = hs.HitParams()
-    H = [hs.Hit(t, 0, pl, 0, 0, 2.0) for t, pl in
+    H = [hs.Hit(t, 0, pl, 0, 0, 2.0, out=500) for t, pl in
          [(5.0, "far"), (6.0, "near"), (7.0, "far"), (20.0, "near")]]  # 20.0: lone hit
     # the shuttle flies for 0.6 s into the first detected hit (far's return): a serve by
     # near was missed
@@ -119,3 +119,31 @@ def test_four_frame_burst_on_a_shoe_removed():
     xy[shoe] = [[1147, 641], [1155, 754], [1140, 847], [1144, 855]]
     keep = hs.clean_track(t, xy, W, hs.HitParams())
     assert not keep[shoe].any() and keep[~shoe].all()
+
+
+def test_still_shuttle_is_not_in_play_even_with_gap_model_wobble():
+    """Clip 1 at 10.6 s: a false 'shuttle' sits still on the far player for 0.5 s (with
+    gap-model wobble), then the real one is served by the near player."""
+    t = np.round(np.arange(10.6, 11.9, 1 / 30), 4)
+    xy = np.column_stack([np.interp(t, [10.6, 11.1, 11.13, 11.3, 11.9], [1121, 1121, 877, 877, 1020]),
+                          np.interp(t, [10.6, 11.1, 11.13, 11.3, 11.9], [495, 495, 656, 630, 450])])
+    filled = (t > 10.85) & (t < 10.95)
+    xy[filled, 1] -= 25  # the gap model's wobble
+    shuttle = {"t": list(t), "segment": [0] * len(t), "x": list(xy[:, 0]), "y": list(xy[:, 1]),
+               "inpainted": list(filled)}
+    clean = hs.clean_shuttle(shuttle, W)
+    x = np.array(clean["x"])
+    assert np.isnan(x[t < 11.1]).all()  # still, wobble included: not in play
+    assert np.isfinite(x[t > 11.35]).all()  # in flight
+    pt = np.arange(10.6, 11.9, 1 / 15)
+    players = {"t": [*pt, *pt], "slot": ["near"] * len(pt) + ["far"] * len(pt),
+               "box": [[864, 550, 983, 867]] * len(pt) + [[1026, 381, 1151, 625]] * len(pt)}
+    hits = hs.detect(clean, players, [(10.6, 12.0, None)], W, hs.HitParams())
+    assert not [h for h in hits if h.player == "far" and h.t < 11.1]
+
+
+def test_shuttle_at_the_feet_is_a_landing_not_a_hit():
+    box = [1000.0, 700.0, 1200.0, 930.0]
+    p = hs.HitParams()
+    assert hs.player_in_reach(1100, 800, {"near": box}, p) == "near"  # racket height
+    assert hs.player_in_reach(1260, 952, {"near": box}, p) is None  # on the floor beside him

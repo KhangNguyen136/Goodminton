@@ -39,9 +39,12 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   the players. A 3D trajectory (fitting flight paths with the verified camera) would give
   real shuttle speed and heights: next step if speed accuracy matters.
 - **Hits:** a sharp change of the shuttle's image velocity (turn, smash speed-up or serve
-  launch) within reach of a player; same player twice in a row keeps the later. On clip 2
-  against 74 ShuttleSet strokes: recall 0.77, precision 0.84, the right player for 44 of
-  46 matched. Thresholds were swept on that same clip (F1 plateau 0.78), so confirm on
+  launch) within reach of a player, above floor level (a landing lies at the feet), that
+  sends the shuttle at least 4% of the frame width in 0.35 s; same player twice in a row
+  keeps the later. A "shuttle" that stays put for 0.25 s+ is not in play (held for a
+  serve, on the floor, or a false spot). On clip 2 against 74 ShuttleSet strokes: recall
+  0.77, precision 0.90. Clip 1: all 67 hits reviewed by eye; the errors found (landings,
+  a false hit on a still spot, serves put back on the wrong side) are fixed. Thresholds were swept on that same clip (F1 plateau 0.78), so confirm on
   another labelled clip. Most misses are strokes whose image velocity barely changes.
   No pose/wrist check.
 - **Rallies:** 2+ hits under 3 s apart in one segment; the start moves back to where the

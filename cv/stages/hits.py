@@ -33,15 +33,21 @@ from stages.players import _load_segments
 @dataclass
 class HitParams:
     outlier_px: float = 0.08  # x frame width: a point this far from both neighbours is noise
+    still_px: float = 0.006  # x frame width: a "shuttle" staying this close for still_s or
+    still_s: float = 0.25  # longer is not in flight (held, on the floor, or false)
     look_s: float = 0.1  # velocity before/after a candidate is taken over this time
     min_kick: float = 0.6  # |v_out - v_in| / max speed: see turn_candidates
     min_dv: float = 0.3  # x frame width per second: smallest velocity change of a hit
     # (look_s, min_kick, min_dv swept on clip 2 against 74 ShuttleSet strokes: F1 0.78)
     min_move_px: float = 0.004  # x frame width: the shuttle must move this much in look_s
     nms_s: float = 0.3  # at most one hit per this time
+    out_px: float = 0.04  # x frame width: after a hit the shuttle travels at least this far
+    out_s: float = 0.35  # within this time (a landing does not)
     reach_side: float = 0.6  # box widened by this x box width on each side
     reach_up: float = 0.5  # and raised by this x box height (arm and racket)
-    reach_down: float = 0.1
+    # a hit is above the floor: not lower than this x box height from the box top (a
+    # landing lies at the feet, 1.0 or lower; a low lift is still about 0.9 at most)
+    reach_down: float = -0.05
     player_dt_s: float = 0.1  # player boxes from within this time of the frame
     same_player_s: float = 1.5  # two hits by the same player this close: keep the later
     max_gap_s: float = 3.0  # rally: hits closer than this
@@ -59,6 +65,7 @@ class Hit:
     x: float  # shuttle, image px
     y: float
     kick: float  # velocity change / speed (about 2: reversal, 1: smash or launch)
+    out: float = 0.0  # px the shuttle travelled in out_s after the hit
     serve: bool = False  # the rally's first shot
     added: bool = False  # not detected: a missed serve put back (see rallies_from_hits)
 
@@ -111,17 +118,48 @@ def clean_track(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
     return keep
 
 
+def still_points(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
+                 filled: np.ndarray | None = None) -> np.ndarray:
+    """Points of stretches (at least still_s long) where the 'shuttle' stays within
+    still_px x width of where the stretch began: not in flight (held for a serve, lying
+    on the floor, or a false detection on something still). Points filled in by the gap
+    model are ignored when finding the stretch (their wobble must not break it) and
+    removed with it when they fall inside."""
+    seen = np.isfinite(xy[:, 0])
+    filled = np.zeros(len(t), bool) if filled is None else filled
+    still = np.zeros(len(t), bool)
+    idx = np.nonzero(seen & ~filled)[0]
+    r = p.still_px * width
+    i = 0
+    while i < len(idx):
+        j = i
+        while (j + 1 < len(idx) and np.linalg.norm(xy[idx[j + 1]] - xy[idx[i]]) <= r
+               and t[idx[j + 1]] - t[idx[j]] <= 0.2):
+            j += 1
+        if t[idx[j]] - t[idx[i]] >= p.still_s:
+            inside = (t >= t[idx[i]]) & (t <= t[idx[j]]) & seen
+            still[inside] = True
+        i = j + 1
+    return still
+
+
 def clean_shuttle(shuttle: dict, width: int, p: HitParams | None = None) -> dict:
-    """shuttle.parquet columns with false detections set to NaN (per segment)."""
+    """shuttle.parquet columns with false detections and still (not in play) points set
+    to NaN, per segment. Hits may fall on points filled in by the gap model: the racket
+    often hides the shuttle at the moment of the hit (excluding them cost 8% recall)."""
     p = p or HitParams()
     t = np.array(shuttle["t"], float)
     seg = np.array(shuttle["segment"])
     xy = np.column_stack([shuttle["x"], shuttle["y"]]).astype(float)
     out_x, out_y = xy[:, 0].copy(), xy[:, 1].copy()
+    filled = np.array(shuttle.get("inpainted") or [False] * len(t), bool)
     for k in np.unique(seg):
         m = np.nonzero(seg == k)[0]
         order = m[np.argsort(t[m])]
         keep = clean_track(t[order], xy[order], width, p)
+        sub = xy[order].copy()
+        sub[~keep] = np.nan
+        keep &= ~still_points(t[order], sub, width, p, filled[order])
         drop = order[~keep & np.isfinite(xy[order, 0])]
         out_x[drop] = np.nan
         out_y[drop] = np.nan
@@ -201,8 +239,12 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 if s not in boxes or abs(pt[j] - t[i]) < abs(boxes[s][4] - t[i]):
                     boxes[s] = [*players["box"][j], pt[j]]
             who = player_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()}, p)
-            if who:
-                hits.append(Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), ang))
+            # a hit sends the shuttle off; a landing (on the floor or the net) stops it dead
+            after = vis & (t > t[i]) & (t <= t[i] + p.out_s)
+            gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
+            if who and gone >= p.out_px * width:
+                hits.append(Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), ang,
+                                out=float(gone)))
     # hits alternate between the players: same player twice in a row, keep the later
     out: list[Hit] = []
     for h in hits:
@@ -214,8 +256,25 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
     return out
 
 
+def nearest_player(players: dict | None, t: float, x: float, y: float) -> str | None:
+    """The player whose box (at the frame nearest t) is closest to image point (x, y)."""
+    if not players:
+        return None
+    best, best_d = None, np.inf
+    for tt, slot, b in zip(players["t"], players["slot"], players["box"], strict=True):
+        if len(b) != 4 or abs(tt - t) > 0.1:
+            continue
+        dx = max(b[0] - x, 0, x - b[2])
+        dy = max(b[1] - y, 0, y - b[3])
+        d = float(np.hypot(dx, dy)) + 0.001 * abs(tt - t)
+        if d < best_d:
+            best, best_d = slot, d
+    return best
+
+
 def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None = None,
-                      seen_xy: np.ndarray | None = None, width: int = 1920) -> list[Rally]:
+                      seen_xy: np.ndarray | None = None, width: int = 1920,
+                      players: dict | None = None) -> list[Rally]:
     """Group hits into rallies (2+ hits under max_gap_s apart, one segment).
 
     seen_t / seen_xy: where the shuttle was seen. The serve is often missed (the shuttle
@@ -245,8 +304,14 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
         if j >= i or seen_xy is None:
             continue
         moved = float(np.max(np.linalg.norm(seen_xy[j:i + 1] - seen_xy[i], axis=1)))
-        if moved >= p.serve_move_px * width:  # a flight into the first hit: serve missed
-            server = "far" if first.player == "near" else "near"
+        if moved >= p.serve_move_px * width:  # a flight into the first hit: serve missed?
+            other = "far" if first.player == "near" else "near"
+            # ...only if the flight starts at the other player; starting at the first hitter
+            # it is his own serve toss, and the first hit was the serve
+            start = nearest_player(players, float(seen_t[j]), *seen_xy[j])
+            if start is not None and start != other:
+                continue
+            server = other
             serve = Hit(float(seen_t[j]), r.segment, server, float(seen_xy[j, 0]),
                         float(seen_xy[j, 1]), 1.0, serve=True, added=True)
             r.hits.insert(0, serve)
@@ -266,12 +331,16 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
                                                 strict=True) if np.isfinite(x))
     seen_t = np.array([q[0] for q in seen])
     seen_xy = np.array([q[1:] for q in seen]).reshape(-1, 2)
-    rallies = rallies_from_hits(hits, p, seen_t, seen_xy, width)
+    rallies = rallies_from_hits(hits, p, seen_t, seen_xy, width, players)
     for r in rallies:
         r.hits[0].serve = True
-    hits = sorted([h for r in rallies for h in r.hits]
-                  + [h for h in hits if not any(h in r.hits for r in rallies)],
-                  key=lambda h: h.t)
+    # hits in rallies (landings dropped, missed serves added); lone hits outside rallies
+    # are kept in the list but belong to no rally
+    in_rally = [h for r in rallies for h in r.hits]
+    spans = [(r.segment, r.start_t, r.end_t) for r in rallies]
+    lone = [h for h in hits if h not in in_rally
+            and not any(g == h.segment and a <= h.t <= b + p.max_gap_s for g, a, b in spans)]
+    hits = sorted(in_rally + lone, key=lambda h: h.t)
     result = {
         "hits": [asdict(h) for h in hits],
         "rallies": [{**{k: v for k, v in asdict(r).items() if k != "hits"},
