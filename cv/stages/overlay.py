@@ -48,6 +48,12 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     rallies = stats["rallies"]
     writer = None
     path = out_dir / "overlay.mp4"
+    # every source frame is written, so play at the source's rate (was fixed at 30: a
+    # 60 fps video played at half speed). A variable-frame-rate phone video is written at
+    # its average rate: small timing drift, see REVIEW.md.
+    vj = out_dir / "video.json"
+    fps = json.loads(vj.read_text()).get("fps_measured") if vj.exists() else None
+    fps = float(fps) if fps else (video_io.probe(video).avg_fps or 30.0)
     for k, (a, b, _) in enumerate(segments):
         trails: dict[str, list[tuple[float, float]]] = {"near": [], "far": []}
         for f in video_io.iter_frames(video, start_s=a, end_s=b):
@@ -98,7 +104,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             for n, line in enumerate(lines):
                 draw_label(img, line, (18, 36 + 30 * n), 0.7)
             if writer is None:
-                writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), 30,
+                writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps,
                                          (img.shape[1], img.shape[0]))
             writer.write(img)
     if writer is not None:

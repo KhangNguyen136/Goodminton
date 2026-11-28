@@ -97,3 +97,24 @@ def test_net_fit_catches_wrong_heights():
     # the net was drawn 15% lower: 1.55 m -> about 1.32 m at the posts
     assert low.height_error_m == pytest.approx(-0.15 * cm.NET_HEIGHT_POSTS, abs=0.04)
     assert not low.passed
+
+
+
+def test_floor_polygon_behind_the_camera_is_cut_not_flipped():
+    # a low camera 1.5 m behind the near baseline (club video): a 2.5 m margin around the
+    # court reaches behind it
+    cam = broadcast_camera(f=1000.0, center=(3.05, -1.5, 1.0), look_at=(3.05, 6.7, 0.0))
+    m = 2.5
+    quad = [(-m, -m), (cm.COURT_WIDTH + m, -m), (cm.COURT_WIDTH + m, cm.COURT_LENGTH + m),
+            (-m, cm.COURT_LENGTH + m)]
+    poly = geo.project_floor_polygon(cam.H, quad)
+    assert len(poly) >= 3 and np.isfinite(poly).all()
+    # the near baseline's middle (in front of the camera, low in the picture) is inside
+    near = cam.project3d([(3.05, 0.0, 0.0)])[0]
+    assert cv2.pointPolygonTest(poly.astype(np.float32), (float(near[0]), float(near[1])), False) >= 0
+    # the plain projection flips: the near baseline ends up outside it
+    flipped = geo.project(cam.H, quad).astype(np.float32)
+    assert cv2.pointPolygonTest(flipped, (float(near[0]), float(near[1])), False) < 0
+    # a polygon wholly in front of the camera is unchanged
+    court = [(0, 0), (6.1, 0), (6.1, 13.4), (0, 13.4)]
+    assert np.allclose(geo.project_floor_polygon(cam.H, court), geo.project(cam.H, court))

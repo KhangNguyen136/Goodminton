@@ -168,6 +168,26 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   reads only the window (66 s for those 39 s on the dev CPU). Changing the window later
   is fine: processing always reruns the cut stage. On that club video it found one real
   jump cut (25.3 s: the uploader cut out the break between points).
+- **Club video, first full run (0-39 s, 5 near-half points):** two bugs fixed on the way:
+  - the detection crop was the top 788 rows only: the court + 2.5 m margin reached
+    behind the low camera (1.6 m behind the near baseline) and its projection flipped.
+    The polygon is now cut in front of the camera first (`geometry.project_floor_polygon`,
+    also used by the jump-cut detector). Near player found in 7% -> 100% of frames.
+  - the overlay was written at a fixed 30 fps: a 60 fps video played at half speed. It
+    now uses the source's measured rate (variable-rate phone video: average rate).
+  - Result: rally 1 (6.3-22.1 s) 18 touches but 8 of them inferred: the far slot
+    followed a person sitting just behind the far baseline from 2.7 s to 25 s, so far
+    hits were never seen; rally 2 (26.0-35.3 s) 9 touches, 8 seen. Not checked against
+    a hand count yet.
+  - Cause: all 5 points are in the near half, so the far half is extrapolated. With a
+    camera 0.9 m high, a few pixels at the far baseline are metres: the per-segment
+    homography from the cut stage puts that seated person at (5.3, 12.2), in the court,
+    while the calibration puts him at (5.0, 15.0), outside it. Tried and dropped: a
+    "standing height" rule from the 3D camera (seated 1.1-1.2 m vs player 1.1-1.5 m
+    at that distance: too close; did not fix it and caused re-acquisitions on clip 1).
+  - Next to try: place points on both halves (the far service lines and baseline are
+    visible) and tell the user to spread them; track in image space (box size and
+    pixel motion) rather than metres where depth is this coarse.
 - **Still open for other angles:**
   - B, moving camera (pan/zoom): per-frame court tracking; not built.
   - C, automatic partial-court detection: the user places the points.

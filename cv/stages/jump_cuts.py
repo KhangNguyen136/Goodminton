@@ -49,9 +49,16 @@ def court_region(H: np.ndarray, size: tuple[int, int], margin_m: float, head_roo
     """Mask of the court plus margin, extended upward so standing players are inside."""
     w, h = size
     m = margin_m
-    quad = geo.project(H, [(-m, -m), (cm.COURT_WIDTH + m, -m),
-                           (cm.COURT_WIDTH + m, cm.COURT_LENGTH + m), (-m, cm.COURT_LENGTH + m)])
+    # only the part in front of the camera: a low camera close behind a baseline has the
+    # margin behind it, which would flip the projected polygon
+    quad = geo.project_floor_polygon(H, [(-m, -m), (cm.COURT_WIDTH + m, -m),
+                                         (cm.COURT_WIDTH + m, cm.COURT_LENGTH + m),
+                                         (-m, cm.COURT_LENGTH + m)])
     mask = np.zeros((h, w), np.uint8)
+    if len(quad) < 3:
+        return mask > 0
+    # far-out vertices: keep them within int32 and fillPoly's comfort zone
+    quad = np.clip(quad, -20 * max(w, h), 20 * max(w, h))
     poly = np.round(quad).astype(np.int32)
     cv2.fillPoly(mask, [poly], 255)
     up = round(head_room * h)

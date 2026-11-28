@@ -63,6 +63,30 @@ def project(H: Array, pts) -> Array:
     return project_w(H, pts)[0]
 
 
+def project_floor_polygon(H: Array, poly, near_frac: float = 0.05) -> Array:
+    """Project a floor polygon (court m) into the image, keeping only the part in front of
+    the camera. A corner behind the camera (w <= 0, e.g. a margin behind a baseline with
+    the camera close behind it) projects to a mirrored point and flips the polygon; the
+    polygon is first cut at w = near_frac x (w at its own centroid), so what is kept maps
+    to finite pixels (at most ~1/near_frac times as far out as the centroid)."""
+    P = _as_pts(poly)
+    def w_of(q):
+        return float(H[2, 0] * q[0] + H[2, 1] * q[1] + H[2, 2])
+    sign = 1.0 if w_of(P.mean(axis=0)) >= 0 else -1.0
+    wc = max(abs(w_of(P.mean(axis=0))), 1e-12)
+    lim = near_frac * wc
+    out = []  # Sutherland-Hodgman against the half-plane sign * w >= lim
+    for a, b in zip(P, np.roll(P, -1, axis=0), strict=True):
+        wa, wb = sign * w_of(a) - lim, sign * w_of(b) - lim
+        if wa >= 0:
+            out.append(a)
+        if (wa >= 0) != (wb >= 0):
+            out.append(a + (b - a) * (wa / (wa - wb)))
+    if len(out) < 3:
+        return np.empty((0, 2))
+    return project(H, np.asarray(out))
+
+
 def unproject(H: Array, uv) -> Array:
     """Image pixels -> court meters (points assumed on the floor plane)."""
     return project(np.linalg.inv(H), uv)
