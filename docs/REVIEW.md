@@ -50,8 +50,8 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 - **Rallies:** 2+ hits under 3 s apart in one segment; the start moves back to where the
   shuttle's flight into the first hit begins (serves are often missed). Clip 2: 8 of 9
   rallies found (7 starts within 1 s), 1 false rally (shuttle handling after a point).
-  Aces (serve only) are lost by the 2-hit rule; no dead-shuttle detection: a rally ends
-  at its last hit.
+  Aces (serve only) are lost by the 2-hit rule; a rally ends at its last hit, after
+  dropping the soft low taps that hand the shuttle back (see Touch counting).
 - **Score:** winner = next server, unless a jump cut (highlight edit) lies between the
   rallies; camera cuts (replays) do not stop it. Clip 2 vs ShuttleSet: 5 of 7 right, the
   2 wrong ones caused by a false rally (shuttle handling after a point) and a missed
@@ -85,10 +85,19 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     him is not his hit;
   - result: touches within the real rallies are close (about -0.2 to -1.4 per rally
     depending on counting inferred hits); boQC4J4E1ZQ first rally 11 of 13 (was 9).
-  - still open: our rallies can run past the real end (players knocking the shuttle back
-    after a point) and add 1-2 touches. Ending a rally needs dead-shuttle + player
-    behaviour detection (PLAN.md step 8); a "landing seen" rule alone also fired on 8 of
-    165 mid-rally hits, so it is not used.
+  - rally ends (done, MVP): after a point a player taps the shuttle back to the server,
+    and those taps were counted as touches. A rally's trailing hits that are soft
+    (kick <= 1.0) and low (hit at waist height or below, >= 0.4 box heights under the box
+    top) are dropped, with any hit inferred only because of them. Only the tail is
+    trimmed, so a soft drop in mid-rally never splits a rally. On the labelled clips this
+    matches 4 of 4 after-point taps and 2 of 103 mid-rally hits; total touch error over
+    the 10 labelled rallies 21 -> 14, none worse; servers, winners and clip 1 unchanged;
+    rally ends now within 0.1 s of the labels where fixed (94.4, 110.2, 138.7, 206.4 s).
+    Not caught: a tap followed within 3 s by a stronger-looking hit (clip 2, 120.8 s),
+    and taps that look like strokes. Signals tried and not used: player speed after the
+    hit (same at ends and mid-rally), "landing seen" (seen after only 1 of 5 taps, and
+    false landings mid-rally). Better later: dead-shuttle + player behaviour detection
+    (PLAN.md step 8), e.g. shuttle picked up by hand, players walking to serve positions.
 - **Score display (decided):** always shown, counted from 0-0 over rallies with a known
   winner; unknown ones add nothing until confirmed. The longest rally is on the results
   page only, not in the video.

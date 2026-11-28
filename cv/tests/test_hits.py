@@ -176,3 +176,18 @@ def test_overhead_first_hit_is_a_return_so_a_serve_is_counted_before_it():
     H[0].height = 0.4
     r = hs.rallies_from_hits(H, p, width=W)[0]
     assert r.server == "near" and r.touches == 2
+
+
+def test_shuttle_handed_back_after_the_point_is_not_a_touch():
+    p = hs.HitParams()
+    rally = [hs.Hit(0.0, 0, "near", 0, 0, 2.0, out=300, height=0.6),
+             hs.Hit(1.0, 0, "far", 0, 0, 1.5, out=300, height=0.5),  # soft-ish but not soft
+             hs.Hit(2.0, 0, "near", 0, 0, 0.8, out=300, height=0.5),  # soft and low: a drop
+             hs.Hit(3.0, 0, "far", 0, 0, 1.6, out=300, height=-0.2)]  # the winning smash
+    handling = [hs.Hit(3.6, 0, "far", 0, 0, 0.0, inferred=True),  # inferred for the tap
+                hs.Hit(4.2, 0, "far", 0, 0, 0.9, out=150, height=0.7)]  # tapped back
+    r = hs.rallies_from_hits(rally + handling, p)[0]
+    assert r.touches == 4 and r.end_t == 3.0  # the soft drop mid-rally stays
+    # never trimmed below a rally
+    two = [hs.Hit(0.0, 0, "near", 0, 0, 0.8, height=0.6), hs.Hit(1.0, 0, "far", 0, 0, 0.8, height=0.6)]
+    assert hs.rallies_from_hits(two, p)[0].touches == 2

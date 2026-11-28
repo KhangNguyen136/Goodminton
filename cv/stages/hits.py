@@ -64,6 +64,11 @@ class HitParams:
     lead_in_s: float = 1.5  # missed serve: look back this far from the first hit for the
     lead_gap_s: float = 0.2  # flight into it (no gap longer than this)
     serve_move_px: float = 0.1  # x frame width: a flight, not a shuttle held in the hand
+    # After the point: a player taps the shuttle back to the server from waist height. A
+    # rally's trailing hit that is soft (kick at most end_kick) and low (hit at least
+    # end_height box heights below the box top) is that handling, not a stroke.
+    end_kick: float = 1.0
+    end_height: float = 0.4
 
 
 @dataclass
@@ -340,6 +345,8 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
             r.end_t = h.t
         else:
             rallies.append(Rally(h.segment, h.t, h.t, h.player, [h]))
+    for r in rallies:
+        _trim_handling(r, p)
     rallies = [r for r in rallies if r.touches >= p.min_rally_hits]
     if seen_t is not None and len(seen_t):
         _put_back_flown_serves(rallies, p, seen_t, seen_xy, width, players)
@@ -352,6 +359,18 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
             r.server = other
             r.start_t = first.t - 0.5
     return rallies
+
+
+def _trim_handling(r: Rally, p: HitParams) -> None:
+    """Drop the soft, low hits at the end of a rally: the shuttle handed back after the
+    point (and any hit inferred only because of them). Only the tail is trimmed, so a soft
+    shot in the middle of a rally never splits it."""
+    def handling(h: Hit) -> bool:
+        return h.inferred or (h.kick <= p.end_kick and h.height >= p.end_height)
+
+    while len(r.hits) > p.min_rally_hits and handling(r.hits[-1]):
+        r.hits.pop()
+    r.end_t = r.hits[-1].t
 
 
 def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarray,
