@@ -32,6 +32,7 @@ from scenedetect.common import Timecode
 from scenedetect.detectors import ContentDetector
 
 import geometry as geo
+import match_window
 import video_io
 from stages.calibrate import (
     Calibration,
@@ -104,7 +105,11 @@ def run(
     last_sample = -np.inf
     tc = None
 
-    for fr in video_io.iter_frames(video, max_width=work_width):
+    # only the match window (match.json): video before or after the match is never used,
+    # so it is not decoded either (a 10 min video with a 40 s window reads 40 s)
+    window = match_window.load(out_dir)
+    for fr in video_io.iter_frames(video, start_s=window.start_s, end_s=window.end_s,
+                                   max_width=work_width):
         img = fr.image
         if H_ref is None:
             work_size = (img.shape[1], img.shape[0])
@@ -237,7 +242,10 @@ def write_debug_video(video: Path, out_path: Path, result: CutsResult, fps: floa
                       width: int = 640) -> None:
     writer = None
     try:
-        for fr in video_io.iter_frames(video, min_interval_s=1.0 / fps, max_width=width):
+        start = result.shots[0].start_t if result.shots else 0.0
+        end = result.shots[-1].end_t if result.shots else None
+        for fr in video_io.iter_frames(video, start_s=start, end_s=end,
+                                       min_interval_s=1.0 / fps, max_width=width):
             img = fr.image
             if writer is None:
                 h, w = img.shape[:2]

@@ -96,14 +96,22 @@ def default_tol_px(width: int) -> float:
     return max(2.0, 3.0 * width / 960.0)
 
 
+OTSU_CAP = 45.0
+
+
 def line_mask(img: Image) -> np.ndarray:
-    """Boolean mask of thin bright structures (court lines) via a white top-hat."""
+    """Boolean mask of thin bright structures (court lines) via a white top-hat.
+
+    Threshold: Otsu over the whole frame, but at most OTSU_CAP. Banners, lights and
+    people make Otsu high (54+ on a club video), which dropped court lines on a brightly
+    lit, glossy floor (contrast 43-51 there). Capped at 45, true-court fits on the
+    broadcast clips stay 0.99-1.0 and wrong views (close-ups) stay far below 0.6."""
     gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
     k = max(9, round(gray.shape[1] / 60) | 1)
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (k, k))
     tophat = cv2.morphologyEx(gray, cv2.MORPH_TOPHAT, kernel)
     otsu, _ = cv2.threshold(tophat, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    return tophat >= max(25.0, otsu)
+    return tophat >= max(25.0, min(otsu, OTSU_CAP))
 
 
 def _distance_to_lines(mask: np.ndarray) -> np.ndarray:

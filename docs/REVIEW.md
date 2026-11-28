@@ -146,13 +146,37 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   not fetch arbitrary URLs). Later: playlists, other sites, a progress bar for the
   download, trimming the download to the window (yt-dlp can download sections, but that
   needs ffmpeg and cuts on keyframes).
-- **Unsupported camera (seen on a real link):** an amateur match on YouTube
-  (oXOCcyjmTP8, 1080p 60 fps) filmed from the side at court level, zoomed in and
-  panning: the near corners are never in view and the view moves, so there is no fixed
-  floor homography. Court detection finds nothing (correct) and the corners cannot be
-  placed by hand. The page now says what the camera needs. Supporting such footage
-  needs per-frame court tracking from partial lines (camera motion) and calibration
-  from other keypoints than the 4 outer corners: a large piece of work, later if
-  amateur YouTube footage matters. The phone app (PLAN.md) will guide the user to the
-  right camera position instead.
-
+- **Partial court views (step A, done):** the court can be calibrated from any 4+ named
+  court points (corners, line crossings, centre-line ends; 4 of them with no 3 on one
+  line), not only the 4 outer corners. The page has a court diagram to pick each point,
+  draws the whole virtual court live from the placed points (also outside the picture),
+  and the server snaps it onto the white lines as before. Tried on an amateur club video
+  (YouTube oXOCcyjmTP8, 1080p 60 fps, 0-39 s): camera low (0.9 m) behind the near
+  baseline, off to the right, near baseline corners never in view. 5 points (near short
+  service x centre / right singles / right doubles, near long service x centre, near
+  baseline x centre): court fit 0.85, net measured 1.58 m (+3 cm), check passes.
+  Correction: I first said this camera moves; measured against the first frame it does
+  not move at all (0 px), I misread a contact sheet.
+- **Line mask threshold capped (Otsu at most 45):** on that video, banners and people
+  pushed the global Otsu threshold to 54+ and court lines on the brightly lit glossy
+  floor (contrast 43-51) were dropped; snapping then pulled the fit 67 px off the
+  clicked points. Capped: fit 0.73 -> 0.85, 15 px. Broadcast clips: true-court fits
+  0.99-1.0 (slightly up), wrong views (close-ups) at most 0.16, far below the 0.6
+  camera-cut threshold.
+- **Only the match window is decoded:** the cut stage used to read the whole video
+  before the window was applied (a 9.6 min, 60 fps video for a 39 s window). It now
+  reads only the window (66 s for those 39 s on the dev CPU). Changing the window later
+  is fine: processing always reruns the cut stage. On that club video it found one real
+  jump cut (25.3 s: the uploader cut out the break between points).
+- **Still open for other angles:**
+  - B, moving camera (pan/zoom): per-frame court tracking; not built.
+  - C, automatic partial-court detection: the user places the points.
+  - The court is found automatically only for the whole-court view; for partial views
+    the page says so and the user places points.
+  - "near" must be the half closer to the camera; a camera exactly at the side (net
+    vertical in the picture) breaks image-based hit rules (e.g. the near player's hit
+    sends the shuttle up the image) and needs those rules reviewed.
+  - Players or shuttle out of the picture give no data; positions far from the clicked
+    points and depth from a low camera are less precise.
+  - Shuttle tracking (TrackNetV3) was trained on broadcast views; quality on other
+    angles is unmeasured until a side-view clip is labelled.

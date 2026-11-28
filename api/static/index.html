@@ -36,6 +36,11 @@
   #frameWrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; }
   #frame { max-width: 100%; display: block; }
   #pts { position: absolute; inset: 0; pointer-events: none; }
+  #picknote { display: block; min-height: 2.9em; }  /* two lines: no jump while placing */
+  .pick { display: flex; gap: 14px; align-items: flex-start; }
+  @media (max-width: 800px) { .pick { flex-direction: column; } }
+  #diagram { flex: none; background: #2f7d5b; border-radius: 6px; }
+  #diagram circle { cursor: pointer; }
   img.result, video { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
   th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
@@ -87,13 +92,18 @@
     <div class="card" id="courtcard">
       <h2>2. Check the court</h2>
       <div class="muted" id="guessnote"></div>
-      <div class="muted">Corners, in this order: <b id="next"></b>. Drag a point to move it,
-        or <i>Clear points</i> and click them yourself on a moment where the whole court
-        is visible.</div>
+      <div class="muted">Pick a court point on the diagram (near = the half closer to the
+        camera), then click where it is in the picture. Any 4 or more visible points work:
+        corners, line crossings, the ends of the centre line. Spread them out, and 4 of them
+        must not be on one line. Drag a point to move it, right-click it to remove it. The
+        whole court (blue) is drawn from them, also where it is outside the picture: check
+        that it lies on the lines you can see.</div>
       <div class="row">Time (s) <input type="number" id="t" value="5" step="0.5" min="0">
         <button id="load">Show frame</button> <button id="clear">Clear points</button>
         <button class="primary" id="calib" disabled>Calibrate</button></div>
-      <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div>
+      <div class="row"><span id="picknote" class="muted"></span></div>
+      <div class="pick"><svg id="diagram"></svg>
+        <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div></div>
       <div id="calres" class="row"></div>
     </div>
 
@@ -116,11 +126,9 @@
   </section>
 </main>
 <script>
-const CORNERS = [["near_baseline__left_doubles", "near left"],
-                 ["near_baseline__right_doubles", "near right"],
-                 ["far_baseline__right_doubles", "far right"],
-                 ["far_baseline__left_doubles", "far left"]];
-let cur = null, points = [], timer = null, prefilled = null, drag = -1, winLoaded = null;
+// court model (meters) from the API: keypoints, painted lines, outer corners
+let COURT = null;
+let cur = null, pts = {}, active = null, timer = null, prefilled = null, drag = null, winLoaded = null;
 const $ = (id) => document.getElementById(id);
 const when = (ts) => new Date(ts * 1000).toLocaleString([], {day: "numeric", month: "short",
                                                               hour: "2-digit", minute: "2-digit"});
@@ -148,7 +156,7 @@ async function refreshList() {
 }
 
 async function select(id) {
-  cur = id; points = []; prefilled = null; winLoaded = null; drawPoints();
+  cur = id; pts = {}; active = nextActive(); prefilled = null; winLoaded = null; drawPoints();
   $("wframe").src = ""; $("winmsg").textContent = "";
   $("view").classList.remove("hidden");
   $("frame").src = "";
@@ -171,7 +179,8 @@ async function refresh() {
     : m.status.state === "failed" ? "could not get the video (see the log)"
     : m.status.job === "download" ? "downloading from YouTube..." : "reading video...";
   const busy = ["queued", "running"].includes(m.status.state);
-  for (const b of ["calib", "win", "process", "undo"]) $(b).disabled = busy || (b === "calib" && points.length < 4);
+  for (const b of ["win", "process", "undo"]) $(b).disabled = busy;
+  $("calib").disabled = busy || !fitH();
   $("process").disabled = busy || !m.calibration;
   // step 2 waits for the match window (the court is searched for inside it)
   const ready = m.window || m.calibration;  // calibrated before this order existed: fine
@@ -180,20 +189,31 @@ async function refresh() {
   // detected court: show it for the user to check (once per guess)
   const g = ready ? m.court_guess : null;
   const gkey = g && g.points ? `${cur}/${g.t}/${g.court_fit}` : null;
-  if (gkey && prefilled !== gkey && points.length === 0) {
+  if (gkey && prefilled !== gkey && Object.keys(pts).length === 0) {
     prefilled = gkey;
     $("t").value = g.t.toFixed(2);
-    points = CORNERS.map((c) => g.points[c[0]]);
+    pts = Object.fromEntries(Object.entries(g.points));
+    active = null;
+    drawPoints();
     $("frame").src = `/api/matches/${cur}/frame?t=${g.t}`;
     $("guessnote").innerHTML = `<b>Court found automatically</b> (fit ${g.court_fit.toFixed(2)}): ` +
       `check that the 4 points sit on the outer corners, then press Calibrate.`;
   } else if (m.window && busy && m.status.job === "window") {
     $("guessnote").textContent = "Looking for the court inside the match window...";
   } else if (g && !g.points) {
-    $("guessnote").innerHTML = "<b>The court was not found automatically.</b> The video needs a fixed " +
-      "camera behind a baseline, high enough to see the whole court. If all 4 outer corners are " +
-      "visible, place them yourself below; if not (a camera at the side, low, zooming or moving), " +
-      "this video cannot be used yet.";
+    $("guessnote").innerHTML = "<b>The court was not found automatically.</b> Place at least 4 " +
+      "court points yourself below. The camera must not move or zoom during the match " +
+      "(a moving camera is not supported yet).";
+  }
+  // calibrated already and nothing placed: show the points it used
+  if (m.calibration && Object.keys(pts).length === 0 && prefilled !== `${cur}/cal`
+      && !(gkey && prefilled !== gkey)) {
+    prefilled = `${cur}/cal`;
+    $("t").value = m.calibration.t.toFixed(2);
+    pts = Object.fromEntries(m.calibration.points.map((q) => [q.name, [q.u, q.v]]));
+    active = null;
+    if (!$("frame").src.includes("/frame")) $("frame").src = `/api/matches/${cur}/frame?t=${m.calibration.t}`;
+    drawPoints();
   }
   // calibration results
   const cr = $("calres"); cr.innerHTML = "";
@@ -267,44 +287,151 @@ async function setWinner(t, who) {
   refresh();
 }
 
-function drawPoints() {
-  const img = $("frame"), svg = $("pts");
-  svg.setAttribute("viewBox", `0 0 ${img.clientWidth || 1} ${img.clientHeight || 1}`);
-  svg.innerHTML = points.map(([u, v], i) =>
-    `<circle cx="${u * img.clientWidth}" cy="${v * img.clientHeight}" r="7" fill="none" stroke="#ff00ff" stroke-width="2"/>` +
-    `<text x="${u * img.clientWidth + 10}" y="${v * img.clientHeight - 8}" fill="#ff00ff" font-size="13">${CORNERS[i][1]}</text>`).join("");
-  $("next").textContent = points.length < 4 ? CORNERS.map((c, i) => i === points.length ? `[${c[1]}]` : c[1]).join(", ")
-                                            : "all 4 placed, press Calibrate";
-  $("calib").disabled = points.length < 4;
+const label = (n) => n.replace("__", " / ").replaceAll("_", " ").replace("center", "centre line");
+
+// Homography court m -> normalized image (u, v), least squares over the placed points
+// (h33 = 1). null if fewer than 4 points or no 4 of them in general position.
+function generalQuad(names) {
+  const P = names.map((n) => COURT.keypoints[n]);
+  const col = (a, b, c) => Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) < 1e-6;
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++)
+    for (let k = j + 1; k < P.length; k++) for (let l = k + 1; l < P.length; l++) {
+      const q = [P[i], P[j], P[k], P[l]];
+      if (!col(q[0], q[1], q[2]) && !col(q[0], q[1], q[3]) && !col(q[0], q[2], q[3]) && !col(q[1], q[2], q[3]))
+        return true;
+    }
+  return false;
+}
+function fitH() {
+  if (!COURT) return null;
+  const names = Object.keys(pts).filter((n) => n in COURT.keypoints);
+  if (names.length < 4 || !generalQuad(names)) return null;
+  const A = Array.from({length: 8}, () => new Array(9).fill(0));  // normal equations | rhs
+  for (const n of names) {
+    const [X, Y] = COURT.keypoints[n], [u, v] = pts[n];
+    for (const [row, r] of [[[X, Y, 1, 0, 0, 0, -u * X, -u * Y], u], [[0, 0, 0, X, Y, 1, -v * X, -v * Y], v]])
+      for (let i = 0; i < 8; i++) {
+        for (let j = 0; j < 8; j++) A[i][j] += row[i] * row[j];
+        A[i][8] += row[i] * r;
+      }
+  }
+  for (let c = 0; c < 8; c++) {  // Gauss-Jordan elimination, partial pivoting
+    let piv = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[piv][c])) piv = r;
+    if (Math.abs(A[piv][c]) < 1e-12) return null;
+    [A[c], A[piv]] = [A[piv], A[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) {
+      const f = A[r][c] / A[c][c];
+      for (let j = c; j < 9; j++) A[r][j] -= f * A[c][j];
+    }
+  }
+  return A.map((row, i) => row[8] / row[i]);
+}
+function project(h, X, Y) {
+  const w = h[6] * X + h[7] * Y + 1;
+  return w <= 1e-9 ? null : [(h[0] * X + h[1] * Y + h[2]) / w, (h[3] * X + h[4] * Y + h[5]) / w];
 }
 
-function near(e) {  // index of a placed point under the mouse, or -1
-  const img = $("frame");
-  return points.findIndex(([u, v]) =>
-    Math.hypot(u * img.clientWidth - e.offsetX, v * img.clientHeight - e.offsetY) < 12);
+function drawDiagram() {
+  if (!COURT) return;
+  const k = 17, m = 12, W = COURT.width * k + 2 * m, Hh = COURT.length * k + 2 * m + 12;
+  const at = ([x, y]) => [m + x * k, m + (COURT.length - y) * k];  // near half at the bottom
+  const svg = $("diagram");
+  svg.setAttribute("width", W); svg.setAttribute("height", Hh);
+  let out = COURT.segments.map(([a, b]) => {
+    const [x1, y1] = at(a), [x2, y2] = at(b);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#fff" stroke-width="1.5"/>`;
+  }).join("");
+  const [n1, ny] = at([0, COURT.net_y]), [n2] = at([COURT.width, COURT.net_y]);
+  out += `<line x1="${n1 - 4}" y1="${ny}" x2="${n2 + 4}" y2="${ny}" stroke="#ffb000" stroke-dasharray="3 2"/>`;
+  out += `<text x="${W / 2}" y="${Hh - 3}" fill="#fff" font-size="10" text-anchor="middle">camera side (near)</text>`;
+  for (const [n, xy] of Object.entries(COURT.keypoints)) {
+    const [x, y] = at(xy), on = n in pts, act = n === active;
+    out += `<circle data-n="${n}" cx="${x}" cy="${y}" r="${act ? 7 : 5}" fill="${on ? "#ff00ff" : "#fff"}" ` +
+      `stroke="${act ? "#ffb000" : "#333"}" stroke-width="${act ? 3 : 1}"><title>${label(n)}</title></circle>`;
+  }
+  svg.innerHTML = out;
 }
-$("frame").ondragstart = (e) => e.preventDefault();
-$("frame").onmousedown = (e) => { drag = near(e); };
-$("frame").onmousemove = (e) => {
-  if (drag < 0) return;
+$("diagram").onclick = (e) => {
+  const n = e.target.dataset && e.target.dataset.n;
+  if (n) { active = n; drawPoints(); }
+};
+
+function nextActive() {  // while only corners are placed: the next corner, else none
+  if (!COURT || Object.keys(pts).some((n) => !COURT.corners.includes(n))) return null;
+  return COURT.corners.find((n) => !(n in pts)) || null;
+}
+
+function drawPoints() {
+  const img = $("frame"), svg = $("pts"), w = img.clientWidth || 1, hgt = img.clientHeight || 1;
+  svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
+  let out = "";
+  const h = fitH();
+  if (h) {  // the whole virtual court, drawn even where it leaves the picture
+    const lines = [...COURT.segments, [[0, COURT.net_y], [COURT.width, COURT.net_y]]];
+    lines.forEach(([a, b], li) => {
+      let d = "", pen = false;
+      for (let i = 0; i <= 60; i++) {
+        const X = a[0] + (b[0] - a[0]) * i / 60, Y = a[1] + (b[1] - a[1]) * i / 60, q = project(h, X, Y);
+        if (!q || Math.abs(q[0]) > 4 || Math.abs(q[1]) > 4) { pen = false; continue; }
+        d += `${pen ? "L" : "M"}${(q[0] * w).toFixed(1)},${(q[1] * hgt).toFixed(1)}`; pen = true;
+      }
+      const net = li === lines.length - 1;
+      out += `<path d="${d}" fill="none" stroke="${net ? "#ffb000" : "#00b4ff"}" stroke-width="2" ` +
+        `${net ? 'stroke-dasharray="6 4"' : ""} opacity="0.9"/>`;
+    });
+  }
+  for (const [n, [u, v]] of Object.entries(pts)) {
+    const act = n === active, c = act ? "#ffb000" : "#ff00ff";
+    out += `<circle cx="${u * w}" cy="${v * hgt}" r="7" fill="none" stroke="${c}" stroke-width="2"/>` +
+      `<text x="${u * w + 10}" y="${v * hgt - 8}" fill="${c}" font-size="13">${label(n)}</text>`;
+  }
+  svg.innerHTML = out;
+  drawDiagram();
+  const k = Object.keys(pts).length;
+  $("picknote").innerHTML = (active ? `Next click places <b>${label(active)}</b>. ` : "Pick a point on the diagram. ") +
+    `${k} placed` + (k >= 4 && !h ? " - <span class='need'>4 of them must not be on one line: add a point on another line</span>"
+                                  : k >= 4 ? " - check the blue court, then press Calibrate" : " (need 4)");
+  $("calib").disabled = !h;
+}
+
+function near(e) {  // name of a placed point under the mouse, or null
   const img = $("frame");
-  points[drag] = [e.offsetX / img.clientWidth, e.offsetY / img.clientHeight];
+  return Object.keys(pts).find((n) =>
+    Math.hypot(pts[n][0] * img.clientWidth - e.offsetX, pts[n][1] * img.clientHeight - e.offsetY) < 12) || null;
+}
+let moved = false;
+$("frame").ondragstart = (e) => e.preventDefault();
+$("frame").onmousedown = (e) => { if (e.button === 0) { drag = near(e); moved = false; } };
+$("frame").onmousemove = (e) => {
+  if (!drag) return;
+  const img = $("frame");
+  pts[drag] = [e.offsetX / img.clientWidth, e.offsetY / img.clientHeight]; moved = true;
   drawPoints();
 };
 $("frame").onmouseup = (e) => {
-  if (drag >= 0) { drag = -1; return; }  // a drag, not a click
-  if (points.length >= 4) return;
+  if (e.button !== 0) return;
+  const d = drag; drag = null;
+  if (d) { if (!moved) { active = d; drawPoints(); } return; }  // a drag, or picking a placed point
+  if (!active) { $("picknote").textContent = "Pick a court point on the diagram first."; return; }
   const img = $("frame");
-  points.push([e.offsetX / img.clientWidth, e.offsetY / img.clientHeight]);
+  pts[active] = [e.offsetX / img.clientWidth, e.offsetY / img.clientHeight];
+  active = nextActive();
   drawPoints();
+};
+$("frame").oncontextmenu = (e) => {
+  e.preventDefault();
+  const n = near(e);
+  if (n) { delete pts[n]; active = n; drawPoints(); }
 };
 $("frame").onload = drawPoints;
 window.onresize = drawPoints;
 $("load").onclick = () => { $("frame").src = `/api/matches/${cur}/frame?t=${$("t").value}`; };
-$("clear").onclick = () => { points = []; drawPoints(); };
+$("clear").onclick = () => { pts = {}; active = nextActive(); drawPoints(); };
 $("calib").onclick = async () => {
-  const pts = Object.fromEntries(points.map((p, i) => [CORNERS[i][0], p]));
-  await post(`/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
+  try {
+    await post(`/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
+  } catch (e) { $("picknote").textContent = e.message; return; }
   refresh();
 };
 function showScrub() {
@@ -324,7 +451,7 @@ $("win").onclick = async () => {
     await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end});
   } catch (e) { $("winmsg").textContent = e.message; return; }
   $("winmsg").textContent = "saved; finding the court...";
-  points = []; prefilled = null; drawPoints();  // a new court guess will come
+  pts = {}; prefilled = null; active = nextActive(); drawPoints();  // a new guess will come
   refresh();
 };
 $("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };
@@ -354,7 +481,7 @@ $("upload").onclick = async () => {
   } catch (e) { $("upmsg").textContent = e.message; }
 };
 refreshList();
-drawPoints();
+api("/api/court").then((c) => { COURT = c; active = nextActive(); drawPoints(); });
 </script>
 </body>
 </html>

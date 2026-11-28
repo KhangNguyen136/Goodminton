@@ -74,6 +74,22 @@ def test_calibration_needs_four_corners_and_scales_to_pixels(client, tmp_path):
     assert f"--set={api.CORNERS[0]}=32.0,90.0" in job.steps[0]  # 0.1 x 320, 0.5 x 180
 
 
+def test_calibration_from_any_visible_court_points(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    url = f"/api/matches/{mid}/calibration"
+    partial = {"near_short_service__center": [0.5, 0.7], "near_short_service__right_doubles": [0.9, 0.75],
+               "near_short_service__right_singles": [0.85, 0.74], "near_long_service__center": [0.2, 0.9],
+               "near_baseline__center": [0.05, 0.95]}  # 4 of them with no 3 on a line
+    assert client.post(url, json={"t": 1, "points": partial}).status_code == 200
+    line = {"near_baseline__left_doubles": [0.1, 0.9], "near_baseline__center": [0.5, 0.9],
+            "near_baseline__right_doubles": [0.9, 0.9], "near_short_service__center": [0.5, 0.6]}
+    assert client.post(url, json={"t": 1, "points": line}).status_code == 400  # 3 on one line
+    assert client.post(url, json={"t": 1, "points": {"nope": [0, 0], **partial}}).status_code == 400
+    court = client.get("/api/court").json()
+    assert len(court["keypoints"]) == 30 and len(court["corners"]) == 4
+
+
 def test_process_needs_calibration_then_queues_run(client, tmp_path):
     mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
                       ).json()["id"]

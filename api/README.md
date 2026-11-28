@@ -12,7 +12,9 @@ uv run pytest                          # API tests (fake job runner)
 The page walks through: upload a video or paste a YouTube link (downloaded by a job:
 video only, up to 1080p), set when the match starts and ends (a slider shows the video's
 frames; "Start here" / "End here"), check the court, which is found automatically inside
-that window (drag a corner to adjust, or click the 4 corners yourself), process, then the
+that window when the whole court is in view (drag a corner to adjust). Otherwise place
+any 4+ visible court points: pick each on the court diagram, click it in the picture;
+the whole virtual court is drawn live to check. Then process, then the
 results: summary stats, the overlay video, and the rally list where unknown winners are
 confirmed (saved as edits on top of the pipeline's output; undo removes the latest).
 

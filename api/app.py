@@ -17,6 +17,7 @@ import os
 import queue
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import uuid
@@ -35,11 +36,19 @@ DATA = Path(os.environ.get("SHUTTLE_DATA", HERE / "data"))
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm"}
 CORNERS = ("near_baseline__left_doubles", "near_baseline__right_doubles",
            "far_baseline__right_doubles", "far_baseline__left_doubles")
-# cv/download.py (the link check; the download itself runs in the cv job). Loaded by path:
-# the api and cv are separate projects.
-_spec = importlib.util.spec_from_file_location("cv_download", CV_DIR / "download.py")
-_cv_download = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_cv_download)
+# A few light cv/ modules, loaded by path (the api and cv are separate projects; these
+# need only numpy and OpenCV): the court model, homography checks, the link check.
+def _cv_module(name: str):
+    spec = importlib.util.spec_from_file_location(name, CV_DIR / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[name] = mod  # geometry imports court_model by name
+    spec.loader.exec_module(mod)
+    return mod
+
+
+cm = _cv_module("court_model")
+geo = _cv_module("geometry")
+_cv_download = _cv_module("download")
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
@@ -151,6 +160,15 @@ def cli_paths(d: Path) -> list[str]:
     return [str(video_of(d).resolve()), "--out", str(d.resolve())]
 
 
+@app.get("/api/court")
+def court() -> dict:
+    """The court model (meters) for the page's point picker and virtual court."""
+    return {"width": cm.COURT_WIDTH, "length": cm.COURT_LENGTH, "net_y": cm.NET_Y,
+            "keypoints": {n: k.xy for n, k in cm.KEYPOINTS.items()},
+            "segments": [[s.start, s.end] for s in cm.SEGMENTS],
+            "corners": list(cm.OUTER_CORNERS)}
+
+
 @app.get("/", response_class=HTMLResponse)
 def index() -> str:
     return (HERE / "static" / "index.html").read_text(encoding="utf-8")
@@ -255,8 +273,15 @@ def calibrate(match_id: str, body: CalibrationIn) -> dict:
     info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
     if info is None:
         raise HTTPException(409, "video not ingested yet")
-    if set(body.points) != set(CORNERS):
-        raise HTTPException(400, f"need exactly the 4 corners {CORNERS}")
+    unknown = [n for n in body.points if n not in cm.KEYPOINTS]
+    if unknown:
+        raise HTTPException(400, f"unknown court points: {unknown}")
+    # any visible court points will do (not only the outer corners): at least 4, with 4
+    # of them with no 3 on one court line (else the fit is undetermined)
+    if len(body.points) < 4 or not geo.has_general_position_quad(
+            [cm.KEYPOINTS[n].xy for n in body.points]):
+        raise HTTPException(400, "need at least 4 court points, 4 of them with no 3 on one "
+                                 "line: add a point on another line")
     w, h = info["width"], info["height"]
     sets = [f"--set={n}={u * w:.1f},{v * h:.1f}" for n, (u, v) in body.points.items()]
     runner().submit(Job(match_id, "calibrate",
