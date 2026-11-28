@@ -77,10 +77,11 @@ class Rally:
 
 
 def clean_track(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
-                max_burst: int = 3) -> np.ndarray:
+                max_burst: int = 6) -> np.ndarray:
     """Visible mask with false detections removed: a burst of up to max_burst points that
     jumps away from the track (further than outlier_px x width) and is followed by a point
-    back near where the track left off. Single-point outliers are the 1-point case."""
+    back near where the track left off. Single-point outliers are the 1-point case.
+    (Clip 1 at 7.07 s: 4 frames on a player's shoes; 6 frames = 0.2 s at 30 fps.)"""
     vis = np.isfinite(xy[:, 0])
     idx = np.nonzero(vis)[0]
     lim = p.outlier_px * width

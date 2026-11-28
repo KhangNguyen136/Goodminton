@@ -58,8 +58,10 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   detected hit (server = the other player). Clip 2: exact touch counts 4 of 7 (was 2),
   server right 5 of 6; it cannot recover when the serve and the return are both missed.
   Touch counts are still often 1 to 5 low (missed hits in general).
-- **Shuttle bursts:** up to 3 frames of false detections that jump off the track and come
-  back are removed (e.g. clip 1 at 39.9 s, a shoe).
+- **Shuttle bursts:** up to 6 frames (0.2 s) of false detections that jump off the track
+  and come back are removed (clip 1 at 7.07 s and 39.9 s: players' shoes). A longer stay
+  on a false spot would still show; a better fix is a cleaner shuttle model or a 3D
+  flight check.
 - **Shot speed:** floor distance between consecutive hitters over time between hits. A
   lower bound of the shuttle's average speed, labelled as an estimate.
 - **Overlay:** burned-in video for sharing only; the interactive web player is later.

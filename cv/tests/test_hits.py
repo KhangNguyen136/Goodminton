@@ -106,3 +106,16 @@ def test_bursts_of_false_detections_removed():
     xy2 = np.column_stack([np.full(len(t), 900.0), np.full(len(t), 600.0)])
     xy2[15:] = np.column_stack([900 + 60 * np.arange(len(t) - 15), np.full(len(t) - 15, 300.0)])
     assert hs.clean_track(t, xy2, W, hs.HitParams()).all()
+
+
+def test_four_frame_burst_on_a_shoe_removed():
+    """Clip 1 at 7.07 s: the shuttle climbs, the tracker sits on a shoe for 4 frames, then
+    finds the shuttle again coming down."""
+    t = np.round(np.arange(6.9, 7.4, 1 / 30), 4)
+    xy = np.column_stack([np.interp(t, [6.9, 7.03, 7.37], [1166, 1192, 1024]),
+                          np.interp(t, [6.9, 7.03, 7.37], [367, 360, 622])])
+    shoe = (t > 7.05) & (t < 7.18)
+    assert shoe.sum() == 4
+    xy[shoe] = [[1147, 641], [1155, 754], [1140, 847], [1144, 855]]
+    keep = hs.clean_track(t, xy, W, hs.HitParams())
+    assert not keep[shoe].any() and keep[~shoe].all()
