@@ -99,3 +99,15 @@ def test_window_winner_undo_and_files(client, tmp_path):
     assert client.get(f"/api/matches/{mid}/files/meta.json").status_code == 404  # not listed
     assert client.get(f"/api/matches/{mid}/files/..%2Fsecret").status_code == 404
     assert client.get("/api/matches/..%2F..%2Fetc").status_code == 404
+
+
+def test_delete_match(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    api.set_status(mid, state="running")
+    assert client.delete(f"/api/matches/{mid}").status_code == 409  # busy
+    api.set_status(mid, state="done")
+    assert client.delete(f"/api/matches/{mid}").status_code == 200
+    assert not (tmp_path / mid).exists()
+    assert client.get(f"/api/matches/{mid}").status_code == 404
+    assert client.delete("/api/matches/..%2F..").status_code == 404

@@ -269,6 +269,17 @@ def undo(match_id: str) -> dict:
     return {"queued": "undo"}
 
 
+@app.delete("/api/matches/{match_id}")
+def delete_match(match_id: str) -> dict:
+    """Remove an uploaded match: its copy of the video and every result (the page asks the
+    user to confirm first). Refused while a job for it is queued or running."""
+    d = folder(match_id)
+    if get_status(match_id).get("state") in ("queued", "running"):
+        raise HTTPException(409, "a job is running for this match")
+    shutil.rmtree(d)
+    return {"deleted": match_id}
+
+
 @app.get("/api/matches/{match_id}/files/{name}")
 def result_file(match_id: str, name: str) -> FileResponse:
     d = folder(match_id)

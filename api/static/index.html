@@ -59,6 +59,8 @@
       <div class="row"><span>Job: <b id="job"></b></span> <span id="state" class="state"></span>
         <a id="log" target="_blank">log</a></div>
       <div class="muted" id="vinfo"></div>
+      <div class="row"><button id="del">Delete this match</button>
+        <span class="muted">removes the uploaded copy and its results</span></div>
     </div>
 
     <div class="card">
@@ -108,6 +110,8 @@ const CORNERS = [["near_baseline__left_doubles", "near left"],
                  ["far_baseline__left_doubles", "far left"]];
 let cur = null, points = [], timer = null, prefilled = null, drag = -1;
 const $ = (id) => document.getElementById(id);
+const when = (ts) => new Date(ts * 1000).toLocaleString([], {day: "numeric", month: "short",
+                                                              hour: "2-digit", minute: "2-digit"});
 const api = async (path, opts = {}) => {
   const r = await fetch(path, opts);
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
@@ -124,7 +128,8 @@ async function refreshList() {
   for (const m of ms) {
     const d = document.createElement("div");
     d.className = m.id === cur ? "sel" : "";
-    d.innerHTML = `${m.filename} <span class="state ${m.status.state}">${m.status.state}</span>`;
+    d.innerHTML = `${m.filename} <span class="state ${m.status.state}">${m.status.state}</span>` +
+      `<div class="muted">uploaded ${when(m.created)}</div>`;
     d.onclick = () => select(m.id);
     el.appendChild(d);
   }
@@ -143,7 +148,7 @@ function file(name) { return `/api/matches/${cur}/files/${name}?v=${Date.now()}`
 async function refresh() {
   if (!cur) return;
   const m = await api(`/api/matches/${cur}`);
-  $("title").textContent = m.filename;
+  $("title").textContent = `${m.filename} (uploaded ${when(m.created)})`;
   $("job").textContent = m.status.job || "-";
   $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
   $("log").href = file("job.log");
@@ -184,7 +189,8 @@ async function refresh() {
 function showResults(m) {
   const s = m.stats;
   if (!s) { $("summary").textContent = "Not processed yet."; $("rallies").innerHTML = "";
-            $("overlay").classList.add("hidden"); return; }
+            const v = $("overlay"); v.classList.add("hidden"); v.removeAttribute("src");
+            v.dataset.key = ""; return; }
   const p = s.players;
   const sp = (v) => v == null ? "-" : `~${v.toFixed(0)} km/h`;
   $("summary").innerHTML =
@@ -198,7 +204,8 @@ function showResults(m) {
     `(a low estimate).</span>`;
   if (m.files.includes("overlay.mp4")) {
     const v = $("overlay"); v.classList.remove("hidden");
-    if (!v.dataset.loaded) { v.src = file("overlay.mp4"); v.dataset.loaded = "1"; }
+    const key = `${cur}/${m.status.updated}`;  // reload for another match or a new result
+    if (v.dataset.key !== key) { v.src = file("overlay.mp4"); v.dataset.key = key; }
   }
   const rows = s.rallies.map((r, i) => {
     const w = r.winner ? `<b>${r.winner}</b> <span class="muted">(${r.winner_basis})</span>`
@@ -263,6 +270,12 @@ $("win").onclick = async () => {
   $("winmsg").textContent = "saved"; refresh();
 };
 $("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };
+$("del").onclick = async () => {
+  if (!confirm(`Delete ${$("title").textContent}? Its uploaded video and all its results ` +
+               `are removed for good.`)) return;
+  await api(`/api/matches/${cur}`, {method: "DELETE"});
+  cur = null; $("view").classList.add("hidden"); refreshList();
+};
 $("undo").onclick = async () => { await post(`/api/matches/${cur}/undo`); refresh(); };
 $("upload").onclick = async () => {
   const f = $("file").files[0];
