@@ -65,13 +65,30 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   and come back are removed (clip 1 at 7.07 s and 39.9 s: players' shoes). A longer stay
   on a false spot would still show; a better fix is a cleaner shuttle model or a 3D
   flight check.
-- **Shot speed (decided: winning shots only):** from the hitter's floor position to where
-  the shuttle lands, over the flight time. The landing must be seen as an abrupt stop
-  (from 30%+ of the flight's peak speed to under 40% of it in one step); a gradual
-  slowdown (the top of a lob) or a track that just ends (the shuttle left the frame) gives
-  no speed. Repeated video frames are not counted as time. Clip 2: the smash winner at
-  177.9 s gives ~75 km/h averaged over its flight; most winning shots get no speed. A low
-  estimate; real speeds need the 3D flight path.
+- **Shot speed (decided: winning smashes only):** a winning shot (the rally's last shot,
+  played by its winner) that is a smash: hit clearly above the head and at least 50 km/h
+  averaged over its flight. From the hitter's floor position to where the shuttle lands,
+  over the flight time; the landing must be an abrupt stop (a lob's top or a track that
+  just ends gives none). Clip 2: the smash winner at 177.9 s, ~75 km/h. A low estimate;
+  real speeds need the 3D flight path.
+- **Touch counting (reviewed against ShuttleSet, clip 2 and boQC4J4E1ZQ):**
+  - the minimum velocity change of a hit is in the hitter's heights per second (the far
+    player is half the size in the image, so are his shots): soft far-player shots
+    (drops, net returns) are now found; recall 0.80 -> 0.85 inside labelled rallies;
+  - same player twice in a row: one hit seen twice (< 0.5 s) or a clear passing over
+    (rising, well above the head) is dropped; otherwise the other player's hit between
+    them was missed and is counted (inferred, no position) instead of deleting a real one;
+  - a serve is hit below the waist: an overhead first hit is the return, so a serve by
+    the other player is counted before it ("overhead" = clearly above the head: the near
+    player's waist-height serve looks near his head from this camera);
+  - the near player's hits always send the shuttle up the image; a falling shuttle near
+    him is not his hit;
+  - result: touches within the real rallies are close (about -0.2 to -1.4 per rally
+    depending on counting inferred hits); boQC4J4E1ZQ first rally 11 of 13 (was 9).
+  - still open: our rallies can run past the real end (players knocking the shuttle back
+    after a point) and add 1-2 touches. Ending a rally needs dead-shuttle + player
+    behaviour detection (PLAN.md step 8); a "landing seen" rule alone also fired on 8 of
+    165 mid-rally hits, so it is not used.
 - **Score display (decided):** always shown, counted from 0-0 over rallies with a known
   winner; unknown ones add nothing until confirmed. The longest rally is on the results
   page only, not in the video.

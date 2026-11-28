@@ -90,6 +90,7 @@ def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     H = synthetic.broadcast_homography(960, 540)
     rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
                _rally(0, 5.0, "far", [5.0, 6.0], ["far", "near"])]
+    rallies[0]["hit_heights"] = [0.5, -0.3]  # far's last shot hit well above the head: a smash
     rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 5, 6] for s in ("near", "far")]
     _write(tmp_path, rallies, rows, reasons=("video_start",))
     seg = json.loads((tmp_path / "segments.json").read_text())
@@ -108,8 +109,16 @@ def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     r = stats.run(tmp_path)
     first = r["rallies"][0]
     assert first["winner"] == "far" and first["winning_shot_by"] == "far"
+    assert first["winning_smash"]
     assert first["winning_shot_kmh_est"] == pytest.approx(54.0, abs=1.0)
-    assert r["players"]["far"]["fastest_winning_shot_kmh_est"] == first["winning_shot_kmh_est"]
+    assert r["players"]["far"]["fastest_winning_smash_kmh_est"] == first["winning_shot_kmh_est"]
+    # the same winning shot played at waist height is not a smash: no speed
+    hits = json.loads((tmp_path / "hits.json").read_text())
+    hits["rallies"][0]["hit_heights"] = [0.5, 0.5]
+    (tmp_path / "hits.json").write_text(json.dumps(hits))
+    r = stats.run(tmp_path)
+    assert r["rallies"][0]["winning_shot_by"] == "far" and not r["rallies"][0]["winning_smash"]
+    assert r["rallies"][0]["winning_shot_kmh_est"] is None
 
 
 def test_landing_is_where_the_flight_stops_not_where_the_shuttle_ends_up():

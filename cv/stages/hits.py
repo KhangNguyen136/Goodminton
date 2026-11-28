@@ -37,11 +37,14 @@ class HitParams:
     still_s: float = 0.25  # longer is not in flight (held, on the floor, or false)
     look_s: float = 0.1  # velocity before/after a candidate is taken over this time
     min_kick: float = 0.6  # |v_out - v_in| / max speed: see turn_candidates
-    min_dv: float = 0.3  # x frame width per second: smallest velocity change of a hit
+    min_dv: float = 0.05  # x frame width per second: floor for candidates (see min_dv_box)
+    min_dv_box: float = 1.3  # smallest velocity change of a hit, in the hitter's box
+    # heights per second (the far player is smaller in the image, so are his shots)
     # (look_s, min_kick, min_dv swept on clip 2 against 74 ShuttleSet strokes: F1 0.78)
     min_move_px: float = 0.004  # x frame width: the shuttle must move this much in look_s
     nms_s: float = 0.3  # at most one hit per this time
-    out_px: float = 0.04  # x frame width: after a hit the shuttle travels at least this far
+    out_box: float = 0.3  # after a hit the shuttle travels at least this x hitter's height
+    min_up_box: float = 0.3  # near player's hit: shuttle goes up the image this fast (box h/s)
     out_s: float = 0.35  # within this time (a landing does not)
     reach_side: float = 0.6  # box widened by this x box width on each side
     reach_up: float = 0.5  # and raised by this x box height (arm and racket)
@@ -49,7 +52,13 @@ class HitParams:
     # landing lies at the feet, 1.0 or lower; a low lift is still about 0.9 at most)
     reach_down: float = -0.05
     player_dt_s: float = 0.1  # player boxes from within this time of the frame
-    same_player_s: float = 1.5  # two hits by the same player this close: keep the later
+    same_player_s: float = 1.5  # same player twice: the earlier is a clear's apex if this
+    apex_height: float = -0.1  # close and this high (box heights above the head)
+    double_s: float = 0.5  # same player twice this close: one hit seen twice
+    # hit clearly above the head (box heights from the top; negative = above): not a serve.
+    # Not just "near the head": the near player is seen from behind and above, so a shuttle
+    # in front of him at waist height shows up near his head in the image.
+    overhead_height: float = -0.1
     max_gap_s: float = 3.0  # rally: hits closer than this
     min_rally_hits: int = 2  # fewer hits: shuttle handling between rallies (loses aces)
     lead_in_s: float = 1.5  # missed serve: look back this far from the first hit for the
@@ -66,7 +75,9 @@ class Hit:
     y: float
     kick: float  # velocity change / speed (about 2: reversal, 1: smash or launch)
     out: float = 0.0  # px the shuttle travelled in out_s after the hit
+    height: float = 0.5  # where on the hitter: 0 head (box top), 1 feet, < 0 above the head
     serve: bool = False  # the rally's first shot
+    inferred: bool = False  # not seen: a hit by this player must have been missed
     added: bool = False  # not detected: a missed serve put back (see rallies_from_hits)
 
 
@@ -167,9 +178,9 @@ def clean_shuttle(shuttle: dict, width: int, p: HitParams | None = None) -> dict
 
 
 def turn_candidates(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, width: int,
-                    p: HitParams) -> list[tuple[int, float]]:
-    """(frame index, kick) where the shuttle's image velocity changes sharply, one per
-    nms_s. kick = |v_out - v_in| / max(|v_in|, |v_out|): about 2 for a reversal (net shot,
+                    p: HitParams, nms: bool = True) -> list[tuple[int, float, float]]:
+    """(frame index, kick, dv px/s, v_in, v_out) where the shuttle's image velocity changes
+    sharply (one per nms_s if nms). kick = |v_out - v_in| / max(|v_in|, |v_out|): about 2 for a reversal (net shot,
     lob), about 1 for a smash out of a slow, falling shuttle (in the image a smash can
     keep the same direction: moving away from the camera and dropping cancel out), small
     for a shuttle in flight. A launch (shuttle starts moving after being unseen or still:
@@ -185,7 +196,7 @@ def turn_candidates(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, width: int,
         if not before:  # unseen just before: a launch if it moves off fast, but not at the
             # very start of the segment, where nothing before it is known
             if t[i] - t[0] > p.look_s and np.linalg.norm(v_out) >= p.min_dv * width:
-                out.append((int(i), 1.0))
+                out.append((int(i), 1.0, float(np.linalg.norm(v_out)), np.zeros(2), v_out))
             continue
         v_in = (xy[i] - xy[before[0]]) / (t[i] - t[before[0]])
         dv = float(np.linalg.norm(v_out - v_in))
@@ -194,13 +205,16 @@ def turn_candidates(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, width: int,
             continue
         kick = dv / top
         if kick >= p.min_kick:
-            out.append((int(i), kick))
-    # non-maximum suppression in time
-    out.sort(key=lambda c: -c[1])
-    kept: list[tuple[int, float]] = []
-    for i, kick in out:
-        if all(abs(t[i] - t[j]) >= p.nms_s for j, _ in kept):
-            kept.append((i, kick))
+            out.append((int(i), kick, dv, v_in, v_out))
+    return suppress(t, out, p.nms_s) if nms else out
+
+
+def suppress(t: np.ndarray, cands: list, gap_s: float) -> list:
+    """Non-maximum suppression in time: strongest kick first, one per gap_s."""
+    kept: list = []
+    for c in sorted(cands, key=lambda c: -c[1]):
+        if all(abs(t[c[0]] - t[k[0]]) >= gap_s for k in kept):
+            kept.append(c)
     return sorted(kept)
 
 
@@ -231,7 +245,8 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
         if len(t) < 3:
             continue
         vis = clean_track(t, xy, width, p)
-        for i, ang in turn_candidates(t, xy, vis, width, p):
+        good = []  # candidates that pass the player checks
+        for i, kick, dv, v_in, v_out in turn_candidates(t, xy, vis, width, p, nms=False):
             near_t = has_box & (np.abs(pt - t[i]) <= p.player_dt_s)
             boxes: dict[str, list[float]] = {}
             for j in np.nonzero(near_t)[0]:
@@ -239,20 +254,54 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 if s not in boxes or abs(pt[j] - t[i]) < abs(boxes[s][4] - t[i]):
                     boxes[s] = [*players["box"][j], pt[j]]
             who = player_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()}, p)
+            if not who:
+                continue
+            # Speeds in the image shrink with distance: the far player is about half the
+            # near one's size, so thresholds are in that player's heights (box heights).
+            bh = boxes[who][3] - boxes[who][1]
+            if dv < p.min_dv_box * bh:
+                continue
+            height = (xy[i, 1] - boxes[who][1]) / bh
+            # The near player always sends the shuttle up the image (the far court is above
+            # him from a camera behind him): a shuttle that keeps falling is not his hit.
+            if who == "near" and v_out[1] > -p.min_up_box * bh:
+                continue
+            # A shuttle still rising (up the image) well above the player's head is a clear
+            # passing over him towards its top, not a hit: an overhead shot is played on a
+            # shuttle coming down. (At head height a rising shuttle can be a net kill: kept.)
+            if v_in[1] < 0 and height < p.apex_height:
+                continue
             # a hit sends the shuttle off; a landing (on the floor or the net) stops it dead
             after = vis & (t > t[i]) & (t <= t[i] + p.out_s)
             gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
-            if who and gone >= p.out_px * width:
-                hits.append(Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), ang,
-                                out=float(gone)))
-    # hits alternate between the players: same player twice in a row, keep the later
+            if gone >= p.out_box * bh:
+                good.append((i, kick, dv, who, float(gone), float(height)))
+        for i, kick, _, who, gone, height in suppress(t, good, p.nms_s):
+            hits.append(Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), kick,
+                            out=gone, height=height))
+    return alternate(hits, p)
+
+
+def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:
+    """Players hit in turn. Two hits in a row by the same player are, in order of checks:
+    one hit seen twice (closer than double_s): keep the later; the top of a clear (the
+    earlier is well above the player's head, closer than same_player_s): keep the later;
+    otherwise both real, and the other player's hit between them was missed: count it
+    (inferred, no position)."""
     out: list[Hit] = []
     for h in hits:
-        if (out and out[-1].player == h.player and out[-1].segment == h.segment
-                and h.t - out[-1].t < p.same_player_s):
-            out[-1] = h
-        else:
+        prev = out[-1] if out else None
+        if prev is None or prev.player != h.player or prev.segment != h.segment:
             out.append(h)
+            continue
+        gap = h.t - prev.t
+        if gap < p.double_s or (gap < p.same_player_s and prev.height < p.apex_height):
+            out[-1] = h
+            continue
+        other = "far" if h.player == "near" else "near"
+        out.append(Hit((prev.t + h.t) / 2, h.segment, other, float("nan"), float("nan"), 0.0,
+                       inferred=True))
+        out.append(h)
     return out
 
 
@@ -292,8 +341,21 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
         else:
             rallies.append(Rally(h.segment, h.t, h.t, h.player, [h]))
     rallies = [r for r in rallies if r.touches >= p.min_rally_hits]
-    if seen_t is None or not len(seen_t):
-        return rallies
+    if seen_t is not None and len(seen_t):
+        _put_back_flown_serves(rallies, p, seen_t, seen_xy, width, players)
+    for r in rallies:  # a serve is hit below the waist: an overhead first hit is the return
+        first = r.hits[0]
+        if not first.added and first.height < p.overhead_height:
+            other = "far" if first.player == "near" else "near"
+            r.hits.insert(0, Hit(first.t - 0.5, r.segment, other, float("nan"), float("nan"),
+                                 0.0, serve=True, added=True, inferred=True))
+            r.server = other
+            r.start_t = first.t - 0.5
+    return rallies
+
+
+def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarray,
+                           seen_xy: np.ndarray | None, width: int, players: dict | None) -> None:
     for r in rallies:
         first = r.hits[0]
         i = int(np.searchsorted(seen_t, first.t, side="right")) - 1
@@ -317,7 +379,6 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
             r.hits.insert(0, serve)
             r.server = server
             r.start_t = serve.t
-    return rallies
 
 
 def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> dict:
@@ -341,11 +402,18 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
     lone = [h for h in hits if h not in in_rally
             and not any(g == h.segment and a <= h.t <= b + p.max_gap_s for g, a, b in spans)]
     hits = sorted(in_rally + lone, key=lambda h: h.t)
+    def clean(h: Hit) -> dict:  # NaN is not valid JSON: an inferred hit has no position
+        d = asdict(h)
+        return {k: (None if isinstance(v, float) and not np.isfinite(v) else v)
+                for k, v in d.items()}
+
     result = {
-        "hits": [asdict(h) for h in hits],
+        "hits": [clean(h) for h in hits],
         "rallies": [{**{k: v for k, v in asdict(r).items() if k != "hits"},
                      "touches": r.touches, "hit_times": [h.t for h in r.hits],
-                     "hit_players": [h.player for h in r.hits]} for r in rallies],
+                     "hit_players": [h.player for h in r.hits],
+                     "hit_heights": [round(h.height, 3) for h in r.hits],
+                     "inferred_hits": sum(h.inferred for h in r.hits)} for r in rallies],
         "params": asdict(p),
     }
     (out_dir / "hits.json").write_text(json.dumps(result, indent=1))
@@ -362,7 +430,7 @@ def evaluate(out_dir: Path, tol_s: float = 0.2) -> dict:
     st = np.array(shuttle["t"])
     covered = lambda t: bool(np.any(np.abs(st - t) < 0.05))
     strokes = [s["t"] for r in lab["rallies"] for s in r["strokes"] if covered(s["t"])]
-    hits = [h["t"] for h in res["hits"]]
+    hits = [h["t"] for h in res["hits"] if not h.get("inferred")]
     found = sum(any(abs(h - s) <= tol_s for h in hits) for s in strokes)
     right = sum(any(abs(h - s) <= tol_s for s in strokes) for h in hits)
     # rallies: ShuttleSet rallies whose serve is covered

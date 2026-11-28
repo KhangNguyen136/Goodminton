@@ -64,6 +64,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                 cv2.circle(img, pts[-1], 6, (0, 255, 255), -1, cv2.LINE_AA)
             # hit flash
             for h in hits:
+                if h.get("inferred") or not np.isfinite(h["x"]):
+                    continue  # a missed hit counted from the turn-taking: no position
                 if h["segment"] == k and 0 <= t - h["t"] < flash_s:
                     r = int(12 + 60 * (t - h["t"]))
                     cv2.circle(img, (int(h["x"] * s), int(h["y"] * s)), r, (255, 255, 255), 2,
@@ -89,7 +91,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             # the winning shot's speed, for a few seconds after the rally
             last = done[-1] if done else None
             if last and last.get("winning_shot_kmh_est") and t - last["end_t"] <= winner_s:
-                lines.append(f"Winning shot ({last['winning_shot_by']}): "
+                lines.append(f"Winning smash ({last['winning_shot_by']}): "
                              f"~{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
             panel_h = 14 + 30 * len(lines)
             cv2.rectangle(img, (8, 8), (520, 8 + panel_h), (30, 30, 30), -1)

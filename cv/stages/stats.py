@@ -13,8 +13,9 @@ identified by court side (near/far); side switches between games are not handled
 Stats, each with what it is based on:
 - touches per rally and longest rally: hits from hits.json;
 - distance moved per player: players.json (smoothed floor positions);
-- winning-shot speed, an estimate: only for the shot that won the rally (the last shot,
-  when the rally's winner played it; a point lost by an error has none). From the hitter's
+- winning-smash speed, an estimate: only for the shot that won the rally (the last shot,
+  when the rally's winner played it; a point lost by an error has none), and only if it
+  was a smash (hit from head height or above, and fast). From the hitter's
   floor position to where the shuttle comes down (the last place it is seen after the
   shot, which is on the floor, so it maps exactly onto the court), over the flight time.
   The shuttle flies higher than that straight line and slows down a lot: a low estimate
@@ -35,6 +36,9 @@ import pyarrow.parquet as pq
 
 import court_model as cm
 import geometry as geo
+
+SMASH_HEIGHT = -0.1  # hit clearly above the head (box heights above the box top; see hits)
+SMASH_KMH = 50.0  # and at least this fast on average over its flight
 
 
 def player_at(players: dict, slot: str, t: float, max_dt: float = 0.15
@@ -156,29 +160,35 @@ def run(out_dir: Path) -> dict:
         if winner:
             score[winner] += 1
         speed = None
+        smash = False
         last_t, last_p = r["hit_times"][-1], r["hit_players"][-1]
+        last_h = (r.get("hit_heights") or [0.5] * len(r["hit_times"]))[-1]
         if winner is not None and last_p == winner:  # the winning shot
             a = player_at(players, last_p, last_t)
             land = landing(r["segment"], last_t)
             if a and land:
                 (lx, ly), lt = land
                 d = float(np.hypot(lx - a[0], ly - a[1]))
-                if lt > last_t and d > 1.0:
-                    speed = round(d / (lt - last_t) * 3.6, 1)
+                kmh = d / (lt - last_t) * 3.6 if lt > last_t and d > 1.0 else 0.0
+                # a smash: hit from head height or above, and fast. Speed only for smashes.
+                smash = last_h <= SMASH_HEIGHT and kmh >= SMASH_KMH
+                if smash:
+                    speed = round(kmh, 1)
         out_rallies.append({
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
             "confirmed": why == "confirmed by the user",
             "winning_shot_by": last_p if winner is not None and last_p == winner else None,
-            "winning_shot_kmh_est": speed,
+            "winning_smash": smash,
+            "winning_shot_kmh_est": speed,  # smashes only
             "score_after": dict(score),  # known winners only, from 0-0
         })
     longest = max(out_rallies, key=lambda r: r["touches"], default=None)
     dist = {s["slot"]: s["distance_m"] for s in psum["slots"]}
     wins = {s: [r["winning_shot_kmh_est"] for r in out_rallies if r["winning_shot_by"] == s]
             for s in ("near", "far")}
-    timed = {s: [v for v in wins[s] if v] for s in wins}  # landing seen: speed measured
+    timed = {s: [v for v in wins[s] if v] for s in wins}  # winning smashes with a speed
     result = {
         "rallies": out_rallies,
         "rallies_total": len(out_rallies),
@@ -187,11 +197,11 @@ def run(out_dir: Path) -> dict:
         "longest_rally": {"touches": longest["touches"], "start_t": longest["start_t"]}
         if longest else None,
         "players": {s: {"distance_m": dist.get(s), "winning_shots": len(wins[s]),
-                        "winning_shots_timed": len(timed[s]),
-                        "fastest_winning_shot_kmh_est": max(timed[s]) if timed[s] else None}
+                        "winning_smashes": len(timed[s]),
+                        "fastest_winning_smash_kmh_est": max(timed[s]) if timed[s] else None}
                     for s in ("near", "far")},
-        "notes": "winning-shot speed: hitter to where the shuttle comes down, over the flight "
-                 "time; a low estimate of its average speed",
+        "notes": "smash speed (winning smashes only): hitter to where the shuttle comes down, "
+                 "over the flight time; a low estimate of its average speed",
     }
     (out_dir / "stats.json").write_text(json.dumps(result, indent=1))
     return result

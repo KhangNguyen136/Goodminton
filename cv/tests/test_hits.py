@@ -147,3 +147,32 @@ def test_shuttle_at_the_feet_is_a_landing_not_a_hit():
     p = hs.HitParams()
     assert hs.player_in_reach(1100, 800, {"near": box}, p) == "near"  # racket height
     assert hs.player_in_reach(1260, 952, {"near": box}, p) is None  # on the floor beside him
+
+
+def test_same_player_twice_infers_the_missed_hit_unless_it_was_a_clear_apex():
+    p = hs.HitParams()
+    near, far = "near", "far"
+    # far hits at 1.0 and again at 2.0, his height normal: near's hit between was missed
+    H = [hs.Hit(0.0, 0, near, 0, 0, 2.0, out=300), hs.Hit(1.0, 0, far, 0, 0, 2.0, out=300, height=0.5),
+         hs.Hit(2.0, 0, far, 0, 0, 2.0, out=300, height=0.4)]
+    out = hs.alternate(H, p)
+    assert [h.player for h in out] == [near, far, near, far] and out[2].inferred
+    # the earlier "hit" well above the head and close: the top of a clear, dropped
+    H2 = [hs.Hit(0.0, 0, near, 0, 0, 2.0), hs.Hit(1.0, 0, far, 0, 0, 2.0, height=-0.6),
+          hs.Hit(1.8, 0, far, 0, 0, 2.0, height=0.3)]
+    assert [(h.t, h.player) for h in hs.alternate(H2, p)] == [(0.0, near), (1.8, far)]
+    # one hit seen twice (very close): keep the later, nothing inferred
+    H3 = [hs.Hit(1.0, 0, far, 0, 0, 2.0, height=0.5), hs.Hit(1.3, 0, far, 0, 0, 2.0, height=0.5)]
+    assert [h.t for h in hs.alternate(H3, p)] == [1.3]
+
+
+def test_overhead_first_hit_is_a_return_so_a_serve_is_counted_before_it():
+    p = hs.HitParams()
+    H = [hs.Hit(5.0, 0, "near", 0, 0, 2.0, out=300, height=-0.3),
+         hs.Hit(6.0, 0, "far", 0, 0, 2.0, out=300)]
+    r = hs.rallies_from_hits(H, p, width=W)[0]
+    assert r.server == "far" and r.touches == 3 and r.hits[0].inferred
+    # a serve-height first hit stays the serve
+    H[0].height = 0.4
+    r = hs.rallies_from_hits(H, p, width=W)[0]
+    assert r.server == "near" and r.touches == 2
