@@ -190,7 +190,10 @@ async function refresh() {
   } else if (m.window && busy && m.status.job === "window") {
     $("guessnote").textContent = "Looking for the court inside the match window...";
   } else if (g && !g.points) {
-    $("guessnote").textContent = "The court was not found automatically: place the corners yourself.";
+    $("guessnote").innerHTML = "<b>The court was not found automatically.</b> The video needs a fixed " +
+      "camera behind a baseline, high enough to see the whole court. If all 4 outer corners are " +
+      "visible, place them yourself below; if not (a camera at the side, low, zooming or moving), " +
+      "this video cannot be used yet.";
   }
   // calibration results
   const cr = $("calres"); cr.innerHTML = "";

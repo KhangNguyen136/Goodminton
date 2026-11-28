@@ -146,3 +146,13 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   not fetch arbitrary URLs). Later: playlists, other sites, a progress bar for the
   download, trimming the download to the window (yt-dlp can download sections, but that
   needs ffmpeg and cuts on keyframes).
+- **Unsupported camera (seen on a real link):** an amateur match on YouTube
+  (oXOCcyjmTP8, 1080p 60 fps) filmed from the side at court level, zoomed in and
+  panning: the near corners are never in view and the view moves, so there is no fixed
+  floor homography. Court detection finds nothing (correct) and the corners cannot be
+  placed by hand. The page now says what the camera needs. Supporting such footage
+  needs per-frame court tracking from partial lines (camera motion) and calibration
+  from other keypoints than the 4 outer corners: a large piece of work, later if
+  amateur YouTube footage matters. The phone app (PLAN.md) will guide the user to the
+  right camera position instead.
+
