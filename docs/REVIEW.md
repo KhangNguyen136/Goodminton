@@ -179,15 +179,26 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     followed a person sitting just behind the far baseline from 2.7 s to 25 s, so far
     hits were never seen; rally 2 (26.0-35.3 s) 9 touches, 8 seen. Not checked against
     a hand count yet.
-  - Cause: all 5 points are in the near half, so the far half is extrapolated. With a
-    camera 0.9 m high, a few pixels at the far baseline are metres: the per-segment
-    homography from the cut stage puts that seated person at (5.3, 12.2), in the court,
-    while the calibration puts him at (5.0, 15.0), outside it. Tried and dropped: a
-    "standing height" rule from the 3D camera (seated 1.1-1.2 m vs player 1.1-1.5 m
-    at that distance: too close; did not fix it and caused re-acquisitions on clip 1).
-  - Next to try: place points on both halves (the far service lines and baseline are
-    visible) and tell the user to spread them; track in image space (box size and
-    pixel motion) rather than metres where depth is this coarse.
+  - Cause (found later): not the calibration but the cut stage. It re-snaps the court on
+    sample frames at half size whenever the fit is under 0.9; on this view (fit ~0.5)
+    neighbouring courts' lines and players pulled it metres off while the score rose,
+    and those per-segment homographies are what later stages use (near player at
+    y = 1.9 m instead of 0.3 m; the seated person inside the court). Two far points
+    (on the right singles sideline, found as bright crossings along it and checked with
+    the cross-ratio) were added: 7 points, fit 0.87, net +4 cm; this changed little.
+  - Fixed in the cut stage: (1) when the calibration already fits a frame about as well
+    as its own frame (same view), re-snapping may move court points by at most 0.3% of
+    the width; a zoomed shot after a camera cut fits badly and may still move freely
+    (broadcast clips never re-snap: their fit is over 0.9). (2) The "main camera" fit
+    threshold is 0.6 or 0.8 x the calibration frame's own fit, whichever is lower (this
+    view: 0.39; close-ups and replays score 0.07-0.16).
+  - After: far player followed (87% found, filled gaps 68 frames), far hits seen.
+    Rally 1 (6.3-23.7 s) 19 touches, 3 inferred (was 8); rally 2 (26.0-35.3 s) 9
+    touches, 2 inferred. Not checked against a hand count yet.
+  - Distance moved is not trustworthy from this camera: 72 m near, 85 m far in 39 s
+    (about 2 m/s, broadcast ~1.5 m/s). At the far end a pixel is tens of cm, and
+    summed jitter grows the distance. Better: smooth more where depth is coarse, or
+    report distance only for the near player on such views.
 - **Still open for other angles:**
   - B, moving camera (pan/zoom): per-frame court tracking; not built.
   - C, automatic partial-court detection: the user places the points.

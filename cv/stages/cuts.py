@@ -79,8 +79,10 @@ def run(
     min_shot_s: float = 1.0,
     sample_every_s: float = 0.5,
     keep_fit: float = 0.6,
+    keep_rel: float = 0.8,  # ...or this x the calibration frame's own fit, if lower
     try_refine_above: float = 0.15,
     refine_below: float = 0.9,
+    max_shift: float = 0.003,  # x width (~ a line's width): a static camera needs no more
     work_width: int = 960,
     jump: JumpCutParams | None = None,
     detect_jump_cuts: bool = True,
@@ -97,6 +99,7 @@ def run(
     jump_candidates: list[float] = []
     samples: list[tuple[float, float, np.ndarray]] = []  # (t, fit, H at work size)
     H_ref: np.ndarray | None = None
+    ref_score: float | None = None  # the calibration frame's own fit
     H_good: np.ndarray | None = None  # last homography that fit well
     work_size = (0, 0)
     first_t: float | None = None
@@ -117,6 +120,19 @@ def run(
             first_t = fr.t
             if jumper:
                 jumper.set_homography(calib.H, (calib.frame_width, calib.frame_height), work_size)
+            # The main camera's own score: the calibration frame is the main view by
+            # definition. A low club camera scores ~0.5 at this size even when right (far
+            # lines squashed into a few rows), a broadcast view ~0.99; a fixed 0.6 would
+            # drop the whole club video. Close-ups and replays score 0.07-0.16.
+            try:  # (no calibration frame time, e.g. synthetic: keep the fixed threshold)
+                if calib.t is None:
+                    raise ValueError("no calibration frame")
+                ref_img = video_io.read_frame_at(video, calib.t, max_width=work_width).image
+                ref_fit = court_fit(ref_img, H_ref, mask=line_mask(ref_img)).score
+                keep_fit = min(keep_fit, keep_rel * ref_fit)
+                ref_score = ref_fit
+            except ValueError:
+                pass
         tc = FrameTimecode(Timecode(pts=fr.pts, time_base=fr.time_base), fps=rate)
         new_cuts = [c.seconds for c in detector.process_frame(tc, img)]
         cuts.extend(new_cuts)
@@ -141,7 +157,16 @@ def run(
                 H2, fit2 = refine_homography(img, H, mask=mask)
                 # the court is symmetric: never accept a fit turned round (e.g. a
                 # reverse-angle camera), it would swap near and far for every later stage
-                if fit2.better_than(fit) and geo.same_orientation(H2, H_ref):
+                # ...nor one that wandered off: on a low club camera (fit ~0.5) snapping
+                # onto neighbouring courts' lines and players moved the court by metres
+                # while raising the score. When the calibration already fits this frame
+                # about as well as its own frame, the view is unchanged: at most max_shift
+                # x width for any court point in view. (A zoomed shot after a cut fits
+                # badly and may move freely.)
+                same_view = ref_score is not None and fit.score >= 0.9 * ref_score
+                if (fit2.better_than(fit) and geo.same_orientation(H2, H_ref)
+                        and (not same_view or geo.max_keypoint_shift(H2, H_ref, work_size)
+                             <= max_shift * work_size[0])):
                     H, fit = H2, fit2
             if fit.score >= keep_fit and geo.same_orientation(H, H_ref):
                 H_good = H

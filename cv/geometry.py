@@ -87,6 +87,19 @@ def project_floor_polygon(H: Array, poly, near_frac: float = 0.05) -> Array:
     return project(H, np.asarray(out))
 
 
+def max_keypoint_shift(H: Array, H_ref: Array, size: tuple[int, int]) -> float:
+    """Largest image distance (px) between where H and H_ref put the court keypoints that
+    H_ref shows inside the frame (inf if none is inside)."""
+    import court_model as cm
+
+    pts = [k.xy for k in cm.KEYPOINTS.values()]
+    ref, w = project_w(H_ref, pts)
+    ok = (w > 0) & (ref[:, 0] >= 0) & (ref[:, 0] < size[0]) & (ref[:, 1] >= 0) & (ref[:, 1] < size[1])
+    if not ok.any():
+        return float("inf")
+    return float(np.linalg.norm(project(H, pts)[ok] - ref[ok], axis=1).max())
+
+
 def unproject(H: Array, uv) -> Array:
     """Image pixels -> court meters (points assumed on the floor plane)."""
     return project(np.linalg.inv(H), uv)
