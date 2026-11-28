@@ -2,6 +2,7 @@
 
 import json
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
@@ -40,11 +41,14 @@ def test_winner_is_next_server_within_footage(tmp_path):
     assert r["rallies"][2]["winner_basis"] == "highlight edit before the next serve"
     assert r["rallies"][3]["winner_basis"] == "last rally"
     assert r["rallies"][1]["score_after"] == {"near": 0, "far": 2}
-    assert r["rallies"][2]["score_after"] is None  # unknown from here on
+    assert r["rallies"][2]["score_after"] == {"near": 0, "far": 2}  # unknown adds nothing
     assert r["rallies_needing_confirmation"] == 2
     assert r["longest_rally"]["touches"] == 3
-    # hitters 9 m apart, shots 1 s apart: 9 m/s = 32.4 km/h
-    assert r["rallies"][0]["avg_shot_speed_kmh_est"] == pytest.approx(32.4)
+    assert r["score"] == {"near": 0, "far": 2}
+    # rally 1 was won by far and far played its last shot: a winning shot (no shuttle data
+    # in this test, so no speed); rally 2 was won by far too, last shot by far
+    assert r["rallies"][0]["winning_shot_by"] == "far"
+    assert r["rallies"][0]["winning_shot_kmh_est"] is None
     assert r["players"]["near"]["distance_m"] == 10.0
 
 
@@ -75,3 +79,55 @@ def test_camera_cut_between_rallies_keeps_the_next_serve_rule(tmp_path):
     rows = [(t, s, 3.0, 2.0) for t in [0, 1, 40, 41] for s in ("near", "far")]
     _write(tmp_path, rallies, rows, reasons=("video_start", "camera_cut"))  # a replay
     assert [x["winner"] for x in stats.run(tmp_path)["rallies"]] == ["far", None]
+
+
+def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
+    """Far hits the last shot at t=1.0 from (3, 11) m; the shuttle is last seen landing at
+    (3, 2) m at t=1.6: 9 m in 0.6 s = 54 km/h. Near lost it (served next by far)."""
+    import geometry as geo
+    import synthetic
+
+    H = synthetic.broadcast_homography(960, 540)
+    rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+               _rally(0, 5.0, "far", [5.0, 6.0], ["far", "near"])]
+    rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 5, 6] for s in ("near", "far")]
+    _write(tmp_path, rallies, rows, reasons=("video_start",))
+    seg = json.loads((tmp_path / "segments.json").read_text())
+    seg["shots"][0]["homography"] = H.tolist()
+    seg["frame_width"], seg["frame_height"] = 960, 540
+    (tmp_path / "segments.json").write_text(json.dumps(seg))
+    (tmp_path / "shuttle.json").write_text(json.dumps({"frame_width": 960}))
+    # flight from (3, 11) to (3, 2) m in 0.6 s, then a slow slide on the floor
+    ts = np.round(np.arange(1.0 + 1 / 30, 2.0 + 1e-9, 1 / 30), 4)
+    yy = np.where(ts <= 1.6, np.interp(ts, [1.0, 1.6], [11.0, 2.0]), 2.0 - 0.5 * (ts - 1.6))
+    court = np.column_stack([np.full(len(ts), 3.0), yy])
+    px = geo.project(H, court)
+    pq.write_table(pa.table({"t": list(ts), "segment": [0] * len(ts), "x": list(px[:, 0]),
+                             "y": list(px[:, 1]), "inpainted": [False] * len(ts)}),
+                   tmp_path / "shuttle.parquet")
+    r = stats.run(tmp_path)
+    first = r["rallies"][0]
+    assert first["winner"] == "far" and first["winning_shot_by"] == "far"
+    assert first["winning_shot_kmh_est"] == pytest.approx(54.0, abs=1.0)
+    assert r["players"]["far"]["fastest_winning_shot_kmh_est"] == first["winning_shot_kmh_est"]
+
+
+def test_landing_is_where_the_flight_stops_not_where_the_shuttle_ends_up():
+    """Clip 2 at 177.9 s: a smash flies 0.5 s, then the shuttle slides along the floor for
+    another second; the landing is the end of the fast flight."""
+    t = np.round(np.arange(0, 1.5, 1 / 30), 4)
+    fast = t <= 0.5
+    x = np.where(fast, 800 + 1000 * t, 1300 + 150 * (t - 0.5))
+    y = np.where(fast, 100 + 1500 * t, 850 + 100 * (t - 0.5))
+    x[10] = x[9]  # a duplicate frame (0 px/s) must not look like a stop
+    y[10] = y[9]
+    xy = np.column_stack([x, y])
+    i = stats.landing_index(t, xy, list(range(len(t))), t_hit=0.0)
+    assert abs(t[i] - 0.5) <= 1 / 30 + 1e-9
+
+
+def test_no_landing_when_the_shuttle_leaves_the_frame():
+    """A lob over the top of the picture: the track just ends, no landing is seen."""
+    t = np.round(np.arange(0, 0.4, 1 / 30), 4)
+    xy = np.column_stack([900 + 100 * t, 600 - 1500 * t])  # still fast when it is lost
+    assert stats.landing_index(t, xy, list(range(len(t))), t_hit=0.0) is None

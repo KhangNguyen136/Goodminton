@@ -6,15 +6,19 @@ Score: under rally-point scoring the server always won the previous rally, so a 
 winner is the server of the next rally, unless a jump cut lies between them (a highlight
 edit skips rallies); camera cuts (replays, close-ups) do not skip rallies. For the last
 rally, or across a jump cut, the winner is unknown and the rally needs confirmation
-(PLAN.md: confirmation queue). Players are identified by court side (near/far); side
-switches between games are not handled yet.
+(PLAN.md: confirmation queue). The score is counted from 0-0 over the rallies whose
+winner is known; an unknown rally adds nothing until the user confirms it. Players are
+identified by court side (near/far); side switches between games are not handled yet.
 
 Stats, each with what it is based on:
 - touches per rally and longest rally: hits from hits.json;
 - distance moved per player: players.json (smoothed floor positions);
-- shot speed: an estimate. Floor distance between the hitter of one shot and the hitter
-  of the next, over the time between the hits. The shuttle flies higher and further than
-  that line, and slows down a lot, so this is a lower bound of its average speed.
+- winning-shot speed, an estimate: only for the shot that won the rally (the last shot,
+  when the rally's winner played it; a point lost by an error has none). From the hitter's
+  floor position to where the shuttle comes down (the last place it is seen after the
+  shot, which is on the floor, so it maps exactly onto the court), over the flight time.
+  The shuttle flies higher than that straight line and slows down a lot: a low estimate
+  of its average speed, far below its speed off the racket.
 
 Outputs:
     stats.json
@@ -22,11 +26,15 @@ Outputs:
 
 from __future__ import annotations
 
+import itertools
 import json
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
+
+import court_model as cm
+import geometry as geo
 
 
 def player_at(players: dict, slot: str, t: float, max_dt: float = 0.15
@@ -38,6 +46,80 @@ def player_at(players: dict, slot: str, t: float, max_dt: float = 0.15
         if s == slot and abs(tt - t) <= best_dt and np.isfinite(x):
             best, best_dt = (x, y), abs(tt - t)
     return best
+
+
+def landing_index(t: np.ndarray, xy: np.ndarray, flight: list[int], t_hit: float,
+                  fast: float = 0.3, cut: float = 0.4, settle: int = 2) -> int | None:
+    """Where the shuttle comes down: an abrupt stop, at least 0.1 s after the hit. In one
+    step its image speed falls from at least `fast` x the flight's peak to under `cut` x
+    that previous speed, and stays under it for `settle` more steps (the floor stops it;
+    it then slides or lies still). The top of a lob or clear also slows the shuttle, but
+    gradually over several frames, so it does not count. Repeated identical positions
+    (duplicate frames) are skipped. None if no landing is seen (the shuttle left the
+    frame, e.g. a lob over the top)."""
+    # A repeated position is a repeated video frame (frame-rate conversion): no motion,
+    # so its time does not count either.
+    frame = float(np.median(np.diff(t[flight]))) if len(flight) > 1 else 1 / 30
+    pts, dup = [flight[0]], {}
+    for i in flight[1:]:
+        if np.allclose(xy[i], xy[pts[-1]]):
+            dup[pts[-1]] = dup.get(pts[-1], 0) + 1
+        else:
+            pts.append(i)
+    if len(pts) < 3:
+        return None
+    sp = [np.linalg.norm(xy[b] - xy[a]) / max(t[b] - t[a] - dup.get(a, 0) * frame, frame / 2)
+          for a, b in itertools.pairwise(pts)]
+    peak = sp[0]
+    for k in range(1, len(sp)):
+        peak = max(peak, sp[k - 1])
+        prev, v = sp[k - 1], sp[k]
+        if t[pts[k + 1]] - t_hit < 0.1 or prev < fast * peak or v >= cut * prev:
+            continue
+        if all(w < cut * prev for w in sp[k + 1:k + 1 + settle]):
+            return pts[k]  # the end of the fast flight
+    return None
+
+
+def _landing_finder(out_dir: Path, max_flight_s: float = 3.0, max_gap_s: float = 0.3):
+    """f(segment, t_hit) -> ((x, y) court m, t) where the shuttle is last seen after a hit:
+    the end of its continuous flight (no gap over max_gap_s). That point is on the floor,
+    so the segment's homography maps it onto the court exactly. None if not found."""
+    from stages.hits import clean_shuttle
+
+    sj = out_dir / "shuttle.json"
+    if not sj.exists():
+        return lambda seg, t: None
+    width = json.loads(sj.read_text())["frame_width"]
+    sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
+    seg = json.loads((out_dir / "segments.json").read_text())
+    mains = [s for s in seg["shots"] if s["kind"] == "main"]
+    st = np.array(sh["t"])
+    sg = np.array(sh["segment"])
+    xy = np.column_stack([sh["x"], sh["y"]]).astype(float)
+    scale = width / seg["frame_width"]
+
+    def find(segment: int, t_hit: float):
+        m = np.nonzero((sg == segment) & (st > t_hit) & (st <= t_hit + max_flight_s)
+                       & np.isfinite(xy[:, 0]))[0]
+        if not len(m) or st[m[0]] - t_hit > max_gap_s or not mains[segment].get("homography"):
+            return None
+        m = m[np.argsort(st[m])]
+        flight = [m[0]]  # the continuous track after the hit
+        for a, b in itertools.pairwise(m):
+            if st[b] - st[a] > max_gap_s:
+                break
+            flight.append(b)
+        end = landing_index(st, xy, flight, t_hit)
+        if end is None:
+            return None
+        H = np.asarray(mains[segment]["homography"]) * [[scale], [scale], [1]]
+        court = geo.unproject(H, [xy[end]])[0]
+        if not cm.in_court(*court, margin=2.0):
+            return None
+        return (float(court[0]), float(court[1])), float(st[end])
+
+    return find
 
 
 def run(out_dir: Path) -> dict:
@@ -61,9 +143,8 @@ def run(out_dir: Path) -> dict:
 
     # winners from the next serve, unless the user said otherwise
     score = {"near": 0, "far": 0}
-    known_so_far = True
     out_rallies = []
-    shots_by = {"near": [], "far": []}  # speeds (km/h) of shots each player hit
+    landing = _landing_finder(out_dir)
     for i, r in enumerate(rallies):
         nxt = rallies[i + 1] if i + 1 < len(rallies) else None
         if nxt is not None and not skipped(r["segment"], nxt["segment"]):
@@ -74,38 +155,43 @@ def run(out_dir: Path) -> dict:
             winner, why = fixed[ed.rally_key(r["start_t"])], "confirmed by the user"
         if winner:
             score[winner] += 1
-        known_so_far = known_so_far and winner is not None
-        speeds = []
-        for (t0, p0), (t1, p1) in zip(zip(r["hit_times"], r["hit_players"], strict=True),
-                                      zip(r["hit_times"][1:], r["hit_players"][1:],
-                                          strict=True), strict=False):
-            a, b = player_at(players, p0, t0), player_at(players, p1, t1)
-            if a and b and t1 > t0:
-                kmh = float(np.hypot(b[0] - a[0], b[1] - a[1]) / (t1 - t0) * 3.6)
-                speeds.append(kmh)
-                shots_by[p0].append(kmh)
+        speed = None
+        last_t, last_p = r["hit_times"][-1], r["hit_players"][-1]
+        if winner is not None and last_p == winner:  # the winning shot
+            a = player_at(players, last_p, last_t)
+            land = landing(r["segment"], last_t)
+            if a and land:
+                (lx, ly), lt = land
+                d = float(np.hypot(lx - a[0], ly - a[1]))
+                if lt > last_t and d > 1.0:
+                    speed = round(d / (lt - last_t) * 3.6, 1)
         out_rallies.append({
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
             "confirmed": why == "confirmed by the user",
-            "avg_shot_speed_kmh_est": round(float(np.mean(speeds)), 1) if speeds else None,
-            "score_after": dict(score) if known_so_far else None,
+            "winning_shot_by": last_p if winner is not None and last_p == winner else None,
+            "winning_shot_kmh_est": speed,
+            "score_after": dict(score),  # known winners only, from 0-0
         })
     longest = max(out_rallies, key=lambda r: r["touches"], default=None)
     dist = {s["slot"]: s["distance_m"] for s in psum["slots"]}
+    wins = {s: [r["winning_shot_kmh_est"] for r in out_rallies if r["winning_shot_by"] == s]
+            for s in ("near", "far")}
+    timed = {s: [v for v in wins[s] if v] for s in wins}  # landing seen: speed measured
     result = {
         "rallies": out_rallies,
         "rallies_total": len(out_rallies),
         "rallies_needing_confirmation": sum(r["needs_confirmation"] for r in out_rallies),
-        "score_known_rallies": dict(score),
+        "score": dict(score),
         "longest_rally": {"touches": longest["touches"], "start_t": longest["start_t"]}
         if longest else None,
-        "players": {s: {"distance_m": dist.get(s), "shots": len(shots_by[s]),
-                        "avg_shot_speed_kmh_est": round(float(np.mean(shots_by[s])), 1)
-                        if shots_by[s] else None} for s in ("near", "far")},
-        "notes": "shot speed is floor distance between hitters over time between hits: "
-                 "an estimate, a lower bound of the shuttle's average speed",
+        "players": {s: {"distance_m": dist.get(s), "winning_shots": len(wins[s]),
+                        "winning_shots_timed": len(timed[s]),
+                        "fastest_winning_shot_kmh_est": max(timed[s]) if timed[s] else None}
+                    for s in ("near", "far")},
+        "notes": "winning-shot speed: hitter to where the shuttle comes down, over the flight "
+                 "time; a low estimate of its average speed",
     }
     (out_dir / "stats.json").write_text(json.dumps(result, indent=1))
     return result

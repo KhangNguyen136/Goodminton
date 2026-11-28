@@ -193,15 +193,21 @@ function showResults(m) {
             v.dataset.key = ""; return; }
   const p = s.players;
   const sp = (v) => v == null ? "-" : `~${v.toFixed(0)} km/h`;
+  const sc = s.score || {near: 0, far: 0};
+  const fast = (v) => v.fastest_winning_shot_kmh_est == null ? "" :
+    `, fastest ~${v.fastest_winning_shot_kmh_est.toFixed(0)} km/h`;
   $("summary").innerHTML =
+    `<b>Score (near-far): ${sc.near}-${sc.far}</b> <span class="muted">(rallies with a known ` +
+    `winner; confirm the others below)</span><br>` +
     `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
-    `longest ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
-    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m in total; ${p.near.shots} shots, ` +
-    `average shot speed ${sp(p.near.avg_shot_speed_kmh_est)}.<br>` +
-    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m in total; ${p.far.shots} shots, ` +
-    `average shot speed ${sp(p.far.avg_shot_speed_kmh_est)}.<br>` +
-    `<span class="muted">Shot speed is the shuttle's, estimated from where the players hit it ` +
-    `(a low estimate).</span>`;
+    `longest rally ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
+    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m; ` +
+    `${p.near.winning_shots} winning shots${fast(p.near)}.<br>` +
+    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m; ` +
+    `${p.far.winning_shots} winning shots${fast(p.far)}.<br>` +
+    `<span class="muted">Winning-shot speed: from the hitter to where the shuttle lands, over ` +
+    `the flight time; shown only when the landing is seen. A low estimate of its average ` +
+    `speed, far below its speed off the racket.</span>`;
   if (m.files.includes("overlay.mp4")) {
     const v = $("overlay"); v.classList.remove("hidden");
     const key = `${cur}/${m.status.updated}`;  // reload for another match or a new result
@@ -211,12 +217,15 @@ function showResults(m) {
     const w = r.winner ? `<b>${r.winner}</b> <span class="muted">(${r.winner_basis})</span>`
                        : `<span class="need">? ${r.winner_basis}</span>`;
     const b = (who, label) => `<button onclick="setWinner(${r.start_t}, ${who})">${label}</button>`;
+    const ws = r.winning_shot_kmh_est ? `~${r.winning_shot_kmh_est.toFixed(0)} km/h` :
+      (r.winning_shot_by ? "landing not seen" : "");
     return `<tr><td>${i + 1}</td><td>${r.start_t.toFixed(1)} s</td><td>${r.touches}</td>` +
-      `<td>${r.server}</td><td>${w}</td><td>${r.score_after ? r.score_after.near + "-" + r.score_after.far : ""}</td>` +
+      `<td>${r.server}</td><td>${w}</td><td>${r.score_after.near}-${r.score_after.far}</td>` +
+      `<td>${ws}</td>` +
       `<td>${b("'near'", "near won")} ${b("'far'", "far won")} ${r.confirmed ? b("null", "reset") : ""}</td></tr>`;
   }).join("");
   $("rallies").innerHTML = `<tr><th>#</th><th>Start</th><th>Touches</th><th>Server</th>` +
-    `<th>Winner</th><th>Score (near-far)</th><th>Correct it</th></tr>` + rows;
+    `<th>Winner</th><th>Score (near-far)</th><th>Winning shot</th><th>Correct it</th></tr>` + rows;
 }
 
 async function setWinner(t, who) {

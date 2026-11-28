@@ -1,8 +1,10 @@
 """Stage 11 (MVP): a video with the overlays burned in, for sharing.
 
 Main-camera segments inside the match window only, at 1280 px wide: the shuttle with a
-short trail, a flash at each hit, a panel with the rally, touches so far, score and
-longest rally, and a top-down minimap with both players. The web player will draw the
+short trail, a flash at each hit, a panel with the score (from 0-0, rallies with a known
+winner), the rally and touches so far, and the winning shot's estimated speed for a few
+seconds after each rally, and a top-down minimap with both players. The longest rally is
+in the results page, not the video. The web player will draw the
 same overlays live over the original video later (PLAN.md); this is the share version.
 
 Output: overlay.mp4
@@ -30,7 +32,7 @@ def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
 
 
 def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
-        flash_s: float = 0.25) -> Path:
+        flash_s: float = 0.25, winner_s: float = 3.0) -> Path:
     segments, _ = _load_segments(out_dir, calib)
     from stages.hits import clean_shuttle
 
@@ -78,18 +80,19 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             done = [r for r in rallies if r["end_t"] < t]
             cur = next((i for i, r in enumerate(rallies)
                         if r["segment"] == k and r["start_t"] <= t <= r["end_t"] + 1.0), None)
-            score = next((r["score_after"] for r in reversed(done) if r["score_after"]), None)
-            lines = []
+            # score from 0-0, counting the rallies whose winner is known
+            score = done[-1]["score_after"] if done else {"near": 0, "far": 0}
+            lines = [f"Score (near-far): {score['near']}-{score['far']}"]
             if cur is not None:
-                touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t) \
-                    if "hit_times" in rallies[cur] else rallies[cur]["touches"]
+                touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t)
                 lines.append(f"Rally {cur + 1}   touches {touches}")
-            if done:
-                lines.append(f"Longest rally so far: {max(r['touches'] for r in done)} touches")
-            lines.append("Score (near-far): " + (f"{score['near']}-{score['far']}" if score
-                                                  else "needs confirmation"))
+            # the winning shot's speed, for a few seconds after the rally
+            last = done[-1] if done else None
+            if last and last.get("winning_shot_kmh_est") and t - last["end_t"] <= winner_s:
+                lines.append(f"Winning shot ({last['winning_shot_by']}): "
+                             f"~{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
             panel_h = 14 + 30 * len(lines)
-            cv2.rectangle(img, (8, 8), (580, 8 + panel_h), (30, 30, 30), -1)
+            cv2.rectangle(img, (8, 8), (520, 8 + panel_h), (30, 30, 30), -1)
             for n, line in enumerate(lines):
                 draw_label(img, line, (18, 36 + 30 * n), 0.7)
             if writer is None:

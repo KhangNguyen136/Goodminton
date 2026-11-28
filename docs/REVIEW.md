@@ -65,8 +65,16 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   and come back are removed (clip 1 at 7.07 s and 39.9 s: players' shoes). A longer stay
   on a false spot would still show; a better fix is a cleaner shuttle model or a 3D
   flight check.
-- **Shot speed:** floor distance between consecutive hitters over time between hits. A
-  lower bound of the shuttle's average speed, labelled as an estimate.
+- **Shot speed (decided: winning shots only):** from the hitter's floor position to where
+  the shuttle lands, over the flight time. The landing must be seen as an abrupt stop
+  (from 30%+ of the flight's peak speed to under 40% of it in one step); a gradual
+  slowdown (the top of a lob) or a track that just ends (the shuttle left the frame) gives
+  no speed. Repeated video frames are not counted as time. Clip 2: the smash winner at
+  177.9 s gives ~75 km/h averaged over its flight; most winning shots get no speed. A low
+  estimate; real speeds need the 3D flight path.
+- **Score display (decided):** always shown, counted from 0-0 over rallies with a known
+  winner; unknown ones add nothing until confirmed. The longest rally is on the results
+  page only, not in the video.
 - **Overlay:** burned-in video for sharing only; the interactive web player is later.
 - **Segments outside the match window** stay as empty spans so segment numbers never
   change; if `cuts` is re-run, later stages must be re-run too (segment numbers change).

@@ -296,16 +296,20 @@ def stats(
     out_dir = _out(video, out)
     r = st.run(out_dir)
     for i, ra in enumerate(r["rallies"], 1):
-        sp = ra["avg_shot_speed_kmh_est"]
+        sp = ra["winning_shot_kmh_est"]
+        sc = ra["score_after"]
         typer.echo(f"  rally {i:3d}  {ra['start_t']:7.2f}s  {ra['touches']:3d} touches  "
-                   f"winner {ra['winner'] or '?':<4} ({ra['winner_basis']})"
-                   f"{f'  ~{sp:.0f} km/h' if sp else ''}")
+                   f"winner {ra['winner'] or '?':<4} ({ra['winner_basis']})  "
+                   f"score {sc['near']}-{sc['far']}"
+                   f"{f'  winning shot ~{sp:.0f} km/h' if sp else ''}")
     for s, v in r["players"].items():
-        sp = v["avg_shot_speed_kmh_est"]
-        typer.echo(f"  {s:<4} moved {v['distance_m'] or 0:.0f} m, {v['shots']} shots"
-                   f"{f', ~{sp:.0f} km/h average (estimate)' if sp else ''}")
+        sp = v["fastest_winning_shot_kmh_est"]
+        typer.echo(f"  {s:<4} moved {v['distance_m'] or 0:.0f} m, {v['winning_shots']} winning "
+                   f"shots ({v['winning_shots_timed']} with a speed)"
+                   f"{f', fastest ~{sp:.0f} km/h (estimate)' if sp else ''}")
     lg = r["longest_rally"]
-    typer.echo(f"{r['rallies_total']} rallies, {r['rallies_needing_confirmation']} need "
+    typer.echo(f"score {r['score']['near']}-{r['score']['far']} (near-far, known winners); "
+               f"{r['rallies_total']} rallies, {r['rallies_needing_confirmation']} need "
                f"confirmation; longest {lg['touches'] if lg else 0} touches -> "
                f"{out_dir / 'stats.json'}")
 
