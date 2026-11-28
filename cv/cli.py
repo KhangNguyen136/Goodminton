@@ -181,7 +181,7 @@ def players(
     video: VideoArg,
     out: OutOpt = None,
     calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
-    detector: Annotated[str, typer.Option(help="rfdetr-nano|small|medium|large")] = "rfdetr-small",
+    detector: Annotated[str, typer.Option(help="rfdetr-nano|small|medium|large")] = "rfdetr-nano",
     fps: Annotated[float, typer.Option(help="Detection rate")] = 15.0,
     threshold: Annotated[float, typer.Option(help="Detector confidence threshold")] = 0.3,
     seconds: Annotated[float | None, typer.Option(help="Only the first N main-camera seconds")] = None,
@@ -428,7 +428,7 @@ def undo(video: VideoArg, out: OutOpt = None) -> None:
 def run(
     video: VideoArg,
     out: OutOpt = None,
-    detector: Annotated[str, typer.Option(help="Player detector")] = "rfdetr-small",
+    detector: Annotated[str, typer.Option(help="Player detector")] = "rfdetr-nano",
     tracker: Annotated[str, typer.Option(help="Shuttle tracker")] = "tracknetv3-fast",
     debug: Annotated[bool, typer.Option(help="Write the per-stage debug videos")] = False,
 ) -> None:

@@ -74,7 +74,8 @@
 
     <div class="card">
       <h2>2. When does the match start and end?</h2>
-      <div class="muted">Skip the warm-up and anything after the last point.</div>
+      <div class="muted">Skip the warm-up and anything after the last point. Default: the
+        whole clip.</div>
       <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
         End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
         <button id="win">Save</button> <span class="muted" id="winmsg"></span></div>
@@ -157,7 +158,10 @@ async function refresh() {
       (c.net_height_error_m != null ? `, net measured ${(1.55 + c.net_height_error_m).toFixed(2)} m (should be 1.55)` : "") +
       `</span><img class="result" src="${file("calibration.png")}" alt="calibration check">`;
   }
-  if (m.window) { $("ws").value = m.window.start_s; $("we").value = m.window.end_s ?? ""; }
+  // default window: the whole clip (start 0, end = its length)
+  const dur = m.video ? m.video.duration_s.toFixed(1) : "";
+  if (m.window) { $("ws").value = m.window.start_s; $("we").value = m.window.end_s ?? dur; }
+  else if (document.activeElement !== $("we")) { $("ws").value = 0; $("we").value = dur; }
   showResults(m);
   clearTimeout(timer);
   if (busy) timer = setTimeout(() => { refresh(); refreshList(); }, 3000);
@@ -172,9 +176,12 @@ function showResults(m) {
   $("summary").innerHTML =
     `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
     `longest ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
-    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m, ${p.near.shots} shots, ${sp(p.near.avg_shot_speed_kmh_est)}. ` +
-    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m, ${p.far.shots} shots, ${sp(p.far.avg_shot_speed_kmh_est)}. ` +
-    `<span class="muted">(shot speeds are estimates)</span>`;
+    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m in total; ${p.near.shots} shots, ` +
+    `average shot speed ${sp(p.near.avg_shot_speed_kmh_est)}.<br>` +
+    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m in total; ${p.far.shots} shots, ` +
+    `average shot speed ${sp(p.far.avg_shot_speed_kmh_est)}.<br>` +
+    `<span class="muted">Shot speed is the shuttle's, estimated from where the players hit it ` +
+    `(a low estimate).</span>`;
   if (m.files.includes("overlay.mp4")) {
     const v = $("overlay"); v.classList.remove("hidden");
     if (!v.dataset.loaded) { v.src = file("overlay.mp4"); v.dataset.loaded = "1"; }

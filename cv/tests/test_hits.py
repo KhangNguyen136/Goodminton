@@ -74,13 +74,35 @@ def test_rallies_split_on_long_gaps_and_segments():
     assert [r.server for r in rallies] == ["near", "far", "far"]
 
 
-def test_single_hits_dropped_and_start_moved_to_flight_start():
+def test_single_hits_dropped_and_missed_serve_put_back():
     p = hs.HitParams()
     H = [hs.Hit(t, 0, pl, 0, 0, 2.0) for t, pl in
-         [(5.0, "near"), (6.0, "far"), (7.0, "near"), (20.0, "far")]]  # 20.0: lone hit
-    seen = np.round(np.arange(2.0, 7.5, 1 / 30), 4)  # seen from 2.0 s: the 1.5 s cap applies
-    rallies = hs.rallies_from_hits(H, p, seen)
+         [(5.0, "far"), (6.0, "near"), (7.0, "far"), (20.0, "near")]]  # 20.0: lone hit
+    # the shuttle flies for 0.6 s into the first detected hit (far's return): a serve by
+    # near was missed
+    seen_t = np.round(np.arange(4.4, 7.5, 1 / 30), 4)
+    seen_xy = np.column_stack([np.interp(seen_t, [4.4, 5.0, 7.5], [900, 950, 950]),
+                               np.interp(seen_t, [4.4, 5.0, 7.5], [800, 300, 300])])
+    rallies = hs.rallies_from_hits(H, p, seen_t, seen_xy, W)
     assert len(rallies) == 1
-    assert rallies[0].start_t == pytest.approx(5.0 - p.lead_in_s, abs=0.04)  # capped at 1.5 s
-    seen2 = np.round(np.arange(4.7, 7.5, 1 / 30), 4)
-    assert hs.rallies_from_hits(H, p, seen2)[0].start_t == pytest.approx(4.7, abs=1e-6)
+    r = rallies[0]
+    assert r.touches == 4 and r.server == "near" and r.hits[0].added
+    assert r.start_t == pytest.approx(4.4, abs=1e-6)
+    # shuttle just held still before the first hit: that hit was the serve
+    still = np.column_stack([np.full(len(seen_t), 900.0), np.full(len(seen_t), 800.0)])
+    r2 = hs.rallies_from_hits(H, p, seen_t, still, W)[0]
+    assert r2.touches == 3 and r2.server == "far" and r2.start_t == 5.0
+
+
+def test_bursts_of_false_detections_removed():
+    t = np.arange(0, 1, 1 / 30)
+    xy = np.column_stack([np.linspace(1100, 1300, len(t)), np.linspace(150, 500, len(t))])
+    xy[12:14] = [[851, 870], [855, 870]]  # two frames on a shoe, then back on the shuttle
+    xy[20] = [100, 1000]  # a single outlier
+    keep = hs.clean_track(t, xy, W, hs.HitParams())
+    assert not keep[12] and not keep[13] and not keep[20]
+    assert keep[:12].all() and keep[14:20].all() and keep[21:].all()
+    # a real fast change (a smash leaving the racket) is kept: it does not come back
+    xy2 = np.column_stack([np.full(len(t), 900.0), np.full(len(t), 600.0)])
+    xy2[15:] = np.column_stack([900 + 60 * np.arange(len(t) - 15), np.full(len(t) - 15, 300.0)])
+    assert hs.clean_track(t, xy2, W, hs.HitParams()).all()

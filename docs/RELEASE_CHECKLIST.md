@@ -1,0 +1,24 @@
+# Release checklist
+
+Things to settle before any public or commercial release. Not needed for development.
+
+## Licenses
+
+- [ ] **TrackNetV3 training data.** The code and checkpoints are MIT, but the training
+      dataset (Shuttlecock Trajectory Dataset, linked from the TrackNetV3 README) states
+      no license. Check its terms, or retrain the shuttle model on our own labelled
+      footage.
+- [ ] **ShuttleSet labels** (MIT, attributed in samples/shuttleset/README.md): used for
+      testing only; keep the attribution.
+- [ ] **RF-DETR:** only the Nano to Large sizes are Apache 2.0; confirm the shipped size
+      and weights.
+- [ ] **ffmpeg:** the dev build uses x264 (GPL). Ship an LGPL build with a licensed H.264
+      encoder, or transcode in a cloud service.
+- [ ] Re-check the license of every dependency, model and dataset (PLAN.md, Risks).
+
+## Data and privacy
+
+- [ ] BWF tour footage is copyrighted: never in the repo or any public place.
+- [ ] Consent from analysed players; retention and deletion rules for raw video; optional
+      blurring outside the tracked court; check Vietnam's personal data rules
+      (PLAN.md, Risks).

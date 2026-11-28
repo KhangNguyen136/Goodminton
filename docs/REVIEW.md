@@ -5,21 +5,21 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 
 ## Decisions to confirm
 
-1. **Player detector size: Small (default) or Nano.** On clip 1, Nano was 1.5x faster
-   (4.5 vs 6.8 s of CPU per video second) with the same accuracy against the 28 hand
-   clicks (near 20 vs 19 cm, far 27 vs 34 cm median). Default is still Small. Suggest
-   switching to Nano for CPU runs; keep Small for cloud GPU runs.
+1. **Player detector size:** decided: Nano is the default (1.5x faster on CPU, same
+   accuracy on clip 1's 28 clicks). Small stays available (`--detector rfdetr-small`).
 2. **What "player position" means.** We use the floor point between the feet (your
    clicks). ShuttleSet's annotators marked a point ~33 cm further from the camera
    (higher on the body). Stats use ours.
-3. **TrackNetV3 training data license.** Code and checkpoints are MIT; the training
-   dataset (Shuttlecock Trajectory Dataset) states no license. Fine for development;
-   check before any commercial launch.
+3. **TrackNetV3 training data license:** moved to docs/RELEASE_CHECKLIST.md.
 
 4. **Match window on ShuttleSet clip 2** was set to start at 60 s (first labelled rally;
    the minute before is the warm-up). Change with `cli start` if needed.
 
 ## MVP shortcuts to improve later
+
+- **Only the two players on court matter.** Audience, officials and photographers are
+  ignored. If someone walks in front of the camera and hides a player or the shuttle,
+  the output for that rally may be wrong: accepted, not handled (too costly).
 
 - **Hidden players:** a straight-line fill across gaps up to 1.5 s; the hidden-box rule
   showed no measurable gain on 28 clicks. Better: pose keypoints or appearance
@@ -49,10 +49,17 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   rallies found (7 starts within 1 s), 1 false rally (shuttle handling after a point).
   Aces (serve only) are lost by the 2-hit rule; no dead-shuttle detection: a rally ends
   at its last hit.
-- **Score:** winner = next server, only when the next rally follows in the same segment;
-  otherwise unknown and queued for confirmation (most broadcast rallies, since replays
-  cut between them). Players are near/far sides; end changes between games are not
-  handled; lets are not detected.
+- **Score:** winner = next server, unless a jump cut (highlight edit) lies between the
+  rallies; camera cuts (replays) do not stop it. Clip 2 vs ShuttleSet: 5 of 7 right, the
+  2 wrong ones caused by a false rally (shuttle handling after a point) and a missed
+  2-shot rally; the last rally is always unknown. Players are near/far sides; end
+  changes between games are not handled; lets are not detected.
+- **Serves:** a missed serve is put back when the shuttle visibly flies into the first
+  detected hit (server = the other player). Clip 2: exact touch counts 4 of 7 (was 2),
+  server right 5 of 6; it cannot recover when the serve and the return are both missed.
+  Touch counts are still often 1 to 5 low (missed hits in general).
+- **Shuttle bursts:** up to 3 frames of false detections that jump off the track and come
+  back are removed (e.g. clip 1 at 39.9 s, a shoe).
 - **Shot speed:** floor distance between consecutive hitters over time between hits. A
   lower bound of the shuttle's average speed, labelled as an estimate.
 - **Overlay:** burned-in video for sharing only; the interactive web player is later.

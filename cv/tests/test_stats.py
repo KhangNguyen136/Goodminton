@@ -9,8 +9,10 @@ import pytest
 from stages import stats
 
 
-def _write(tmp_path, rallies, players_rows):
+def _write(tmp_path, rallies, players_rows, reasons=("video_start", "jump_cut")):
     (tmp_path / "hits.json").write_text(json.dumps({"rallies": rallies, "hits": []}))
+    (tmp_path / "segments.json").write_text(json.dumps({"shots": [
+        {"kind": "main", "start_reason": r} for r in reasons]}))
     t, slot, x, y = zip(*players_rows, strict=True)
     pq.write_table(pa.table({"t": list(t), "slot": list(slot), "x": list(x), "y": list(y)}),
                    tmp_path / "players.parquet")
@@ -35,7 +37,7 @@ def test_winner_is_next_server_within_footage(tmp_path):
     _write(tmp_path, rallies, rows)
     r = stats.run(tmp_path)
     assert [x["winner"] for x in r["rallies"]] == ["far", "far", None, None]
-    assert r["rallies"][2]["winner_basis"] == "cut before the next serve"
+    assert r["rallies"][2]["winner_basis"] == "highlight edit before the next serve"
     assert r["rallies"][3]["winner_basis"] == "last rally"
     assert r["rallies"][1]["score_after"] == {"near": 0, "far": 2}
     assert r["rallies"][2]["score_after"] is None  # unknown from here on
@@ -65,3 +67,11 @@ def test_user_corrections_override_and_undo(tmp_path):
     edits.set_rally_winner(tmp_path, 0.0, None)  # back to the pipeline's answer
     assert stats.run(tmp_path)["rallies"][0]["winner"] is None
     assert len(edits.load(tmp_path)) == 2  # history kept: near for rally 1, then reset
+
+
+def test_camera_cut_between_rallies_keeps_the_next_serve_rule(tmp_path):
+    rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+               _rally(1, 40.0, "far", [40.0, 41.0], ["far", "near"])]
+    rows = [(t, s, 3.0, 2.0) for t in [0, 1, 40, 41] for s in ("near", "far")]
+    _write(tmp_path, rallies, rows, reasons=("video_start", "camera_cut"))  # a replay
+    assert [x["winner"] for x in stats.run(tmp_path)["rallies"]] == ["far", None]

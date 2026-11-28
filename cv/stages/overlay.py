@@ -32,7 +32,10 @@ def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
 def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
         flash_s: float = 0.25) -> Path:
     segments, _ = _load_segments(out_dir, calib)
-    sh = pq.read_table(out_dir / "shuttle.parquet").to_pydict()
+    from stages.hits import clean_shuttle
+
+    width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
+    sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
     shuttle = sorted((t, x, y) for t, x, y in zip(sh["t"], sh["x"], sh["y"], strict=True)
                      if np.isfinite(x))
     s_t = np.array([s[0] for s in shuttle])

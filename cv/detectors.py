@@ -60,7 +60,7 @@ class RFDETRPersonDetector:
     SIZES: ClassVar[dict[str, str]] = {"nano": "RFDETRNano", "small": "RFDETRSmall", "medium": "RFDETRMedium",
              "large": "RFDETRLarge"}  # the Apache 2.0 sizes
 
-    def __init__(self, size: str = "small", threshold: float = 0.3, device: str | None = None):
+    def __init__(self, size: str = "nano", threshold: float = 0.3, device: str | None = None):
         import warnings
 
         import rfdetr
@@ -83,7 +83,7 @@ class RFDETRPersonDetector:
         return PersonBoxes(np.asarray(d.xyxy[keep], float), np.asarray(d.confidence[keep], float))
 
 
-def make_detector(name: str = "rfdetr-small", **kw) -> PersonDetector:
+def make_detector(name: str = "rfdetr-nano", **kw) -> PersonDetector:
     if name.startswith("rfdetr-"):
         return RFDETRPersonDetector(size=name.removeprefix("rfdetr-"), **kw)
     raise ValueError(f"unknown detector {name!r}")

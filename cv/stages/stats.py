@@ -3,9 +3,9 @@
 Corrections from edits.json (edits.py) override the inferred winner.
 
 Score: under rally-point scoring the server always won the previous rally, so a rally's
-winner is the server of the next rally, when the next rally follows directly in the same
-footage (same segment). Across a cut (a broadcast replay or highlight edit can hide
-rallies) or for the last rally, the winner is unknown and the rally needs confirmation
+winner is the server of the next rally, unless a jump cut lies between them (a highlight
+edit skips rallies); camera cuts (replays, close-ups) do not skip rallies. For the last
+rally, or across a jump cut, the winner is unknown and the rally needs confirmation
 (PLAN.md: confirmation queue). Players are identified by court side (near/far); side
 switches between games are not handled yet.
 
@@ -49,6 +49,16 @@ def run(out_dir: Path) -> dict:
 
     fixed = {k: v for k, v in ed.rally_winners(ed.load(out_dir)).items() if v is not None}
 
+    # Between two rallies in different segments, was time skipped? A jump cut (a highlight
+    # edit) skips rallies, so the next serve says nothing about this rally; a camera cut
+    # (a replay, a close-up) does not, so the next serve still gives the winner.
+    seg = json.loads((out_dir / "segments.json").read_text())
+    mains = [s for s in seg["shots"] if s["kind"] == "main"]
+
+    def skipped(a: int, b: int) -> bool:
+        return any(mains[k]["start_reason"] == "jump_cut" for k in range(a + 1, b + 1)
+                   if k < len(mains))
+
     # winners from the next serve, unless the user said otherwise
     score = {"near": 0, "far": 0}
     known_so_far = True
@@ -56,10 +66,10 @@ def run(out_dir: Path) -> dict:
     shots_by = {"near": [], "far": []}  # speeds (km/h) of shots each player hit
     for i, r in enumerate(rallies):
         nxt = rallies[i + 1] if i + 1 < len(rallies) else None
-        if nxt is not None and nxt["segment"] == r["segment"]:
+        if nxt is not None and not skipped(r["segment"], nxt["segment"]):
             winner, why = nxt["server"], "served next"
         else:
-            winner, why = None, "last rally" if nxt is None else "cut before the next serve"
+            winner, why = None, "last rally" if nxt is None else "highlight edit before the next serve"
         if ed.rally_key(r["start_t"]) in fixed:
             winner, why = fixed[ed.rally_key(r["start_t"])], "confirmed by the user"
         if winner:

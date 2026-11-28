@@ -47,9 +47,11 @@ def test_whole_chain(tmp_path):
     shuttle.run(path, tmp_path, calib, BouncingShuttle(truth[0].H, 0.0), debug=False)
     r = hits.run(tmp_path, calib)
     # the fake shuttle keeps its own clock, so it lines up with the players in the first
-    # segment only: hits there alternate far, near, far
-    first = [h["player"] for h in r["hits"] if h["segment"] == 0]
-    assert first[:3] == ["far", "near", "far"] and r["rallies"]
+    # segment only: detected hits there alternate far, near, far, after a serve by near
+    # put back (the shuttle is already flying into the first detected hit)
+    first = [(h["player"], h["added"]) for h in r["hits"] if h["segment"] == 0]
+    assert first[:4] == [("near", True), ("far", False), ("near", False), ("far", False)]
+    assert r["rallies"][0]["server"] == "near"
     s = stats.run(tmp_path)
     assert s["rallies_total"] == len(r["rallies"])
     out = overlay.run(path, tmp_path, calib)
