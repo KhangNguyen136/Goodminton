@@ -43,19 +43,22 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   sends the shuttle at least 4% of the frame width in 0.35 s; same player twice in a row
   keeps the later. A "shuttle" that stays put for 0.25 s+ is not in play (held for a
   serve, on the floor, or a false spot). On clip 2 against 74 ShuttleSet strokes: recall
-  0.77, precision 0.90. Clip 1: all 67 hits reviewed by eye; the errors found (landings,
+  0.89, precision 0.86 now (0.77 / 0.90 before the touch-counting review below);
+  boQC4J4E1ZQ recall 0.76 (its precision, 0.42, counts a whole unlabelled rally as
+  false hits). Clip 1: all 67 hits reviewed by eye; the errors found (landings,
   a false hit on a still spot, serves put back on the wrong side) are fixed. Thresholds were swept on that same clip (F1 plateau 0.78), so confirm on
   another labelled clip. Most misses are strokes whose image velocity barely changes.
   No pose/wrist check.
 - **Rallies:** 2+ hits under 3 s apart in one segment; the start moves back to where the
-  shuttle's flight into the first hit begins (serves are often missed). Clip 2: 8 of 9
-  rallies found (7 starts within 1 s), 1 false rally (shuttle handling after a point).
+  shuttle's flight into the first hit begins (serves are often missed). Clip 2 now: 8
+  rallies found for 7 labelled (1 extra from shuttle handling between points), 5 starts
+  within 1 s.
   Aces (serve only) are lost by the 2-hit rule; a rally ends at its last hit, after
   dropping the soft low taps that hand the shuttle back (see Touch counting).
 - **Score:** winner = next server, unless a jump cut (highlight edit) lies between the
-  rallies; camera cuts (replays) do not stop it. Clip 2 vs ShuttleSet: 5 of 7 right, the
-  2 wrong ones caused by a false rally (shuttle handling after a point) and a missed
-  2-shot rally; the last rally is always unknown. Players are near/far sides; end
+  rallies; camera cuts (replays) do not stop it. Clip 2 vs ShuttleSet: 6 right, 1 wrong
+  (rally 228.3 s), the last one unknown; boQC4J4E1ZQ 2 of 3. The last rally is always
+  unknown. Players are near/far sides; end
   changes between games are not handled; lets are not detected.
 - **Serves:** a missed serve is put back when the shuttle visibly flies into the first
   detected hit (server = the other player). Clip 2: exact touch counts 4 of 7 (was 2),
@@ -131,6 +134,9 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   editor (hits, rally add/delete, player names).
 - **Shuttle in 3D** for real shot speeds and heights (the camera is ready and verified
   against the net).
+
+## Other footage and inputs (added Nov 28-29)
+
 - **Court detection** (`detect-court`, run after every upload; the user checks and can
   drag the corners): straight white lines on the court floor, every pair of horizontal
   and slanted lines tried as the outer court (each also as its look-alike line), best

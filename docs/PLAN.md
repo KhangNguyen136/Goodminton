@@ -1,6 +1,6 @@
 # Badminton Video Stats: Build Plan
 
-Nov 27, 2026 · @Khang
+Nov 27, 2026 · @Khang · status updated Nov 29, 2026 (see Status and next steps)
 
 ## Goal
 
@@ -11,7 +11,8 @@ Stats for v1:
 - Score per side, and per player where it can be attributed
 - Touches per rally and the longest rally of each game
 - Distance each player moved, in meters
-- Average shot speed between hits, in km/h, labelled as an estimate
+- Average shot speed between hits, in km/h, labelled as an estimate (decided Nov 28:
+  only for winning smashes, see docs/REVIEW.md)
 - The shuttle highlighted with a short trail
 - A top-down court minimap showing player positions and the shuttle path
 
@@ -41,7 +42,7 @@ Supported footage:
 | Tier | Setup | What v1 does |
 | --- | --- | --- |
 | 1 | Static camera, full court, high behind the baseline | All stats |
-| 2 | Static camera, partial court (low, side or corner angle) | All stats, each with a tracking coverage figure; only short gaps interpolated |
+| 2 | Static camera, partial court (low, side or corner angle) | All stats, each with a tracking coverage figure; only short gaps interpolated. Built: calibration from any 4+ court points; tried on one club video (camera 0.9 m high behind a corner) |
 | 3 | Handheld or moving camera | Not supported; detect it and warn the user |
 
 ## Architecture
@@ -73,13 +74,16 @@ The pipeline runs in Python (PyTorch, OpenCV) as a chain of stages, each writing
 
 1. **Video ingest.** Read each frame's timestamp from the container. Phones record at a variable frame rate, so every time and speed comes from timestamps, never from frame number divided by fps.
 2. **Court calibration.** Compute a homography from the calibration points saved by the mobile app (any 4 or more known line intersections, stored normalized to the recorded frame). For imported videos, the user clicks 4 corners once and confirms them during validation; the court model is then fitted to the detected white lines in each main-camera segment. Draw the full court model back on a frame as a visual check. From the floor homography, recover the full 3D camera (focal length, position and orientation; square pixels and the principal point at the image center assumed): the court lines fix the focal length to about 1%, and the net, the one object of known height, checks it. Shuttle heights and speeds use this camera.
+   As built: the outer corners are found automatically when the whole court is in view
+   (the user checks and drags them); otherwise the user places any 4+ named points
+   picked on a court diagram, and the whole virtual court is drawn live to check.
 3. **Camera-motion check.** Track court line features across frames. If they drift beyond a threshold, mark that segment as moved and exclude it from stats. For broadcast video, detect camera cuts with PySceneDetect and keep only segments where the court model fits, skipping replays and close-ups. Also detect jump cuts (highlight edits inside one static shot, where the court stays put but time is skipped) from a sudden drop in the overlap of the players' foreground between consecutive frames. Every later stage treats a cut or jump cut as a hard boundary.
-4. **Player detection and tracking.** RF-DETR Small or Medium (Apache 2.0) plus ByteTrack from `supervision`; Ultralytics YOLO is AGPL-3.0 (see Risks). Run at 15 to 20 fps, which is enough for player movement. Project each foot point (bottom center of the box) to court meters and keep only people inside the court plus a 1.5 to 2 m margin, which drops players on neighboring courts. Players jump often, and a foot point in the air maps too far from the camera: detect jumps as short bumps of the box bottom and bridge them from take-off to landing. Measure the position error against hand-clicked feet (first clip: near player 19 cm, far player 30 cm median).
+4. **Player detection and tracking.** As built: RF-DETR Nano by default (Small gave the same accuracy at 1.5x the cost) and our own per-half tracker instead of ByteTrack (2 players, one per half; ByteTrack left `supervision`). Planned: RF-DETR Small or Medium (Apache 2.0) plus ByteTrack from `supervision`; Ultralytics YOLO is AGPL-3.0 (see Risks). Run at 15 to 20 fps, which is enough for player movement. Project each foot point (bottom center of the box) to court meters and keep only people inside the court plus a 1.5 to 2 m margin, which drops players on neighboring courts. Players jump often, and a foot point in the air maps too far from the camera: detect jumps as short bumps of the box bottom and bridge them from take-off to landing. Measure the position error against hand-clicked feet (first clip: near player 19 cm, far player 30 cm median).
 5. **Player identity.** Match tracks to the names tagged by the user, and re-identify after occlusions using appearance (shirt color). Team = side of the net; handle side switches between games.
 6. **Shuttle tracking.** TrackNetV3 (MIT) with its pretrained badminton weights, behind a swappable interface, later fine-tuned on our own footage, at full frame rate but only during rallies. Mask regions that can never hold our court's shuttle and require trajectory continuity, to reject ceiling lights.
-7. **Hit detection.** A hit is a reversal of the shuttle's direction along the court (toward or away from the net) close to a player, attributed to the nearest player. A direction change in the image alone is not enough: the top of a high clear flips from rising to falling and can sit next to a far player. Add pose estimation (wrist position) if accuracy needs it.
-8. **Rally segmentation.** Serve detection starts a rally; a dead shuttle plus player behavior ends it. A rally never runs across a segment boundary from step 3.
-9. **Scoring.** Infer winners from the next serve, run the even/odd check, and queue uncertain rallies and likely lets for confirmation.
+7. **Hit detection.** As built: a sharp change of the shuttle's image velocity within reach of a player, with rules for landings, passing over a head, the near player's direction, missed serves and turn-taking (docs/REVIEW.md); no pose yet. Planned: a hit is a reversal of the shuttle's direction along the court (toward or away from the net) close to a player, attributed to the nearest player. A direction change in the image alone is not enough: the top of a high clear flips from rising to falling and can sit next to a far player. Add pose estimation (wrist position) if accuracy needs it.
+8. **Rally segmentation.** Serve detection starts a rally; a dead shuttle plus player behavior ends it. As built: hits under 3 s apart; soft low taps after the point are trimmed from the end; no dead-shuttle or player-behaviour detection yet. A rally never runs across a segment boundary from step 3.
+9. **Scoring.** Infer winners from the next serve, run the even/odd check, and queue uncertain rallies and likely lets for confirmation. As built: next server only (no even/odd check, no lets, no starting score, sides not teams); unknown winners are confirmed on the web page.
 10. **Stats.** Distance moved from smoothed positions (Kalman filter or moving average), touches per rally, longest rally, and average shot speed from the distance between consecutive hit positions over time between hits. Every stat carries a coverage figure.
 11. **Overlays.** The web player draws the overlays the user selected, the shuttle highlight and the minimap over the original video (see Output and corrections). A video with burned-in overlays is rendered with OpenCV or `supervision` and ffmpeg only when the user wants to share it.
 
@@ -168,7 +172,18 @@ Because overlays are drawn in the player, a confirmed rally updates the stats at
 
 Build the pipeline from the command line first, then wrap it in the backend, then build the phone app around it.
 
-&#91;embedded content: build order · 6 milestones\]
+(The milestone diagram did not survive the Markdown export. The milestones as built:)
+
+| # | Milestone | Status |
+| --- | --- | --- |
+| 1 | Court model, calibration, reprojection and net check, cut and jump-cut detection | Done |
+| 2 | Player detection and tracking, checked against hand-clicked feet | Done: near 20 cm, far 27 cm median (clip 1) |
+| 3 | Shuttle tracking (TrackNetV3) | Done, CPU no-overlap mode |
+| 4 | Hits and rallies | Done (MVP): clip 2 vs ShuttleSet recall 0.89, precision 0.86 |
+| 5 | Score from the next serve, stats | Done (MVP): clip 2 winners 6 right, 1 wrong, 1 unknown |
+| 6 | Overlay video | Done (burned-in video; the live web player is later) |
+| 7 | Backend and web app | MVP: FastAPI with local folders and a thread worker, one HTML page |
+| 8 | Phone recording app | Not started |
 
 Milestones 1 to 6 need no server or app: a CLI run on sample clips is enough. From milestone 2 on, each done criterion is checked against the hand-labeled games, not by eye. Live court-line detection on the phone comes after milestone 8.
 
@@ -190,8 +205,8 @@ Test footage starts with BWF tour broadcasts: full court, camera high behind the
 
 Datasets to start with: ShuttleSet (professional matches with stroke-level labels) and the TrackNet badminton dataset. Our own labeled clips matter more than either for amateur footage.
 
-- [ ] Set up WSL2 (Ubuntu), Python 3.12 and uv on the dev PC
-- [ ] Pick 2 to 3 BWF singles matches that ShuttleSet has labeled, as the first test and evaluation set (labels for matches 13, 21 and 44 are in `samples/shuttleset/`; set aside for now because full-match broadcasts cut to close-ups and replays often, so work continues on the first highlights clip)
+- [x] Python 3.12 and uv on the dev PC (runs natively on Windows; WSL2 not needed so far)
+- [x] Pick 2 to 3 BWF singles matches that ShuttleSet has labeled, as the first test and evaluation set (labels for matches 13, 21 and 44 are in `samples/shuttleset/`; clips of matches 44 and 13 are used for hits, rallies, serves and winners)
 - [ ] Set up free cloud GPU notebooks (Google Colab or Kaggle) for full-match runs
 - [ ] Record 3 to 5 amateur matches in the tier 1 setup and 2 in a tier 2 setup like the photos from the local courts
 - [ ] Hand-label one or two amateur games (rally start and end times, every hit, the score) before milestone 8, including at least one doubles game
@@ -229,3 +244,31 @@ Conventions to put in `CLAUDE.md`:
 First session: build milestone 1 only, from the CLI, on one sample clip. Give Claude Code a few minutes of a BWF tour match, and ask it to write the court model, the click-to-calibrate tool, the reprojection check and cut detection before anything else.
 
 For amateur test clips, until the recording app exists, record them with the phone's normal camera app: main 1x lens, stabilization off, 60 fps, phone fixed in place, and as much of the court in view as possible.
+
+## Status and next steps (Nov 29, 2026)
+
+Working end to end on one machine: add a match (file or YouTube link), set when the
+match starts and ends, check or place the court points, process, then the score,
+touches, winning-smash speeds and the overlay video, with rally winners corrected on
+the page. Tested on three broadcast clips (two with ShuttleSet labels) and one amateur
+club video. Details, numbers and shortcuts: docs/REVIEW.md.
+
+What is weakest, and the next steps in order:
+
+1. **Ground truth for amateur footage.** Everything amateur so far is judged by eye.
+   Record 3 to 5 own matches (tier 1, plus 1 or 2 tier 2) and hand-label rallies,
+   hits and score for two of them (see the checklist above). Without this, accuracy
+   on the target users' videos is unknown.
+2. **Shuttle tracking on amateur footage.** TrackNetV3 was trained on broadcast
+   views; hits are missed when the shuttle is not seen. Measure on the labelled clips,
+   then fine-tune on a few hundred labelled frames (cloud GPU) if needed.
+3. **Score confirmation burden.** The last rally and rallies across highlight edits
+   need the user. Add the even/odd service-court check, let detection and the starting
+   score (scoring rules above).
+4. **Distance moved on low cameras.** Far-court depth is coarse; smooth by depth or
+   report distance with a coverage/accuracy figure.
+5. **Moving camera (tier 3)** and automatic partial-court detection: later, only if
+   the footage people bring needs it.
+6. **Product pieces:** the phone recording app (milestone 8), the live overlay player,
+   and the proper backend (storage, database, queue, GPU worker) once more than one
+   person uses it.

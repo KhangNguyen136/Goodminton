@@ -19,7 +19,7 @@ cv/               Python pipeline (uv project, run commands from inside cv/)
   cli.py          Typer CLI: run one stage or the whole pipeline
   stages/         one module per stage: calibrate, track_players, track_shuttle, ...
   tests/          pytest
-api/              FastAPI + job queue (later)
+api/              MVP backend (FastAPI, thread worker) + one web page
 worker/           GPU worker wrapping cv/ (later)
 web/              Next.js review app (later)
 mobile/           React Native recording app (later)
@@ -74,9 +74,9 @@ through the camera and passes within 10 cm. First clip: net measured 1.60 m (+5 
 the same in all 7 segments), camera 6.8 m high, 21 m behind the near baseline. This
 is the camera that shuttle heights and speeds will use.
 
-Milestone 2 (player detection and tracking) is in progress: `cli players VIDEO`
-detects people with RF-DETR Small (`detectors.py`, Apache 2.0, device picked at run
-time), keeps feet within the court plus 1.5 m, and tracks one player per half of the
+Milestone 2 (player detection and tracking) is done: `cli players VIDEO`
+detects people with RF-DETR (Nano by default, `--detector rfdetr-small` available;
+`detectors.py`, Apache 2.0, device picked at run time), keeps feet within the court plus 1.5 m, and tracks one player per half of the
 court (`stages/players.py`; our own matching, ByteTrack left supervision in 0.32).
 Outputs `players.parquet`, `players.json` (coverage, tracks, distance moved) and
 `players_debug.mp4` (boxes plus minimap). Ground truth: `cli label-feet VIDEO` (20
@@ -103,9 +103,10 @@ trusted; gaps up to 1.5 s (missed or hidden) are filled with a straight line fro
 last position seen to the next (`filled` column). First clip: far player 25 frames
 hidden, 45 filled.
 
-Against 28 hand-clicked frames (`label-feet`, `players-eval`): near player 28/28 found,
-median 19 cm, 90% under 35 cm; far player 28/28 found, median 34 cm, 90% under 58 cm,
-jump frames 36 cm (were 116 cm raw), filled or hidden frames 64 cm. The 4% lift and
+Against 28 hand-clicked frames (`label-feet`, `players-eval`), Nano, Nov 29: near
+player 28/28 found, median 20 cm, 90% under 34 cm; far player 28/28 found, median 27 cm,
+90% under 50 cm, filled or hidden frames 31 cm. (With Small at first: far 34 cm; jump
+frames 36 cm, were 116 cm raw.) The 4% lift and
 the jump thresholds were chosen on these same clicks, so confirm them on another clip.
 
 Known issues, to improve later:
@@ -119,14 +120,23 @@ Known issues, to improve later:
 
 Milestones 3 to 6 (MVP) are built: shuttle tracking (TrackNetV3, no-overlap mode by
 default: ~6 s of CPU per video second), hits and rallies, score from the next serve,
-stats, and the overlay video. On clip 2 against ShuttleSet: hits recall 0.77, precision
-0.84; 8 of 9 rallies found. Broadcast rallies mostly need score confirmation because
-replays cut between them. Open choices and shortcuts: docs/REVIEW.md.
+stats, and the overlay video. On clip 2 against ShuttleSet: hits recall 0.89, precision
+0.86; rally winners 6 right, 1 wrong, last one unknown. Rallies across a highlight
+edit and the last rally need score confirmation. Status and next steps: the end of
+docs/PLAN.md; open choices and shortcuts: docs/REVIEW.md.
 
-The working sample is the first clip (`dJsE8rE8cbo`). ShuttleSet labels for 3 matches
-are also in `samples/shuttleset/` (MIT, with `shuttleset.py` and `cli labels`), but
-those full-match broadcasts cut to player close-ups and replays a lot, so the user
-chose not to use them for now.
+Other footage (Nov 28-29): the court can be calibrated from any 4+ named court points
+(partial views); the page draws the whole virtual court to check. Tried on one amateur
+club video (`api/data/b3afc6790287`, YouTube oXOCcyjmTP8, 0-39 s, camera 0.9 m high
+behind a corner): works end to end; far-court depth is coarse there (distance moved
+too high), touches not yet checked by hand. The cut stage only re-snaps the court a
+little when the view is unchanged (it drifted metres on that video).
+
+Samples: clip 1 `dJsE8rE8cbo` (80 s highlights; hand-clicked feet), clip 2
+`j7_cjmJDYNU` (ShuttleSet match 44, match window from 60 s, `cv/runs/j7_cjmJDYNU`) and
+`boQC4J4E1ZQ` (ShuttleSet match 13, `api/data/47952f4117e0`) with `labels.json` for
+hits, serves and winners. ShuttleSet labels for 3 matches are in `samples/shuttleset/`
+(MIT, with `shuttleset.py` and `cli labels`).
 
 Match window: the user sets when the match starts and ends (`cli start`, saved as
 `match.json`); videos often open with a warm-up that is hard to tell from play
