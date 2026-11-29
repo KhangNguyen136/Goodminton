@@ -300,9 +300,12 @@ def hits(
     if evaluate and (out_dir / "labels.json").exists():
         e = st.evaluate(out_dir)
         f = lambda v: "-" if v is None else f"{v:.2f}"
-        typer.echo(f"vs ShuttleSet: {e['strokes']} strokes, recall {f(e['recall'])}, "
+        src = "hand labels" if json.loads((out_dir / "labels.json").read_text(
+            encoding="utf-8")).get("source") == "hand" else "ShuttleSet"
+        typer.echo(f"vs {src}: {e['strokes']} strokes, recall {f(e['recall'])}, "
                    f"precision {f(e['precision'])}; rallies {e['rallies_found']} found vs "
                    f"{e['rallies_true']} true, {e['rally_starts_matched']} starts matched")
+        typer.echo(f"  touches per rally, labelled: {e['touches_true']}  found: {e['touches_found']}")
 
 
 @app.command()

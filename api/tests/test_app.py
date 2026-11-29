@@ -144,3 +144,22 @@ def test_match_from_youtube_link(client):
     assert job.steps[0][1] == "https://youtu.be/dJsE8rE8cbo" and job.steps[1][1] == "{video}"
     m = client.get(f"/api/matches/{r.json()['id']}").json()
     assert m["url"] == "https://youtu.be/dJsE8rE8cbo"
+
+
+def test_hand_labels_saved_for_the_evaluators(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    body = {"rallies": [
+        {"winner": "far", "over_t": 9.0, "strokes": [{"t": 7.1, "player": "far"}, {"t": 6.0, "player": "near"}]},
+        {"winner": None, "strokes": []},  # empty: dropped
+        {"winner": None, "strokes": [{"t": 12.0, "player": "near"}]}]}
+    r = client.post(f"/api/matches/{mid}/labels", json=body)
+    assert r.json() == {"rallies": 2, "strokes": 3}
+    lab = client.get(f"/api/matches/{mid}/files/labels.json").json()
+    first = lab["rallies"][0]
+    assert lab["source"] == "hand" and first["start_t"] == 6.0 and first["server"] == "near"
+    assert [s["player"] for s in first["strokes"]] == ["near", "far"] and first["winner"] == "far"
+    bad = {"rallies": [{"winner": "left", "strokes": [{"t": 1, "player": "near"}]}]}
+    assert client.post(f"/api/matches/{mid}/labels", json=bad).status_code == 400
+    assert client.get(f"/api/matches/{mid}/video").status_code == 200
+    assert client.get(f"/label?match={mid}").status_code == 200

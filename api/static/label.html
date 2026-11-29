@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label Hits</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --near: #c2410c; --far: #1d4ed8; --warn: #b35c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { display: grid; grid-template-columns: 1fr 300px; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  video { width: 100%; border-radius: 6px; background: #000; display: block; }
+  button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
+           background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.sel { background: #e8f2ec; border-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: #fff; }
+  #bar { position: relative; height: 34px; background: #eef0f3; border-radius: 6px; cursor: pointer; }
+  #bar .m { position: absolute; top: 4px; width: 2px; height: 26px; }
+  #bar .m.near { background: var(--near); } #bar .m.far { background: var(--far); }
+  #bar .m.end { background: #111; width: 3px; top: 0; height: 34px; }
+  #bar .ph { position: absolute; top: 0; width: 2px; height: 34px; background: var(--accent); }
+  #list { max-height: 70vh; overflow: auto; font-size: 14px; }
+  #list .r { margin: 8px 0 4px; font-weight: 600; }
+  #list .h { padding: 2px 6px; border-radius: 4px; cursor: pointer; display: flex; justify-content: space-between; }
+  #list .h:hover { background: #f0f2f5; } #list .h.cur { background: #fff4d6; }
+  .near { color: var(--near); } .far { color: var(--far); }
+  #flash { font-weight: 600; min-width: 220px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Label hits</h1>
+  <span class="muted" id="title"></span>
+  <a href="/" class="muted">back to matches</a>
+  <span style="flex:1"></span>
+  <span id="dirty" class="muted"></span>
+  <button class="primary" id="save">Save labels</button>
+</header>
+<main>
+  <section class="card">
+    <video id="v" preload="auto" muted playsinline></video>
+    <div class="row">
+      <button id="play">Play</button>
+      <span>Speed</span>
+      <button data-speed="0.25">0.25x</button><button data-speed="0.5">0.5x</button><button data-speed="1">1x</button>
+      <span class="muted">t = <b id="now">0.000</b> s</span>
+      <span id="flash"></span>
+    </div>
+    <div id="bar" title="Click to jump"></div>
+    <div class="muted" style="margin-top:10px">
+      Mark the moment the racket touches the shuttle (the serve too). Watch slowly, step frames to the contact, then press a key.
+      <br><kbd>N</kbd> near player hit &nbsp; <kbd>F</kbd> far player hit &nbsp;
+      <kbd>J</kbd> point over, near won &nbsp; <kbd>K</kbd> point over, far won &nbsp;
+      <kbd>Space</kbd> play/pause &nbsp; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp;
+      <kbd>Shift</kbd>+arrows 0.5 s &nbsp; <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
+      <kbd>T</kbd> move the selected mark to now &nbsp; <kbd>Del</kbd> delete the selected mark &nbsp;
+      <kbd>Z</kbd> undo the last mark.
+      <br>"Near" is the player on the half closer to the camera. A rally is every hit since the last
+      "point over"; hits after the last "point over" are an unfinished rally (winner unknown).
+      The pipeline's own hits are not shown, so these labels stay independent.
+    </div>
+  </section>
+  <aside class="card">
+    <div class="row" style="margin-top:0"><b>Marks</b><span class="muted" id="count"></span></div>
+    <div id="list" class="muted">none yet</div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const id = new URLSearchParams(location.search).get("match");
+const v = $("v");
+let marks = [];      // {t, kind: "hit" | "end", player (hit) | winner (end)}
+let undo = [];       // marks in the order they were added
+let sel = null, dirty = false, fps = 30, win = {start: 0, end: null};
+
+const fmt = (t) => t.toFixed(3);
+function flash(text, cls = "") { $("flash").className = cls; $("flash").textContent = text; }
+function setDirty(d) { dirty = d; $("dirty").textContent = d ? "unsaved changes" : "saved"; }
+window.onbeforeunload = (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } };
+
+function rallies() {  // group hits by the "point over" marks
+  const sorted = [...marks].sort((a, b) => a.t - b.t);
+  const out = []; let cur = {strokes: [], winner: null};
+  for (const m of sorted) {
+    if (m.kind === "hit") cur.strokes.push(m);
+    else { if (cur.strokes.length) { cur.winner = m.winner; cur.end = m; out.push(cur); } cur = {strokes: [], winner: null}; }
+  }
+  if (cur.strokes.length) out.push(cur);
+  return out;
+}
+
+function render() {
+  const dur = (win.end ?? v.duration) - win.start || 1;
+  const x = (t) => `${((t - win.start) / dur * 100).toFixed(3)}%`;
+  $("bar").innerHTML = marks.map((m) =>
+    `<div class="m ${m.kind === "hit" ? m.player : "end"}" style="left:${x(m.t)}"></div>`).join("") +
+    `<div class="ph" id="ph" style="left:${x(v.currentTime)}"></div>`;
+  const rs = rallies();
+  $("count").textContent = `${marks.filter((m) => m.kind === "hit").length} hits, ${rs.length} rallies`;
+  if (!marks.length) { $("list").textContent = "none yet"; return; }
+  let html = "";
+  rs.forEach((r, i) => {
+    const w = r.winner ? `<span class="${r.winner}">${r.winner} won</span>` : `<span class="muted">not finished</span>`;
+    html += `<div class="r">Rally ${i + 1}: ${r.strokes.length} touches, ${w}</div>`;
+    for (const h of r.strokes) html += row(h, `<span class="${h.player}">${h.player}</span>`);
+    if (r.end) html += row(r.end, `<b>point over</b>`);
+  });
+  for (const m of marks.filter((m) => m.kind === "end" && !rs.some((r) => r.end === m)))
+    html += row(m, `<b>point over</b> <span class="muted">(no hits before it)</span>`);
+  $("list").innerHTML = html;
+  for (const el of $("list").querySelectorAll(".h")) el.onclick = () => {
+    sel = marks[+el.dataset.i]; v.pause(); v.currentTime = sel.t; render();
+  };
+}
+function row(m, label) {
+  return `<div class="h ${m === sel ? "cur" : ""}" data-i="${marks.indexOf(m)}">${label}<span>${fmt(m.t)}</span></div>`;
+}
+
+function add(m) {
+  marks.push(m); undo.push(m); sel = m; setDirty(true); render();
+  flash(m.kind === "hit" ? `${m.player} hit at ${fmt(m.t)}` : `point over (${m.winner} won) at ${fmt(m.t)}`,
+        m.kind === "hit" ? m.player : "");
+}
+function step(dt) { v.pause(); v.currentTime = Math.max(win.start, Math.min(v.duration, v.currentTime + dt)); }
+function speed(s) {
+  v.playbackRate = s;
+  for (const b of document.querySelectorAll("[data-speed]")) b.classList.toggle("sel", +b.dataset.speed === s);
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  const t = v.currentTime, k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
+  else if (k === "arrowleft") { e.preventDefault(); step(e.shiftKey ? -0.5 : -1 / fps); }
+  else if (k === "arrowright") { e.preventDefault(); step(e.shiftKey ? 0.5 : 1 / fps); }
+  else if (k === "n") add({t, kind: "hit", player: "near"});
+  else if (k === "f") add({t, kind: "hit", player: "far"});
+  else if (k === "j") add({t, kind: "end", winner: "near"});
+  else if (k === "k") add({t, kind: "end", winner: "far"});
+  else if (k === "z") {
+    const m = undo.pop(); if (!m) return;
+    marks = marks.filter((x) => x !== m); sel = null; setDirty(true); render(); flash("undone");
+  } else if (k === "delete" || k === "backspace") {
+    if (!sel) return; e.preventDefault();
+    marks = marks.filter((x) => x !== sel); undo = undo.filter((x) => x !== sel);
+    sel = null; setDirty(true); render(); flash("deleted");
+  } else if (k === "t") {
+    if (!sel) return; sel.t = t; setDirty(true); render(); flash(`moved to ${fmt(t)}`);
+  } else if (k === "[" || k === "]") {
+    const steps = [0.25, 0.5, 1], i = steps.indexOf(v.playbackRate);
+    speed(steps[Math.max(0, Math.min(2, (i < 0 ? 2 : i) + (k === "]" ? 1 : -1)))]);
+  }
+});
+$("play").onclick = () => (v.paused ? v.play() : v.pause());
+v.onplay = () => ($("play").textContent = "Pause");
+v.onpause = () => ($("play").textContent = "Play");
+for (const b of document.querySelectorAll("[data-speed]")) b.onclick = () => speed(+b.dataset.speed);
+$("bar").onclick = (e) => {
+  const r = $("bar").getBoundingClientRect(), dur = (win.end ?? v.duration) - win.start;
+  v.pause(); v.currentTime = win.start + (e.clientX - r.left) / r.width * dur;
+};
+v.ontimeupdate = () => {
+  $("now").textContent = fmt(v.currentTime);
+  const dur = (win.end ?? v.duration) - win.start || 1;
+  const ph = $("ph"); if (ph) ph.style.left = `${((v.currentTime - win.start) / dur * 100).toFixed(3)}%`;
+  if (win.end != null && v.currentTime >= win.end && !v.paused) v.pause();
+};
+$("save").onclick = async () => {
+  const body = {rallies: rallies().map((r) => ({winner: r.winner, over_t: r.end ? r.end.t : null,
+    strokes: r.strokes.map((h) => ({t: +h.t.toFixed(4), player: h.player}))}))};
+  const r = await fetch(`/api/matches/${id}/labels`, {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  if (!r.ok) { flash((await r.json()).detail || "save failed"); return; }
+  const out = await r.json(); setDirty(false); flash(`saved: ${out.strokes} hits in ${out.rallies} rallies`);
+};
+
+(async () => {
+  if (!id) { $("title").textContent = "no match given (open this page from the match page)"; return; }
+  const m = await (await fetch(`/api/matches/${id}`)).json();
+  $("title").textContent = m.filename;
+  if (m.video && m.video.fps_measured) fps = m.video.fps_measured;
+  if (m.window) win = {start: m.window.start_s || 0, end: m.window.end_s ?? null};
+  v.src = `/api/matches/${id}/video`;
+  v.onloadedmetadata = () => { v.currentTime = win.start; render(); };
+  speed(0.5);
+  const r = await fetch(`/api/matches/${id}/files/labels.json?v=${Date.now()}`);
+  if (r.ok) {  // continue earlier hand labels (not ShuttleSet ones: those use A/B players)
+    const lab = await r.json();
+    if (lab.source === "hand") {
+      for (const ra of lab.rallies) {
+        for (const st of ra.strokes) marks.push({t: st.t, kind: "hit", player: st.player});
+        if (ra.winner) marks.push({t: ra.over_t ?? ra.end_t + 0.3, kind: "end", winner: ra.winner});
+      }
+      flash(`loaded ${marks.length} saved marks`);
+    } else flash("this match has ShuttleSet labels; saving here replaces them");
+  }
+  setDirty(false); render();
+})();
+</script>
+</body>
+</html>

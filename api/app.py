@@ -52,7 +52,7 @@ _cv_download = _cv_module("download")
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
-                "source.json"}
+                "source.json", "labels.json"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -174,6 +174,12 @@ def index() -> str:
     return (HERE / "static" / "index.html").read_text(encoding="utf-8")
 
 
+@app.get("/label", response_class=HTMLResponse)
+def label_page() -> str:
+    """Hand-labelling page: every hit and who won each point (ground truth)."""
+    return (HERE / "static" / "label.html").read_text(encoding="utf-8")
+
+
 @app.post("/api/matches")
 def create_match(video: Annotated[UploadFile, File()]) -> dict:
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
@@ -260,6 +266,53 @@ def frame(match_id: str, t: float = 0.0, width: int = 1280) -> Response:
     img = cv2.resize(img, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
     ok, jpg = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])
     return Response(jpg.tobytes(), media_type="image/jpeg")
+
+
+@app.get("/api/matches/{match_id}/video")
+def source_video(match_id: str) -> FileResponse:
+    """The uploaded video itself (range requests, so the labelling page can seek)."""
+    return FileResponse(video_of(folder(match_id)))
+
+
+class StrokeIn(BaseModel):
+    t: float
+    player: str  # near or far
+
+
+class RallyIn(BaseModel):
+    strokes: list[StrokeIn]
+    winner: str | None = None  # near, far, or null (not finished / unknown)
+    over_t: float | None = None  # when the user marked the point over
+
+
+class LabelsIn(BaseModel):
+    rallies: list[RallyIn]
+
+
+@app.post("/api/matches/{match_id}/labels")
+def save_labels(match_id: str, body: LabelsIn) -> dict:
+    """Hand labels as labels.json, in the shape the cv evaluators read (the ShuttleSet
+    export's: rallies with start/end times, server, winner and strokes). Players are
+    court sides (near/far), as in the pipeline."""
+    d = folder(match_id)
+    rallies = []
+    for r in body.rallies:
+        if not r.strokes:
+            continue
+        if r.winner not in ("near", "far", None) or any(
+                st.player not in ("near", "far") for st in r.strokes):
+            raise HTTPException(400, "players and winners are near or far")
+        strokes = sorted(r.strokes, key=lambda st: st.t)
+        rallies.append({
+            "start_t": strokes[0].t, "end_t": strokes[-1].t, "server": strokes[0].player,
+            "winner": r.winner, "over_t": r.over_t,
+            "strokes": [{"t": st.t, "ball_round": i + 1, "player": st.player}
+                        for i, st in enumerate(strokes)]})
+    rallies.sort(key=lambda r: r["start_t"])
+    (d / "labels.json").write_text(json.dumps(
+        {"source": "hand", "players": "sides", "saved": time.time(), "rallies": rallies},
+        indent=1), encoding="utf-8")
+    return {"rallies": len(rallies), "strokes": sum(len(r["strokes"]) for r in rallies)}
 
 
 class CalibrationIn(BaseModel):

@@ -205,6 +205,11 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     (about 2 m/s, broadcast ~1.5 m/s). At the far end a pixel is tens of cm, and
     summed jitter grows the distance. Better: smooth more where depth is coarse, or
     report distance only for the near player on such views.
+- **Hand-labelling page (Nov 29):** `/label?match=ID` (linked from the match page)
+  records every hit (N/F at the racket contact, frame steps, 0.25-1x speed) and who
+  won each point (J/K) into `labels.json` (same shape as the ShuttleSet export, players
+  as court sides); `cli hits` then reports recall, precision and touches per rally.
+  Waiting for the club video's 0-39 s to be labelled.
 - **Still open for other angles:**
   - B, moving camera (pan/zoom): per-frame court tracking; not built.
   - C, automatic partial-court detection: the user places the points.

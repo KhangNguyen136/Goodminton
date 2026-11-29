@@ -117,6 +117,8 @@
     <div class="card" id="results">
       <h2>Results</h2>
       <div id="summary" class="muted">Not processed yet.</div>
+      <div class="row"><a id="labellink" target="_blank">Label hits by hand</a>
+        <span class="muted">(ground truth: every hit and who won each point, to measure accuracy)</span></div>
       <video id="overlay" controls class="hidden"></video>
       <h2 style="margin-top:14px">Rallies</h2>
       <div class="muted">The winner comes from who serves next. Where that is unknown, please
@@ -173,6 +175,7 @@ async function refresh() {
   $("job").textContent = m.status.job || "-";
   $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
   $("log").href = file("job.log");
+  $("labellink").href = `/label?match=${cur}`;
   $("vinfo").textContent = m.video ? `${m.video.width}x${m.video.height}, ` +
       `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` +
       (m.url ? ` - from ${m.url}` : "")

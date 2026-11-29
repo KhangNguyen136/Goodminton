@@ -26,3 +26,11 @@ one at a time in a background thread.
 MVP shortcuts (docs/REVIEW.md): local folders instead of S3 and PostgreSQL, a thread
 instead of Celery/RQ, jobs lost on restart, no accounts, plain HTML instead of Next.js,
 the overlay is a burned-in video (no live overlay player yet).
+
+Ground truth: the match page links to "Label hits by hand" (`/label?match=ID`). Play the
+video slowly, step frames to each racket contact and press N (near player) or F (far
+player); J or K marks the point over and who won. Saved as `labels.json` in the match
+folder (`source: hand`, players are court sides). Then, from `cv/`:
+`uv run python -m cli hits VIDEO --out ../api/data/ID` prints hit recall and precision,
+rally starts and touches per rally against the labels. The page does not show the
+pipeline's hits, so the labels stay independent.
