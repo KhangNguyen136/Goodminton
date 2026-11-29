@@ -189,7 +189,13 @@ Decisions waiting for the user and MVP shortcuts are listed in
 
 ## Dev environment
 
-Dev PC: Intel i7-1165G7, 32 GB RAM, no NVIDIA GPU. Target setup is WSL2
-(Ubuntu) + Python 3.12 + uv, running short clips (20 to 60 s, reduced
+Dev PC: Intel i7-1165G7, 32 GB RAM, no NVIDIA GPU. Native Windows + Python 3.12
++ uv (WSL2 not needed so far), running short clips (20 to 60 s, reduced
 resolution) on CPU. Full matches and fine-tuning run on cloud GPUs (Colab,
-Kaggle).
+Kaggle). Apple Silicon Macs (macOS 14+) use the `mps` device.
+
+Other machines: see [docs/SETUP.md](docs/SETUP.md). Videos, weights and `cv/runs/`
+(with the hand-made calibrations and labels) are git-ignored and move between
+machines with `cli assets-pack` / `cli assets-unpack`; `cli doctor` shows what a
+machine has. Cloud runs use `notebooks/cloud_run.ipynb`. Click tools need a desktop
+window, so calibrate and label locally and run the heavy stages in the cloud.

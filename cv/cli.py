@@ -8,10 +8,15 @@ Outputs go to runs/<video name>/ unless --out is given.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Annotated
 
 import typer
+
+# Apple GPU (mps): run any op PyTorch has not implemented there on the CPU instead of
+# failing. Must be set before torch is imported; no effect on cuda or cpu.
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
 import court_model as cm
 
@@ -571,6 +576,44 @@ def synth(
     for s in truth:
         typer.echo(f"  {s.start_t:5.2f} - {s.end_t:5.2f}s  {s.kind}")
     typer.echo(f"wrote {path}")
+
+
+@app.command()
+def doctor() -> None:
+    """What this machine has: OS, torch, device (cuda/mps/cpu), weights, videos, calibrated runs."""
+    import assets
+
+    for k, v in assets.status().items():
+        typer.echo(f"{k:<22} {', '.join(v) if isinstance(v, list) else v}")
+
+
+@app.command("assets-pack")
+def assets_pack(
+    out: Annotated[Path, typer.Option(help="Zip to write")] = Path("../../shuttle-assets.zip"),
+    only: Annotated[list[str] | None, typer.Option(help="videos, weights, runs (default: all)")] = None,
+    media: Annotated[bool, typer.Option(help="Also pack debug videos and images from runs/")] = False,
+) -> None:
+    """Zip the git-ignored files (videos, weights, run results) to move to a Mac or the cloud."""
+    import assets
+
+    try:
+        r = assets.pack(out, only or list(assets.GROUPS), media)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo(f"{r.files} files, {r.bytes / 1e6:.0f} MB -> {r.path.resolve()}")
+    typer.echo("Private: holds copyrighted tour footage. Keep it off public drives and repos.")
+
+
+@app.command("assets-unpack")
+def assets_unpack(
+    zip_path: Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Zip from assets-pack")],
+    overwrite: Annotated[bool, typer.Option(help="Replace files that already exist here")] = False,
+) -> None:
+    """Extract an assets-pack zip into this repo (existing files are kept unless --overwrite)."""
+    import assets
+
+    written, skipped = assets.unpack(zip_path, overwrite)
+    typer.echo(f"{written} files written, {skipped} already here and kept")
 
 
 if __name__ == "__main__":

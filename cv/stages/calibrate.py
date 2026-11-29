@@ -628,6 +628,18 @@ def _screen_size() -> tuple[int, int]:
         u32 = ctypes.windll.user32  # type: ignore[attr-defined]
         return int(u32.GetSystemMetrics(16)), int(u32.GetSystemMetrics(17))  # SM_C[XY]FULLSCREEN
     except (ImportError, AttributeError, OSError):  # not Windows
+        pass
+    try:  # macOS and Linux desktops: Tk reports the screen in points, as OpenCV windows use
+        import tkinter
+    except ImportError:
+        return 1600, 900
+    try:
+        root = tkinter.Tk()
+        root.withdraw()
+        w, h = root.winfo_screenwidth(), root.winfo_screenheight()
+        root.destroy()
+        return int(w), int(h) - 80  # menu bar / dock / title bar
+    except tkinter.TclError:  # no display (cloud)
         return 1600, 900
 
 

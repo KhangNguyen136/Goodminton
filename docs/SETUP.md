@@ -1,0 +1,88 @@
+# Setup on another machine
+
+The code travels through git. The rest is git-ignored on purpose and travels in one
+private zip:
+
+| What | Where | Why not in git |
+| --- | --- | --- |
+| Sample videos | `samples/bwf/*.mp4` | Copyrighted tour footage, private testing only |
+| TrackNetV3 weights | `cv/weights/tracknetv3/*.pt` | Large binaries (130 MB), downloaded |
+| Run results | `cv/runs/<video>/` | Includes hand-made files that cannot be regenerated: `calibration.json` (corner clicks), `match.json` (match window), `feet_labels.json`, hit labels |
+
+RF-DETR weights need no copying: they download on first use to `~/.roboflow/models`.
+
+## Move the files
+
+On the machine that has them (from `cv/`):
+
+```
+uv run python -m cli assets-pack                  # -> ../../shuttle-assets.zip (next to the repo)
+uv run python -m cli assets-pack --only runs      # just the results and labels (small)
+uv run python -m cli assets-pack --media          # also debug videos and images from runs/
+```
+
+Copy the zip privately (USB drive, AirDrop, a private Google Drive folder). On the
+other machine, from `cv/`:
+
+```
+uv run python -m cli assets-unpack PATH/TO/shuttle-assets.zip            # keeps files already there
+uv run python -m cli assets-unpack PATH/TO/shuttle-assets.zip --overwrite
+uv run python -m cli doctor       # OS, torch, device, weights, videos, calibrated runs
+```
+
+Calibrations and labels made on one machine are only on that machine until you pack
+them. Pack `--only runs` after a labelling session and unpack it on the other side.
+
+## Mac (Apple Silicon)
+
+Needs macOS 14 (Sonoma) or newer: the locked PyTorch wheel is `macosx_14_0_arm64`.
+Intel Macs are not supported (no PyTorch builds).
+
+```
+xcode-select --install                                  # git, if missing
+curl -LsSf https://astral.sh/uv/install.sh | sh         # uv (or: brew install uv)
+git clone https://github.com/KhangNguyen136/Goodminton.git shuttle-stats
+cd shuttle-stats/cv
+uv sync                                                 # Python 3.12 + locked deps
+uv run python -m cli assets-unpack ~/Downloads/shuttle-assets.zip
+uv run python -m cli doctor                             # device should say mps
+uv run pytest
+```
+
+- The Apple GPU (`mps`) is picked automatically. `cli.py` sets
+  `PYTORCH_ENABLE_MPS_FALLBACK=1`, so an operation MPS lacks runs on the CPU instead of
+  failing. Results can differ from the Windows CPU runs in the last decimals; compare
+  with `players-eval`, not byte for byte.
+- Paths use forward slashes: `../samples/bwf/VIDEO.mp4`.
+- The click tools (`m1`, `calibrate`, `label-feet`) open OpenCV windows. Run them from
+  Terminal; macOS may ask once for permission. The window size comes from the screen
+  size (Tk), so it fits a laptop or a large monitor.
+
+## Cloud GPU (Google Colab, Kaggle)
+
+Open [`notebooks/cloud_run.ipynb`](../notebooks/cloud_run.ipynb) in Colab (File >
+Upload notebook) or Kaggle (File > Import notebook). It clones the repo with a GitHub
+token, installs with `uv sync` (Linux PyTorch from PyPI includes CUDA), unpacks the
+assets zip, runs `cli run` on the GPU and packs the results back to a zip.
+
+- Calibration and labelling need a desktop window: do them locally, pack `--only runs`,
+  then run the heavy stages in the cloud.
+- The repo is private: create a fine-grained GitHub token with read-only access to this
+  one repo and store it as the notebook secret `GITHUB_TOKEN`. Never paste it into a cell.
+- Keep the assets zip private (private Drive folder, private Kaggle dataset). Do not
+  share the notebook with outputs that show tour footage.
+- Free sessions disconnect. Every stage writes its files, so rerun from the stage that
+  stopped (`cli players`, `cli shuttle`, ...) instead of `cli run`.
+
+For a rented GPU server (RunPod, Vast.ai, Lambda) the Linux steps are the same as the
+Mac block above without `xcode-select`; copy the zip with `scp`.
+
+## Windows (dev PC)
+
+Native Windows with Python 3.12 and uv works (WSL2 was not needed so far):
+
+```
+cd shuttle-stats\cv
+uv sync
+uv run pytest
+```

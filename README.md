@@ -9,6 +9,7 @@ speed, a shuttle trail and a top-down court minimap.
 - Computer-vision pipeline: [cv/](cv/) (built first, from the command line)
 - MVP backend and web page: [api/](api/README.md)
 - Open decisions and MVP shortcuts: [docs/REVIEW.md](docs/REVIEW.md)
+- Working on a Mac or a cloud GPU (Colab, Kaggle): [docs/SETUP.md](docs/SETUP.md)
 
 ## Quick start (pipeline)
 
