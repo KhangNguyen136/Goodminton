@@ -170,6 +170,39 @@ def _tagged(out_dir: Path, players: dict, rallies: list[dict]) -> dict | None:
     return out
 
 
+def point_ends(out_dir: Path, rallies: list[dict], max_after_s: float = 3.0,
+               max_gap_s: float = 0.6) -> list[float]:
+    """When each point is over: the shuttle's flight after the rally's last hit, followed
+    while it is seen (gaps up to max_gap_s), until it lands or is last seen; at most
+    max_after_s after the hit and never into the next rally. The last hit itself if no
+    flight is seen. (A winning clear flies 1-2 s after the last hit.)"""
+    from stages.hits import clean_shuttle
+
+    sj = out_dir / "shuttle.json"
+    if not sj.exists():
+        return [r["end_t"] for r in rallies]
+    width = json.loads(sj.read_text())["frame_width"]
+    sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
+    t = np.array(sh["t"])
+    xy = np.column_stack([sh["x"], sh["y"]]).astype(float)
+    seen = np.isfinite(xy[:, 0])
+    out = []
+    for i, r in enumerate(rallies):
+        e = r["end_t"]
+        stop = min(e + max_after_s, rallies[i + 1]["start_t"] if i + 1 < len(rallies) else np.inf)
+        m = np.nonzero(seen & (t > e) & (t < stop))[0]
+        m = m[np.argsort(t[m])]
+        last = e
+        for j in m:
+            if t[j] - last > max_gap_s:
+                break
+            last = float(t[j])
+        flight = [j for j in m if t[j] <= last]
+        land = landing_index(t, xy, flight, e) if len(flight) >= 3 else None
+        out.append(float(t[land]) if land is not None else last)
+    return out
+
+
 def run(out_dir: Path) -> dict:
     hits = json.loads((out_dir / "hits.json").read_text())
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
@@ -193,6 +226,7 @@ def run(out_dir: Path) -> dict:
     score = {"near": 0, "far": 0}
     out_rallies = []
     landing = _landing_finder(out_dir)
+    over = point_ends(out_dir, rallies)
     for i, r in enumerate(rallies):
         nxt = rallies[i + 1] if i + 1 < len(rallies) else None
         if nxt is not None and not skipped(r["segment"], nxt["segment"]):
@@ -221,6 +255,7 @@ def run(out_dir: Path) -> dict:
                     speed = round(kmh, 1)
         out_rallies.append({
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
+            "point_end_t": round(over[i], 3),  # the shuttle down after the last hit
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
             "confirmed": why == "confirmed by the user",

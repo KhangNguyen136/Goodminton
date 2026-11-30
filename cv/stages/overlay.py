@@ -161,8 +161,10 @@ def keep_spans(out_dir: Path, window) -> list[tuple[float, float]]:
     if not window.trim_gaps:
         return []
     rallies = json.loads((out_dir / "stats.json").read_text())["rallies"]
-    spans = sorted((r["start_t"] - window.trim_before_s, r["end_t"] + window.trim_after_s)
-                   for r in rallies)
+    # from before the first hit to after the point is over (the shuttle down), not just
+    # after the last hit: a winning clear still flies 1-2 s
+    spans = sorted((r["start_t"] - window.trim_before_s,
+                    r.get("point_end_t", r["end_t"]) + window.trim_after_s) for r in rallies)
     out: list[tuple[float, float]] = []
     for a, b in spans:
         if out and a <= out[-1][1]:
@@ -259,9 +261,9 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             mm = minimap(trails, scale=16.0, trail=20)
             img[8 : 8 + mm.shape[0], img.shape[1] - mm.shape[1] - 8 : img.shape[1] - 8] = mm
             # panel
-            done = [r for r in rallies if r["end_t"] < t]
+            done = [r for r in rallies if r.get("point_end_t", r["end_t"]) < t]  # point over
             cur = next((i for i, r in enumerate(rallies)
-                        if r["segment"] == k and r["start_t"] <= t <= r["end_t"] + 1.0), None)
+                        if r["segment"] == k and r["start_t"] <= t <= r.get("point_end_t", r["end_t"]) + 1.0), None)
             # score from 0-0, counting the rallies whose winner is known
             score = done[-1]["score_after"] if done else {"near": 0, "far": 0}
             lines = [f"Score (near-far): {score['near']}-{score['far']}"]
@@ -270,7 +272,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                 lines.append(f"Rally {cur + 1}   touches {touches}")
             # the winning shot's speed, for a few seconds after the rally
             last = done[-1] if done else None
-            if last and last.get("winning_shot_kmh_est") and t - last["end_t"] <= winner_s:
+            if last and last.get("winning_shot_kmh_est") and t - last.get("point_end_t", last["end_t"]) <= winner_s:
                 lines.append(f"Winning smash ({last['winning_shot_by']}): "
                              f"~{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
             panel_h = 14 + 30 * len(lines)

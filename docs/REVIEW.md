@@ -349,4 +349,12 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   Not handled (later if needed): the shuttle invisible against a white background for
   long (no detection at all): the trail just pauses; a colour/contrast-aware tracker or
   a flight model (3D) would bridge it.
+- **When a point is over (Dec 1, user's report):** the pause cut ended 1 s after a
+  rally's last hit, cutting off the flight of a winning clear (doubles clip rallies 1
+  and 4: the shuttle flew 1.4-2 s more). Each rally now has a point end: the shuttle's
+  flight after the last hit, followed while seen (gaps up to 0.6 s, at most 3 s, never
+  into the next rally) until it lands or is last seen. The cut keeps 1 s after that,
+  and the score in the video changes then, not at the last hit. Doubles clip: rally 1
+  over at 495.6 s (landing ~495.5), rally 4 at 537.5 s; club rally 1 at 24.35 s
+  (landing 24.4).
 

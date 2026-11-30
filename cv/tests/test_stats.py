@@ -140,3 +140,25 @@ def test_no_landing_when_the_shuttle_leaves_the_frame():
     t = np.round(np.arange(0, 0.4, 1 / 30), 4)
     xy = np.column_stack([900 + 100 * t, 600 - 1500 * t])  # still fast when it is lost
     assert stats.landing_index(t, xy, list(range(len(t))), t_hit=0.0) is None
+
+
+def test_point_is_over_when_the_flight_after_the_last_hit_ends(tmp_path):
+    import json
+
+    import numpy as np
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    from stages import stats as st
+
+    # last hit at 10 s; the shuttle flies on (seen, with a 0.4 s gap) until 11.8 s
+    t = np.round(np.arange(9.0, 14.0, 1 / 30), 4)
+    x = np.where((t >= 10) & (t <= 11.8) & ~((t > 10.8) & (t < 11.2)), 800 - 200 * (t - 10), np.nan)
+    x = np.where(t < 10, 600 + 200 * (t - 9), x)
+    y = np.where(np.isfinite(x), 400 + 100 * np.abs(t - 10), np.nan)
+    pq.write_table(pa.table({"t": t, "segment": [0] * len(t), "x": x, "y": y,
+                             "inpainted": [False] * len(t)}), tmp_path / "shuttle.parquet")
+    (tmp_path / "shuttle.json").write_text(json.dumps({"frame_width": 1920}))
+    ends = st.point_ends(tmp_path, [{"start_t": 5.0, "end_t": 10.0}, {"start_t": 30.0, "end_t": 35.0}])
+    assert abs(ends[0] - 11.8) < 0.05  # not 10.0: the flight goes on
+    assert ends[1] == 35.0  # nothing seen after: the last hit
