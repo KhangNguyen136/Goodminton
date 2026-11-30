@@ -85,6 +85,8 @@
       <img id="wframe" alt="">
       <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
         End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
+        <label><input type="radio" name="mt" value="singles" checked> Singles</label>
+        <label><input type="radio" name="mt" value="doubles"> Doubles</label>
         <button class="primary" id="win">Save and find the court</button>
         <span class="muted" id="winmsg"></span></div>
     </div>
@@ -233,6 +235,8 @@ async function refresh() {
     winLoaded = cur;
     $("ws").value = m.window ? m.window.start_s : 0;
     $("we").value = m.window ? (m.window.end_s ?? dur) : dur;
+    const mt = (m.window && m.window.match_type) || "singles";
+    for (const r of document.querySelectorAll("input[name=mt]")) r.checked = r.value === mt;
     $("scrub").max = m.video.duration_s.toFixed(1);
     $("scrub").value = $("ws").value; showScrub();
   }
@@ -258,10 +262,13 @@ function showResults(m) {
     `winner; confirm the others below)</span><br>` +
     `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
     `longest rally ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
-    `Near player: moved ${(p.near.distance_m || 0).toFixed(0)} m; ` +
-    `${p.near.winning_shots} winning shots (${p.near.winning_smashes} smashes)${fast(p.near)}.<br>` +
-    `Far player: moved ${(p.far.distance_m || 0).toFixed(0)} m; ` +
-    `${p.far.winning_shots} winning shots (${p.far.winning_smashes} smashes)${fast(p.far)}.<br>` +
+    // one line per tracked player: near/far in singles, near_1 ... far_2 in doubles
+    Object.entries(p).map(([slot, v]) => {
+      const name = {near: "Near player", far: "Far player"}[slot] ||
+        `${slot.startsWith("near") ? "Near" : "Far"} player ${slot.split("_")[1]}`;
+      return `${name}: moved ${(v.distance_m || 0).toFixed(0)} m; ` +
+        `${v.winning_shots} winning shots (${v.winning_smashes} smashes)${fast(v)}.<br>`;
+    }).join("") +
     `<span class="muted">Smash speed, for winning smashes only: from the hitter to where the ` +
     `shuttle lands, over the flight time, when the landing is seen. A low estimate of its ` +
     `average speed, far below its speed off the racket. Touches include the serve and ` +
@@ -451,7 +458,8 @@ $("setend").onclick = () => { $("we").value = $("scrub").value; };
 $("win").onclick = async () => {
   const end = $("we").value === "" ? null : parseFloat($("we").value);
   try {
-    await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end});
+    const match_type = document.querySelector("input[name=mt]:checked").value;
+    await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end, match_type});
   } catch (e) { $("winmsg").textContent = e.message; return; }
   $("winmsg").textContent = "saved; finding the court...";
   pts = {}; prefilled = null; active = nextActive(); drawPoints();  // a new guess will come

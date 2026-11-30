@@ -104,7 +104,7 @@ def test_window_winner_undo_and_files(client, tmp_path):
                       ).json()["id"]
     client.post(f"/api/matches/{mid}/window", json={"start": 12.5, "end": 300})
     job = client.runner.jobs[-1]
-    assert job.steps[0][-2:] == ["--at=12.5", "--end=300.0"]
+    assert job.steps[0][-3:] == ["--at=12.5", "--singles", "--end=300.0"]
     assert job.steps[1][0] == "detect-court"  # the court is found inside the window
     assert client.post(f"/api/matches/{mid}/window", json={"start": 50, "end": 20}).status_code == 400
     assert client.post(f"/api/matches/{mid}/rallies/winner",

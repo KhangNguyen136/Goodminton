@@ -332,7 +332,7 @@ def stats(
                    f"{f'  winning smash ~{sp:.0f} km/h' if sp else ''}")
     for s, v in r["players"].items():
         sp = v["fastest_winning_smash_kmh_est"]
-        typer.echo(f"  {s:<4} moved {v['distance_m'] or 0:.0f} m, {v['winning_shots']} winning "
+        typer.echo(f"  {s:<6} moved {v['distance_m'] or 0:.0f} m, {v['winning_shots']} winning "
                    f"shots, {v['winning_smashes']} winning smashes"
                    f"{f', fastest ~{sp:.0f} km/h (estimate)' if sp else ''}")
     lg = r["longest_rally"]
@@ -362,16 +362,19 @@ def start(
     out: OutOpt = None,
     at: Annotated[float, typer.Option(help="Time (s) the match starts; earlier video (warm-up) is ignored")] = 0.0,
     end: Annotated[float | None, typer.Option(help="Time (s) the match ends (default: end of video)")] = None,
+    doubles: Annotated[bool, typer.Option("--doubles/--singles", help="Two players per side")] = False,
 ) -> None:
-    """Set when the match starts (and ends). Stages after `cuts` only use this window."""
+    """Set when the match starts (and ends), and singles or doubles. Stages after `cuts`
+    only use this window."""
     import match_window
 
     out_dir = _out(video, out)
     if end is not None and end <= at:
         raise typer.BadParameter("--end must be after --at")
-    w = match_window.MatchWindow(start_s=at, end_s=end)
+    w = match_window.MatchWindow(start_s=at, end_s=end,
+                                 match_type="doubles" if doubles else "singles")
     w.save(out_dir)
-    typer.echo(f"match window {at:.1f}s to {'end' if end is None else f'{end:.1f}s'} -> "
+    typer.echo(f"{w.match_type}, match window {at:.1f}s to {'end' if end is None else f'{end:.1f}s'} -> "
                f"{out_dir / match_window.FILE}")
     seg_path = out_dir / "segments.json"
     if seg_path.exists():

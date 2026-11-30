@@ -162,9 +162,10 @@ def run(out_dir: Path) -> dict:
         speed = None
         smash = False
         last_t, last_p = r["hit_times"][-1], r["hit_players"][-1]
+        last_slot = (r.get("hit_slots") or r["hit_players"])[-1]  # doubles: which partner
         last_h = (r.get("hit_heights") or [0.5] * len(r["hit_times"]))[-1]
         if winner is not None and last_p == winner:  # the winning shot
-            a = player_at(players, last_p, last_t)
+            a = player_at(players, last_slot, last_t)
             land = landing(r["segment"], last_t)
             if a and land:
                 (lx, ly), lt = land
@@ -180,14 +181,17 @@ def run(out_dir: Path) -> dict:
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
             "confirmed": why == "confirmed by the user",
             "winning_shot_by": last_p if winner is not None and last_p == winner else None,
+            "winning_shot_slot": last_slot if winner is not None and last_p == winner else None,
             "winning_smash": smash,
             "winning_shot_kmh_est": speed,  # smashes only
             "score_after": dict(score),  # known winners only, from 0-0
         })
     longest = max(out_rallies, key=lambda r: r["touches"], default=None)
+    # one entry per tracked player: near/far in singles, near_1 ... far_2 in doubles
     dist = {s["slot"]: s["distance_m"] for s in psum["slots"]}
-    wins = {s: [r["winning_shot_kmh_est"] for r in out_rallies if r["winning_shot_by"] == s]
-            for s in ("near", "far")}
+    slots = list(dist) or ["near", "far"]
+    wins = {s: [r["winning_shot_kmh_est"] for r in out_rallies if r["winning_shot_slot"] == s]
+            for s in slots}
     timed = {s: [v for v in wins[s] if v] for s in wins}  # winning smashes with a speed
     result = {
         "rallies": out_rallies,
@@ -196,10 +200,11 @@ def run(out_dir: Path) -> dict:
         "score": dict(score),
         "longest_rally": {"touches": longest["touches"], "start_t": longest["start_t"]}
         if longest else None,
-        "players": {s: {"distance_m": dist.get(s), "winning_shots": len(wins[s]),
-                        "winning_smashes": len(timed[s]),
+        "match_type": psum.get("match_type", "singles"),
+        "players": {s: {"side": s.split("_")[0], "distance_m": dist.get(s),
+                        "winning_shots": len(wins[s]), "winning_smashes": len(timed[s]),
                         "fastest_winning_smash_kmh_est": max(timed[s]) if timed[s] else None}
-                    for s in ("near", "far")},
+                    for s in slots},
         "notes": "smash speed (winning smashes only): hitter to where the shuttle comes down, "
                  "over the flight time; a low estimate of its average speed",
     }

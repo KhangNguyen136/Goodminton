@@ -147,7 +147,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     p_t = np.array(pl["t"])
     filled_col = pl.get("filled") or [False] * len(p_t)
     slots_rows = {}
-    for slot in ("near", "far"):
+    for slot in dict.fromkeys(pl["slot"]):  # near/far, or near_1 ... far_2 in doubles
         idx = [i for i, sl in enumerate(pl["slot"]) if sl == slot]
         idx.sort(key=lambda i: p_t[i])
         slots_rows[slot] = {"t": p_t[idx], "x": np.array([pl["x"][i] for i in idx], float),
@@ -167,7 +167,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     fps = float(fps) if fps else (video_io.probe(video).avg_fps or 30.0)
     _, seg_size = _load_segments(out_dir, calib)
     for k, (a, b, H_seg) in enumerate(segments):
-        trails: dict[str, list[tuple[float, float]]] = {"near": [], "far": []}
+        trails: dict[str, list[tuple[float, float]]] = {sl: [] for sl in slots_rows}
         seg_rows = {sl: {c: v[r["segment"] == k] for c, v in r.items()}
                     for sl, r in slots_rows.items()}
         H_out = None

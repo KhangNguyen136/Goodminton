@@ -28,7 +28,7 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from stages.calibrate import Calibration
-from stages.players import _load_segments
+from stages.players import _load_segments, side_of
 
 
 @dataclass
@@ -99,6 +99,7 @@ class Hit:
     inferred: bool = False  # not seen: a hit by this player must have been missed
     added: bool = False  # not detected: a missed serve put back (see rallies_from_hits)
     above_frame: bool = False  # near-player overhead with the shuttle above the picture
+    slot: str = ""  # which player (doubles: near_1, near_2, ...); player is the side
 
 
 @dataclass
@@ -286,7 +287,9 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
     br = np.nonzero(np.diff(T) > 0.15)[0] + 1
     pieces = [q for q in np.split(np.arange(len(T)), br) if len(q) >= 5]
     pt = np.array(players["t"])
-    near = [i for i, sl in enumerate(players["slot"]) if sl == "near" and len(players["box"][i]) == 4]
+    near = [i for i, sl in enumerate(players["slot"])
+            if side_of(sl) == "near" and len(players["box"][i]) == 4]
+    X = xy[idx, 0]
     out = []
     for A, B in itertools.pairwise(pieces):
         ta, tb = float(T[A[-1]]), float(T[B[0]])
@@ -304,7 +307,16 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
         if any(ta <= h.t <= tb + 0.3 for h in seg_hits):
             continue  # the contact was seen (e.g. the shuttle came back down onto him)
         sel = [i for i in near if ta + 0.1 <= pt[i] <= tb and players["segment"][i] == k]
+        slot = "near"
         if sel:
+            # doubles: the near player under where the shuttle left and came back
+            u = (X[A[-1]] + X[B[0]]) / 2
+            by_slot: dict[str, list[int]] = {}
+            for i in sel:
+                by_slot.setdefault(players["slot"][i], []).append(i)
+            slot = min(by_slot, key=lambda sl: np.median(
+                [abs((players["box"][i][0] + players["box"][i][2]) / 2 - u) for i in by_slot[sl]]))
+            sel = by_slot[slot]
             # the arm goes up well before the contact (preparation): take the last moment
             # the box top is still within 5% of the box height of its highest
             top = min(players["box"][i][1] for i in sel)
@@ -315,7 +327,8 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
             x = (bx[0] + bx[2]) / 2
         else:
             th, x = (ta + tb) / 2, float("nan")
-        out.append(Hit(th, k, "near", float(x), 0.0, 0.0, height=-1.0, above_frame=True))
+        out.append(Hit(th, k, "near", float(x), 0.0, 0.0, height=-1.0, above_frame=True,
+                       slot=slot))
     return out
 
 
@@ -354,7 +367,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
             height = (xy[i, 1] - boxes[who][1]) / bh
             # The near player always sends the shuttle up the image (the far court is above
             # him from a camera behind him): a shuttle that keeps falling is not his hit.
-            if who == "near" and v_out[1] > -p.min_up_box * bh:
+            if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
                 continue
             # A shuttle still rising (up the image) well above the player's head is a clear
             # passing over him towards its top, not a hit: an overhead shot is played on a
@@ -366,8 +379,9 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
             gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
             if gone >= p.out_box * bh:
                 good.append((i, kick, dv, who, float(gone), float(height)))
-        seg_hits = [Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), kick, out=gone,
-                        height=h_rel) for i, kick, _, who, gone, h_rel in suppress(t, good, p.nms_s)]
+        seg_hits = [Hit(float(t[i]), k, side_of(who), float(xy[i, 0]), float(xy[i, 1]), kick,
+                        out=gone, height=h_rel, slot=who)
+                    for i, kick, _, who, gone, h_rel in suppress(t, good, p.nms_s)]
         if low_camera:
             seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k,
                                          frame_h if frame_h else width * 9 / 16, p)
@@ -399,7 +413,8 @@ def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:
 
 
 def nearest_player(players: dict | None, t: float, x: float, y: float) -> str | None:
-    """The player whose box (at the frame nearest t) is closest to image point (x, y)."""
+    """The side (near/far) of the player whose box (at the frame nearest t) is closest to
+    image point (x, y)."""
     if not players:
         return None
     best, best_d = None, np.inf
@@ -410,7 +425,7 @@ def nearest_player(players: dict | None, t: float, x: float, y: float) -> str | 
         dy = max(b[1] - y, 0, y - b[3])
         d = float(np.hypot(dx, dy)) + 0.001 * abs(tt - t)
         if d < best_d:
-            best, best_d = slot, d
+            best, best_d = side_of(slot), d
     return best
 
 
@@ -522,6 +537,7 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
         "rallies": [{**{k: v for k, v in asdict(r).items() if k != "hits"},
                      "touches": r.touches, "hit_times": [h.t for h in r.hits],
                      "hit_players": [h.player for h in r.hits],
+                     "hit_slots": [h.slot or h.player for h in r.hits],
                      "hit_heights": [round(h.height, 3) for h in r.hits],
                      "inferred_hits": sum(h.inferred for h in r.hits)} for r in rallies],
         "params": asdict(p),

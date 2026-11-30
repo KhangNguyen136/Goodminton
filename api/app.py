@@ -346,6 +346,7 @@ def calibrate(match_id: str, body: CalibrationIn) -> dict:
 class WindowIn(BaseModel):
     start: float = 0.0
     end: float | None = None
+    match_type: str = "singles"  # or doubles
 
 
 @app.post("/api/matches/{match_id}/window")
@@ -353,7 +354,9 @@ def window(match_id: str, body: WindowIn) -> dict:
     d = folder(match_id)
     if body.end is not None and body.end <= body.start:
         raise HTTPException(400, "the end must be after the start")
-    args = ["start", *cli_paths(d), f"--at={body.start}"]
+    if body.match_type not in ("singles", "doubles"):
+        raise HTTPException(400, "match_type is singles or doubles")
+    args = ["start", *cli_paths(d), f"--at={body.start}", f"--{body.match_type}"]
     if body.end is not None:
         args.append(f"--end={body.end}")
     # then find the court inside the window for the user to check

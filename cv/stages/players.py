@@ -42,6 +42,16 @@ from stages.calibrate import Calibration, draw_court, draw_label
 from stages.jump_cuts import court_region
 
 SLOTS = ("near", "far")  # near: the half closer to the camera (y < 6.70)
+DOUBLES_SLOTS = ("near_1", "near_2", "far_1", "far_2")  # two players per half
+
+
+def slots_for(match_type: str) -> tuple[str, ...]:
+    return DOUBLES_SLOTS if match_type == "doubles" else SLOTS
+
+
+def side_of(slot: str) -> str:
+    """near or far: the half of the court a slot belongs to (near_1 -> near)."""
+    return slot.split("_")[0]
 
 
 @dataclass
@@ -108,7 +118,10 @@ class SlotTracker:
         self.track = 0  # increments each time the player is (re)acquired
 
     def on_my_side(self, xy: np.ndarray) -> np.ndarray:
-        return xy[:, 1] < cm.NET_Y if self.slot == "near" else xy[:, 1] >= cm.NET_Y
+        return xy[:, 1] < cm.NET_Y if side_of(self.slot) == "near" else xy[:, 1] >= cm.NET_Y
+
+    def tracking(self, t: float) -> bool:
+        return self.last_xy is not None and t - self.last_t <= self.p.lost_after_s
 
     def following(self, t: float) -> bool:
         """Tracking someone, seen recently enough to follow by box overlap, and not
@@ -171,6 +184,7 @@ class SlotSummary(BaseModel):
 
 class PlayersResult(BaseModel):
     video: str
+    match_type: str = "singles"
     detector: str
     device: str
     fps: float
@@ -358,12 +372,16 @@ def _load_segments(out_dir: Path, calib: Calibration
 def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector, *,
         params: PlayerParams | None = None, debug: bool = True,
         max_seconds: float | None = None) -> PlayersResult:
+    import match_window
+
     p = params or PlayerParams()
     segments, seg_size = _load_segments(out_dir, calib)
+    match_type = match_window.load(out_dir).match_type
+    slots = slots_for(match_type)
     rows: list[_Row] = []
     frames_per_seg: list[int] = [0] * len(segments)
     writer = None
-    trails: dict[str, list[tuple[float, float]]] = {s: [] for s in SLOTS}
+    trails: dict[str, list[tuple[float, float]]] = {s: [] for s in slots}
     t_start = time.perf_counter()
     video_seconds = 0.0
     for k, (a, b, H_seg) in enumerate(segments):
@@ -371,8 +389,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
             break
         end = b if max_seconds is None else min(b, a + max_seconds - video_seconds)
         video_seconds += end - a
-        trackers = {s: SlotTracker(s, p) for s in SLOTS}
-        trails = {s: [] for s in SLOTS}
+        trackers = {s: SlotTracker(s, p) for s in slots}
+        trails = {s: [] for s in slots}
         H = crop = size = None
         # 0.9/fps: frame times are rounded, so exactly 1/fps would sometimes skip a frame
         for f in video_io.iter_frames(video, start_s=a, end_s=end, min_interval_s=0.9 / p.fps):
@@ -393,7 +411,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
             xy = xy[keep] if len(boxes) else xy
             taken: set[int] = set()
             chosen: dict[str, int] = {}
-            for s in SLOTS:
+            for s in _pick_order(trackers, f.t, xy):
                 i = trackers[s].update(f.t, xy, kept.conf, taken, kept.xyxy)
                 if i is not None:
                     taken.add(i)
@@ -414,10 +432,10 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     elapsed = time.perf_counter() - t_start
     frame_size = size or seg_size
     Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
-    summaries = _smooth_and_summarize(rows, sum(frames_per_seg), Hs, p)
+    summaries = _smooth_and_summarize(rows, sum(frames_per_seg), Hs, p, slots)
     _write_rows(rows, out_dir)
     result = PlayersResult(
-        video=str(video), detector=detector.name, device=getattr(detector, "device", "n/a"),
+        video=str(video), match_type=match_type, detector=detector.name, device=getattr(detector, "device", "n/a"),
         fps=p.fps, segments=len(segments), frames=sum(frames_per_seg), slots=summaries,
         process_seconds=round(elapsed, 1), video_seconds=round(video_seconds, 2),
         seconds_per_video_second=round(elapsed / video_seconds, 2) if video_seconds else 0.0,
@@ -445,7 +463,7 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     rows = [_Row(t, g, s, tr, x, y, x, y, c, list(b)) for t, g, s, tr, x, y, c, b, f in zip(
         d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
         d["box"], filled, strict=True) if not f]  # detections only; fills are redone
-    summaries = _smooth_and_summarize(rows, prev.frames, Hs, p)
+    summaries = _smooth_and_summarize(rows, prev.frames, Hs, p, slots_for(prev.match_type))
     _write_rows(rows, out_dir)
     result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
                                      "frame_width": frame_size[0],
@@ -454,8 +472,20 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     return result
 
 
+def _pick_order(trackers: dict, t: float, xy: np.ndarray) -> list[str]:
+    """Who picks a detection first this frame: trackers following someone, closest
+    candidate first (two partners in one half must not swap), then the ones acquiring."""
+    def key(s: str) -> float:
+        tr = trackers[s]
+        if not tr.tracking(t) or not len(xy):
+            return np.inf
+        mine = tr.on_my_side(xy)
+        return float(np.linalg.norm(xy[mine] - tr.last_xy, axis=1).min()) if mine.any() else np.inf
+    return sorted(trackers, key=key)
+
+
 def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
-                          p: PlayerParams) -> list[SlotSummary]:
+                          p: PlayerParams, slots: tuple[str, ...] = SLOTS) -> list[SlotSummary]:
     """Per (segment, player): drop foot points hidden behind the other player, foot points
     with the lift, jumps bridged, short gaps filled, then smoothed. Updates rows in place
     (x, y, airborne, hidden) and appends filled rows; measures distance."""
@@ -468,7 +498,7 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
             others = [np.asarray(o.box) for o in group if o is not r]
             r.hidden = feet_hidden(np.asarray(r.box), others)
     summaries = []
-    for s in SLOTS:
+    for s in slots:
         dist = secs = 0.0
         tracks = air_n = hid_n = fill_n = 0
         for k, H in enumerate(Hs):
@@ -551,7 +581,10 @@ def _write_rows(rows: list[_Row], out_dir: Path) -> None:
 # Debug drawing
 
 # BGR. Not yellow: that is the shuttle in the overlay.
-_SLOT_COLOR = {"near": (0, 140, 255), "far": (255, 170, 40)}  # orange, blue
+_SLOT_COLOR = {"near": (0, 140, 255), "far": (255, 170, 40),  # orange, blue
+               # doubles: the near pair orange and red, the far pair blue and violet
+               "near_1": (0, 140, 255), "near_2": (60, 60, 235),
+               "far_1": (255, 170, 40), "far_2": (220, 90, 200)}
 
 
 def minimap(trails: dict[str, list[tuple[float, float]]], scale: float = 22.0,

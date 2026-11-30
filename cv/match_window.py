@@ -15,10 +15,15 @@ from pathlib import Path
 FILE = "match.json"
 
 
+MATCH_TYPES = ("singles", "doubles")
+
+
 @dataclass
 class MatchWindow:
     start_s: float = 0.0
     end_s: float | None = None  # None: to the end of the video
+    # singles: one player per half of the court; doubles: two (players stage, stats)
+    match_type: str = "singles"
 
     def clip(self, a: float, b: float) -> tuple[float, float] | None:
         """The part of [a, b) inside the window, or None if there is none."""
@@ -34,4 +39,5 @@ def load(out_dir: Path) -> MatchWindow:
     path = out_dir / FILE
     if not path.exists():
         return MatchWindow()
-    return MatchWindow(**json.loads(path.read_text()))
+    d = json.loads(path.read_text())
+    return MatchWindow(**{k: v for k, v in d.items() if k in MatchWindow.__dataclass_fields__})

@@ -353,3 +353,24 @@ def test_tracker_follows_a_jump_by_box_overlap_but_not_for_long():
     # back on the court: followed normally again
     assert tr.update(k / 15, np.array([[4.0, 11.2]]), conf, set(), box) == 0
     assert tr.outside_since is None
+
+
+def test_doubles_two_trackers_per_half_keep_their_partner():
+    p = st.PlayerParams()
+    trackers = {s: st.SlotTracker(s, p) for s in st.slots_for("doubles")}
+    assert st.side_of("near_2") == "near" and st.slots_for("singles") == ("near", "far")
+    conf = np.full(4, 0.9)
+    # two near players 1.5 m apart, two far players
+    pos = np.array([[2.0, 3.0], [3.5, 3.2], [2.0, 10.0], [4.0, 10.5]])
+    got = {}
+    for t in (0.0, 1 / 15, 2 / 15):
+        xy = pos + (t * 15) * np.array([[0.1, 0], [-0.1, 0], [0, 0.1], [0, -0.1]])  # partners move
+        taken: set[int] = set()
+        for s in st._pick_order(trackers, t, xy):
+            i = trackers[s].update(t, xy, conf, taken)
+            if i is not None:
+                taken.add(i)
+                got.setdefault(s, []).append(int(i))
+    # each slot keeps one person, both halves have two, nobody is taken twice
+    assert all(len(set(v)) == 1 for v in got.values()) and len(got) == 4
+    assert {st.side_of(s) for s, v in got.items() if v[0] in (0, 1)} == {"near"}
