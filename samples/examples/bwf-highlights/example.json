@@ -1,0 +1,16 @@
+{
+ "name": "bwf-highlights",
+ "title": "BWF highlights, Shi Yu Qi vs Kodai Naraoka (80 s, broadcast)",
+ "url": "https://youtu.be/dJsE8rE8cbo",
+ "clip": null,
+ "match_type": "singles",
+ "window": null,
+ "files": [
+  "calibration.json",
+  "feet_labels.json",
+  "edits.json"
+ ],
+ "notes": "Clip 1: first working sample, camera high behind the court, 6 highlight edits. Hand-clicked feet (feet_labels.json): players-eval.",
+ "metrics": {},
+ "saved": "2026-11-30"
+}

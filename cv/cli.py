@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Annotated
 
@@ -664,6 +665,79 @@ def synth(
     for s in truth:
         typer.echo(f"  {s.start_t:5.2f} - {s.end_t:5.2f}s  {s.kind}")
     typer.echo(f"wrote {path}")
+
+
+@app.command("examples")
+def examples_list() -> None:
+    """The saved examples (samples/examples): link, section, window, last accuracy."""
+    import examples as exm
+
+    for ex in exm.all_examples():
+        clip = ex.get("clip")
+        w = ex.get("window") or {}
+        end = w.get("end_s")
+        span = f"{w.get('start_s', 0):g}s-{f'{end:g}s' if end is not None else 'end'}" if w else "whole"
+        typer.echo(f"{ex['name']:<18} {ex.get('match_type', 'singles'):<8} {ex['url']}"
+                   + (f"  section {clip['start_s']:g}-{clip['end_s']:g}s" if clip else "")
+                   + f"  window {span}")
+        if ex.get("notes"):
+            typer.echo(f"{'':<18} {ex['notes']}")
+
+
+@app.command("example-setup")
+def example_setup(
+    name: Annotated[str, typer.Argument(help="Example name (see `examples`)")],
+    out: Annotated[Path | None, typer.Option("--out", help="Folder (default: the web app's api/data/ex<name>)")] = None,
+    process: Annotated[bool, typer.Option(help="Also run every stage (slow on a CPU)")] = False,
+) -> None:
+    """Set an example up on this machine: video (local copy or downloaded from its link),
+    the saved court points, window, players and labels; then ingest (and process)."""
+    import examples as exm
+
+    dest = out or Path(__file__).resolve().parent.parent / "api" / "data" / exm.folder_id(name)
+    ex = exm.load(name)
+    found = re.search(r"(?:v=|youtu\.be/)([\w-]{11})", ex["url"])
+    vid = found.group(1) if found else None  # the YouTube id: a local samples/bwf copy?
+    try:
+        video = exm.setup(name, dest, vid)
+    except ValueError as e:
+        raise typer.BadParameter(str(e)) from e
+    typer.echo(f"video {video}")
+    ingest(video, dest)
+    if process:
+        run(video, dest)
+    typer.echo(f"ready: {dest} (open the web app, or: cli run {video} --out {dest})")
+
+
+@app.command("example-save")
+def example_save(
+    name: Annotated[str, typer.Argument(help="Example name, e.g. doubles-side")],
+    src: Annotated[Path, typer.Option("--from", help="The match folder (api/data/<id> or cv/runs/<video>)")],
+    url: Annotated[str | None, typer.Option(help="Video link (default: from the folder)")] = None,
+    title: Annotated[str, typer.Option(help="Short description")] = "",
+    clip_start: Annotated[float | None, typer.Option(help="The video is a section of the link from this second")] = None,
+    clip_end: Annotated[float | None, typer.Option(help="...to this second")] = None,
+    notes: Annotated[str, typer.Option(help="What this example is for")] = "",
+) -> None:
+    """Save a match's hand-made files (court points, window, players, labels, corrections)
+    as an example in samples/examples, to set it up again anywhere with example-setup."""
+    import examples as exm
+
+    if url is None:
+        for f in ("source.json", "meta.json"):
+            if (src / f).exists() and json.loads((src / f).read_text()).get("url"):
+                url = json.loads((src / f).read_text())["url"]
+                break
+    if not url:
+        raise typer.BadParameter("give --url: the folder does not say where the video came from")
+    clip = (clip_start, clip_end) if clip_start is not None and clip_end is not None else None
+    hits_eval = src / "hits_eval.json"
+    metrics = {}
+    if hits_eval.exists():
+        e = json.loads(hits_eval.read_text())
+        metrics = {k: e[k] for k in ("strokes", "recall", "precision", "rallies_true", "rally_starts_matched") if k in e}
+    out = exm.save(name, src, url, title, clip, notes, metrics or None)
+    typer.echo(f"saved -> {out}")
 
 
 @app.command()

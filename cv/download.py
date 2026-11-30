@@ -31,7 +31,9 @@ def is_youtube(url: str) -> bool:
     return u.scheme in ("http", "https") and (u.hostname or "").lower() in YOUTUBE_HOSTS
 
 
-def download(url: str, out_dir: Path) -> Path:
+def download(url: str, out_dir: Path, section: tuple[float, float] | None = None) -> Path:
+    """section: only this part of the video (start_s, end_s), cut exactly (needs ffmpeg;
+    re-encodes at the cut points). Times in the saved file then start at 0."""
     if not is_youtube(url):
         raise ValueError("only YouTube links are supported")
     import yt_dlp
@@ -40,6 +42,9 @@ def download(url: str, out_dir: Path) -> Path:
     opts = {"format": FORMAT, "outtmpl": str(out_dir / "video.%(ext)s"), "noplaylist": True,
             "quiet": True, "no_warnings": True, "noprogress": True,
             "match_filter": yt_dlp.utils.match_filter_func(f"duration <= {MAX_DURATION_S}")}
+    if section is not None:
+        opts["download_ranges"] = yt_dlp.utils.download_range_func(None, [section])
+        opts["force_keyframes_at_cuts"] = True
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
         if info is None:
@@ -50,5 +55,6 @@ def download(url: str, out_dir: Path) -> Path:
     (out_dir / "source.json").write_text(json.dumps(
         {"url": url, "id": info.get("id"), "title": info.get("title"),
          "duration_s": info.get("duration"), "height": info.get("height"),
-         "vcodec": info.get("vcodec")}, indent=1))
+         "vcodec": info.get("vcodec"),
+         "section": list(section) if section else None}, indent=1))
     return path

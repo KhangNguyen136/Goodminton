@@ -1,0 +1,1800 @@
+{
+ "video": "boQC4J4E1ZQ",
+ "match_id": 13,
+ "clip_start_s": 594,
+ "clip_end_s": 894,
+ "fps": 25.0,
+ "homography_720": [
+  [
+   137.14710813277938,
+   31.061731322183906,
+   218.0
+  ],
+  [
+   0.3286564712551399,
+   -12.350866283621869,
+   682.4000244140625
+  ],
+  [
+   0.0005298231481951861,
+   0.046982554139259065,
+   1.0
+  ]
+ ],
+ "rallies": [
+  {
+   "set": 1,
+   "rally": 1,
+   "start_t": 60.56,
+   "end_t": 72.32,
+   "score_a": 0,
+   "score_b": 1,
+   "winner": "B",
+   "end_reason": "out",
+   "server": "A",
+   "strokes": [
+    {
+     "t": 60.56,
+     "frame": 16364,
+     "ball_round": 1,
+     "player": "A",
+     "shot": "short_service",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.941,
+      9.544
+     ],
+     "opponent_xy": [
+      4.172,
+      2.731
+     ],
+     "hit_xy": null,
+     "landing_xy": [
+      3.739,
+      5.165
+     ],
+     "player_px": [
+      633.0,
+      390.0
+     ],
+     "opponent_px": [
+      774.0,
+      575.0
+     ]
+    },
+    {
+     "t": 61.24,
+     "frame": 16381,
+     "ball_round": 2,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      4.094,
+      4.89
+     ],
+     "opponent_xy": [
+      3.206,
+      9.688
+     ],
+     "hit_xy": [
+      3.739,
+      5.165
+     ],
+     "landing_xy": [
+      5.294,
+      12.68
+     ],
+     "player_px": [
+      756.0,
+      506.0
+     ],
+     "opponent_px": [
+      658.0,
+      387.0
+     ]
+    },
+    {
+     "t": 62.44,
+     "frame": 16411,
+     "ball_round": 3,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.691,
+      12.506
+     ],
+     "opponent_xy": [
+      3.768,
+      2.788
+     ],
+     "hit_xy": [
+      5.294,
+      12.68
+     ],
+     "landing_xy": [
+      4.964,
+      4.422
+     ],
+     "player_px": [
+      786.0,
+      333.0
+     ],
+     "opponent_px": [
+      725.0,
+      573.0
+     ]
+    },
+    {
+     "t": 63.16,
+     "frame": 16429,
+     "ball_round": 4,
+     "player": "B",
+     "shot": "net_shot",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.726,
+      3.41
+     ],
+     "opponent_xy": [
+      4.051,
+      11.999
+     ],
+     "hit_xy": [
+      4.964,
+      4.422
+     ],
+     "landing_xy": [
+      5.422,
+      8.371
+     ],
+     "player_px": [
+      836.0,
+      552.0
+     ],
+     "opponent_px": [
+      732.0,
+      342.0
+     ]
+    },
+    {
+     "t": 64.08,
+     "frame": 16452,
+     "ball_round": 5,
+     "player": "A",
+     "shot": "lob",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.999,
+      9.178
+     ],
+     "opponent_xy": [
+      4.337,
+      3.471
+     ],
+     "hit_xy": [
+      5.422,
+      8.371
+     ],
+     "landing_xy": [
+      5.354,
+      0.657
+     ],
+     "player_px": [
+      829.0,
+      398.0
+     ],
+     "opponent_px": [
+      790.0,
+      550.0
+     ]
+    },
+    {
+     "t": 65.4,
+     "frame": 16485,
+     "ball_round": 6,
+     "player": "B",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      5.114,
+      0.42
+     ],
+     "opponent_xy": [
+      3.972,
+      11.035
+     ],
+     "hit_xy": [
+      5.354,
+      0.657
+     ],
+     "landing_xy": [
+      1.224,
+      8.621
+     ],
+     "player_px": [
+      912.0,
+      664.0
+     ],
+     "opponent_px": [
+      727.0,
+      360.0
+     ]
+    },
+    {
+     "t": 66.2,
+     "frame": 16505,
+     "ball_round": 7,
+     "player": "A",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.698,
+      9.398
+     ],
+     "opponent_xy": [
+      4.169,
+      2.034
+     ],
+     "hit_xy": [
+      1.224,
+      8.621
+     ],
+     "landing_xy": [
+      1.125,
+      5.335
+     ],
+     "player_px": [
+      515.0,
+      393.0
+     ],
+     "opponent_px": [
+      777.0,
+      600.0
+     ]
+    },
+    {
+     "t": 67.2,
+     "frame": 16530,
+     "ball_round": 8,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.575,
+      5.023
+     ],
+     "opponent_xy": [
+      2.312,
+      9.684
+     ],
+     "hit_xy": [
+      1.125,
+      5.335
+     ],
+     "landing_xy": [
+      4.544,
+      12.619
+     ],
+     "player_px": [
+      477.0,
+      502.0
+     ],
+     "opponent_px": [
+      574.0,
+      387.0
+     ]
+    },
+    {
+     "t": 68.76,
+     "frame": 16569,
+     "ball_round": 9,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.459,
+      12.849
+     ],
+     "opponent_xy": [
+      3.565,
+      3.08
+     ],
+     "hit_xy": [
+      4.544,
+      12.619
+     ],
+     "landing_xy": [
+      0.942,
+      4.615
+     ],
+     "player_px": [
+      765.0,
+      327.0
+     ],
+     "opponent_px": [
+      700.0,
+      563.0
+     ]
+    },
+    {
+     "t": 69.68,
+     "frame": 16592,
+     "ball_round": 10,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.368,
+      4.384
+     ],
+     "opponent_xy": [
+      2.986,
+      12.049
+     ],
+     "hit_xy": [
+      0.942,
+      4.615
+     ],
+     "landing_xy": [
+      5.206,
+      12.969
+     ],
+     "player_px": [
+      449.0,
+      521.0
+     ],
+     "opponent_px": [
+      639.0,
+      341.0
+     ]
+    },
+    {
+     "t": 71.2,
+     "frame": 16630,
+     "ball_round": 11,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.742,
+      12.62
+     ],
+     "opponent_xy": [
+      3.532,
+      3.11
+     ],
+     "hit_xy": [
+      5.206,
+      12.969
+     ],
+     "landing_xy": [
+      4.577,
+      4.488
+     ],
+     "player_px": [
+      790.0,
+      331.0
+     ],
+     "opponent_px": [
+      696.0,
+      562.0
+     ]
+    },
+    {
+     "t": 71.96,
+     "frame": 16649,
+     "ball_round": 12,
+     "player": "B",
+     "shot": "rush",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.687,
+      3.78
+     ],
+     "opponent_xy": [
+      3.711,
+      11.509
+     ],
+     "hit_xy": [
+      4.577,
+      4.488
+     ],
+     "landing_xy": [
+      3.183,
+      10.825
+     ],
+     "player_px": [
+      829.0,
+      540.0
+     ],
+     "opponent_px": [
+      703.0,
+      351.0
+     ]
+    },
+    {
+     "t": 72.32,
+     "frame": 16658,
+     "ball_round": 13,
+     "player": "A",
+     "shot": "return_net",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.952,
+      11.14
+     ],
+     "opponent_xy": [
+      4.604,
+      4.161
+     ],
+     "hit_xy": [
+      3.183,
+      10.825
+     ],
+     "landing_xy": [
+      0.266,
+      4.317
+     ],
+     "player_px": [
+      725.0,
+      358.0
+     ],
+     "opponent_px": [
+      817.0,
+      528.0
+     ]
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 2,
+   "start_t": 85.92,
+   "end_t": 110.16,
+   "score_a": 0,
+   "score_b": 2,
+   "winner": "B",
+   "end_reason": "landed_in",
+   "server": "B",
+   "strokes": [
+    {
+     "t": 85.92,
+     "frame": 16998,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "short_service",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.861,
+      3.654
+     ],
+     "opponent_xy": [
+      3.886,
+      10.675
+     ],
+     "hit_xy": null,
+     "landing_xy": [
+      3.799,
+      8.945
+     ],
+     "player_px": [
+      617.0,
+      544.0
+     ],
+     "opponent_px": [
+      720.0,
+      367.0
+     ]
+    },
+    {
+     "t": 86.76,
+     "frame": 17019,
+     "ball_round": 2,
+     "player": "A",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.972,
+      9.221
+     ],
+     "opponent_xy": [
+      3.247,
+      3.5
+     ],
+     "hit_xy": [
+      3.799,
+      8.945
+     ],
+     "landing_xy": [
+      4.6,
+      0.562
+     ],
+     "player_px": [
+      731.0,
+      397.0
+     ],
+     "opponent_px": [
+      662.0,
+      549.0
+     ]
+    },
+    {
+     "t": 88.0,
+     "frame": 17050,
+     "ball_round": 3,
+     "player": "B",
+     "shot": "drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.233,
+      0.61
+     ],
+     "opponent_xy": [
+      3.721,
+      10.675
+     ],
+     "hit_xy": [
+      4.6,
+      0.562
+     ],
+     "landing_xy": [
+      1.509,
+      10.363
+     ],
+     "player_px": [
+      793.0,
+      656.0
+     ],
+     "opponent_px": [
+      705.0,
+      367.0
+     ]
+    },
+    {
+     "t": 88.6,
+     "frame": 17065,
+     "ball_round": 4,
+     "player": "A",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.041,
+      10.47
+     ],
+     "opponent_xy": [
+      4.274,
+      0.998
+     ],
+     "hit_xy": [
+      1.509,
+      10.363
+     ],
+     "landing_xy": [
+      1.097,
+      5.126
+     ],
+     "player_px": [
+      643.0,
+      371.0
+     ],
+     "opponent_px": [
+      796.0,
+      640.0
+     ]
+    },
+    {
+     "t": 89.6,
+     "frame": 17090,
+     "ball_round": 5,
+     "player": "B",
+     "shot": "cross_court_net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.472,
+      4.417
+     ],
+     "opponent_xy": [
+      2.266,
+      9.78
+     ],
+     "hit_xy": [
+      1.097,
+      5.126
+     ],
+     "landing_xy": [
+      5.268,
+      8.067
+     ],
+     "player_px": [
+      461.0,
+      520.0
+     ],
+     "opponent_px": [
+      570.0,
+      385.0
+     ]
+    },
+    {
+     "t": 90.64,
+     "frame": 17116,
+     "ball_round": 6,
+     "player": "A",
+     "shot": "lob",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.41,
+      8.588
+     ],
+     "opponent_xy": [
+      3.195,
+      3.841
+     ],
+     "hit_xy": [
+      5.268,
+      8.067
+     ],
+     "landing_xy": [
+      4.607,
+      1.173
+     ],
+     "player_px": [
+      775.0,
+      411.0
+     ],
+     "opponent_px": [
+      656.0,
+      538.0
+     ]
+    },
+    {
+     "t": 91.64,
+     "frame": 17141,
+     "ball_round": 7,
+     "player": "B",
+     "shot": "drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      3.977,
+      1.325
+     ],
+     "opponent_xy": [
+      4.279,
+      10.576
+     ],
+     "hit_xy": [
+      4.607,
+      1.173
+     ],
+     "landing_xy": [
+      1.485,
+      9.073
+     ],
+     "player_px": [
+      756.0,
+      627.0
+     ],
+     "opponent_px": [
+      756.0,
+      369.0
+     ]
+    },
+    {
+     "t": 92.4,
+     "frame": 17160,
+     "ball_round": 8,
+     "player": "A",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.784,
+      9.826
+     ],
+     "opponent_xy": [
+      4.361,
+      1.846
+     ],
+     "hit_xy": [
+      1.485,
+      9.073
+     ],
+     "landing_xy": [
+      1.18,
+      5.693
+     ],
+     "player_px": [
+      525.0,
+      384.0
+     ],
+     "opponent_px": [
+      802.0,
+      607.0
+     ]
+    },
+    {
+     "t": 93.4,
+     "frame": 17185,
+     "ball_round": 9,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.498,
+      5.092
+     ],
+     "opponent_xy": [
+      2.183,
+      9.731
+     ],
+     "hit_xy": [
+      1.18,
+      5.693
+     ],
+     "landing_xy": [
+      1.226,
+      12.374
+     ],
+     "player_px": [
+      469.0,
+      500.0
+     ],
+     "opponent_px": [
+      562.0,
+      386.0
+     ]
+    },
+    {
+     "t": 94.64,
+     "frame": 17216,
+     "ball_round": 10,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": true,
+     "player_xy": [
+      1.822,
+      12.209
+     ],
+     "opponent_xy": [
+      2.708,
+      3.168
+     ],
+     "hit_xy": [
+      1.226,
+      12.374
+     ],
+     "landing_xy": [
+      1.287,
+      2.873
+     ],
+     "player_px": [
+      538.0,
+      338.0
+     ],
+     "opponent_px": [
+      598.0,
+      560.0
+     ]
+    },
+    {
+     "t": 95.28,
+     "frame": 17232,
+     "ball_round": 11,
+     "player": "B",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.156,
+      2.644
+     ],
+     "opponent_xy": [
+      1.946,
+      11.988
+     ],
+     "hit_xy": [
+      1.287,
+      2.873
+     ],
+     "landing_xy": [
+      2.609,
+      8.231
+     ],
+     "player_px": [
+      651.0,
+      578.0
+     ],
+     "opponent_px": [
+      548.0,
+      342.0
+     ]
+    },
+    {
+     "t": 96.24,
+     "frame": 17256,
+     "ball_round": 12,
+     "player": "A",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.651,
+      9.781
+     ],
+     "opponent_xy": [
+      2.874,
+      3.318
+     ],
+     "hit_xy": [
+      2.609,
+      8.231
+     ],
+     "landing_xy": [
+      1.483,
+      0.731
+     ],
+     "player_px": [
+      606.0,
+      385.0
+     ],
+     "opponent_px": [
+      618.0,
+      555.0
+     ]
+    },
+    {
+     "t": 97.64,
+     "frame": 17291,
+     "ball_round": 13,
+     "player": "B",
+     "shot": "wrist_smash",
+     "backhand": false,
+     "around_head": true,
+     "player_xy": [
+      1.962,
+      1.073
+     ],
+     "opponent_xy": [
+      2.855,
+      10.519
+     ],
+     "hit_xy": [
+      1.483,
+      0.731
+     ],
+     "landing_xy": [
+      1.514,
+      10.463
+     ],
+     "player_px": [
+      495.0,
+      637.0
+     ],
+     "opponent_px": [
+      626.0,
+      370.0
+     ]
+    },
+    {
+     "t": 98.12,
+     "frame": 17303,
+     "ball_round": 14,
+     "player": "A",
+     "shot": "cross_court_net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.085,
+      10.57
+     ],
+     "opponent_xy": [
+      1.792,
+      0.974
+     ],
+     "hit_xy": [
+      1.514,
+      10.463
+     ],
+     "landing_xy": [
+      4.768,
+      4.554
+     ],
+     "player_px": [
+      647.0,
+      369.0
+     ],
+     "opponent_px": [
+      472.0,
+      641.0
+     ]
+    },
+    {
+     "t": 99.16,
+     "frame": 17329,
+     "ball_round": 15,
+     "player": "B",
+     "shot": "cross_court_net_shot",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.162,
+      4.032
+     ],
+     "opponent_xy": [
+      3.271,
+      10.877
+     ],
+     "hit_xy": [
+      4.768,
+      4.554
+     ],
+     "landing_xy": [
+      1.412,
+      9.073
+     ],
+     "player_px": [
+      767.0,
+      532.0
+     ],
+     "opponent_px": [
+      664.0,
+      363.0
+     ]
+    },
+    {
+     "t": 100.2,
+     "frame": 17355,
+     "ball_round": 16,
+     "player": "A",
+     "shot": "push",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.132,
+      9.076
+     ],
+     "opponent_xy": [
+      3.341,
+      3.716
+     ],
+     "hit_xy": [
+      1.412,
+      9.073
+     ],
+     "landing_xy": [
+      1.291,
+      2.729
+     ],
+     "player_px": [
+      555.0,
+      400.0
+     ],
+     "opponent_px": [
+      673.0,
+      542.0
+     ]
+    },
+    {
+     "t": 100.72,
+     "frame": 17368,
+     "ball_round": 17,
+     "player": "B",
+     "shot": "defensive_return_drive",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.475,
+      3.109
+     ],
+     "opponent_xy": [
+      2.401,
+      9.542
+     ],
+     "hit_xy": [
+      1.291,
+      2.729
+     ],
+     "landing_xy": [
+      1.125,
+      10.411
+     ],
+     "player_px": [
+      570.0,
+      562.0
+     ],
+     "opponent_px": [
+      582.0,
+      390.0
+     ]
+    },
+    {
+     "t": 101.16,
+     "frame": 17379,
+     "ball_round": 18,
+     "player": "A",
+     "shot": "return_net",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.747,
+      10.418
+     ],
+     "opponent_xy": [
+      1.955,
+      3.108
+     ],
+     "hit_xy": [
+      1.125,
+      10.411
+     ],
+     "landing_xy": [
+      0.927,
+      4.582
+     ],
+     "player_px": [
+      616.0,
+      372.0
+     ],
+     "opponent_px": [
+      508.0,
+      562.0
+     ]
+    },
+    {
+     "t": 102.04,
+     "frame": 17401,
+     "ball_round": 19,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.522,
+      4.583
+     ],
+     "opponent_xy": [
+      2.349,
+      10.267
+     ],
+     "hit_xy": [
+      0.927,
+      4.582
+     ],
+     "landing_xy": [
+      1.411,
+      12.151
+     ],
+     "player_px": [
+      468.0,
+      515.0
+     ],
+     "opponent_px": [
+      579.0,
+      375.0
+     ]
+    },
+    {
+     "t": 103.12,
+     "frame": 17428,
+     "ball_round": 20,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": true,
+     "player_xy": [
+      2.009,
+      12.435
+     ],
+     "opponent_xy": [
+      2.83,
+      2.962
+     ],
+     "hit_xy": [
+      1.411,
+      12.151
+     ],
+     "landing_xy": [
+      1.005,
+      2.7
+     ],
+     "player_px": [
+      555.0,
+      334.0
+     ],
+     "opponent_px": [
+      612.0,
+      567.0
+     ]
+    },
+    {
+     "t": 103.68,
+     "frame": 17442,
+     "ball_round": 21,
+     "player": "B",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.625,
+      3.138
+     ],
+     "opponent_xy": [
+      2.004,
+      12.266
+     ],
+     "hit_xy": [
+      1.005,
+      2.7
+     ],
+     "landing_xy": [
+      1.6,
+      8.314
+     ],
+     "player_px": [
+      588.0,
+      561.0
+     ],
+     "opponent_px": [
+      554.0,
+      337.0
+     ]
+    },
+    {
+     "t": 104.52,
+     "frame": 17463,
+     "ball_round": 22,
+     "player": "A",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.912,
+      8.847
+     ],
+     "opponent_xy": [
+      2.464,
+      2.932
+     ],
+     "hit_xy": [
+      1.6,
+      8.314
+     ],
+     "landing_xy": [
+      0.616,
+      5.873
+     ],
+     "player_px": [
+      533.0,
+      405.0
+     ],
+     "opponent_px": [
+      568.0,
+      568.0
+     ]
+    },
+    {
+     "t": 105.56,
+     "frame": 17489,
+     "ball_round": 23,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.252,
+      5.477
+     ],
+     "opponent_xy": [
+      2.213,
+      9.779
+     ],
+     "hit_xy": [
+      0.616,
+      5.873
+     ],
+     "landing_xy": [
+      4.917,
+      12.851
+     ],
+     "player_px": [
+      445.0,
+      489.0
+     ],
+     "opponent_px": [
+      565.0,
+      385.0
+     ]
+    },
+    {
+     "t": 107.2,
+     "frame": 17530,
+     "ball_round": 24,
+     "player": "A",
+     "shot": "clear",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.775,
+      13.084
+     ],
+     "opponent_xy": [
+      3.297,
+      3.258
+     ],
+     "hit_xy": [
+      4.917,
+      12.851
+     ],
+     "landing_xy": [
+      4.475,
+      1.173
+     ],
+     "player_px": [
+      791.0,
+      323.0
+     ],
+     "opponent_px": [
+      668.0,
+      557.0
+     ]
+    },
+    {
+     "t": 108.64,
+     "frame": 17566,
+     "ball_round": 25,
+     "player": "B",
+     "shot": "smash",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.487,
+      0.974
+     ],
+     "opponent_xy": [
+      3.931,
+      11.244
+     ],
+     "hit_xy": [
+      4.475,
+      1.173
+     ],
+     "landing_xy": [
+      1.313,
+      10.362
+     ],
+     "player_px": [
+      824.0,
+      641.0
+     ],
+     "opponent_px": [
+      723.0,
+      356.0
+     ]
+    },
+    {
+     "t": 109.12,
+     "frame": 17578,
+     "ball_round": 26,
+     "player": "A",
+     "shot": "return_net",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      3.681,
+      10.931
+     ],
+     "opponent_xy": [
+      5.001,
+      0.974
+     ],
+     "hit_xy": [
+      1.313,
+      10.362
+     ],
+     "landing_xy": [
+      1.563,
+      4.92
+     ],
+     "player_px": [
+      701.0,
+      362.0
+     ],
+     "opponent_px": [
+      891.0,
+      641.0
+     ]
+    },
+    {
+     "t": 110.16,
+     "frame": 17604,
+     "ball_round": 27,
+     "player": "B",
+     "shot": "cross_court_net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.107,
+      4.03
+     ],
+     "opponent_xy": [
+      1.885,
+      10.465
+     ],
+     "hit_xy": [
+      1.563,
+      4.92
+     ],
+     "landing_xy": [
+      5.447,
+      8.153
+     ],
+     "player_px": [
+      531.0,
+      532.0
+     ],
+     "opponent_px": [
+      537.0,
+      371.0
+     ]
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 3,
+   "start_t": 151.6,
+   "end_t": 151.6,
+   "score_a": 1,
+   "score_b": 2,
+   "winner": null,
+   "end_reason": null,
+   "server": "B",
+   "strokes": [
+    {
+     "t": 151.6,
+     "frame": 18640,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "unknown",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": null,
+     "opponent_xy": null,
+     "hit_xy": null,
+     "landing_xy": null,
+     "player_px": null,
+     "opponent_px": null
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 4,
+   "start_t": 209.52,
+   "end_t": 217.52,
+   "score_a": 1,
+   "score_b": 3,
+   "winner": "B",
+   "end_reason": "landed_in",
+   "server": "B",
+   "strokes": [
+    {
+     "t": 209.52,
+     "frame": 20088,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "push",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      2.522,
+      4.752
+     ],
+     "opponent_xy": [
+      3.082,
+      11.031
+     ],
+     "hit_xy": null,
+     "landing_xy": [
+      5.041,
+      12.968
+     ],
+     "player_px": [
+      581.0,
+      510.0
+     ],
+     "opponent_px": [
+      647.0,
+      360.0
+     ]
+    },
+    {
+     "t": 210.64,
+     "frame": 20116,
+     "ball_round": 2,
+     "player": "A",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.768,
+      12.678
+     ],
+     "opponent_xy": [
+      3.781,
+      3.379
+     ],
+     "hit_xy": [
+      5.041,
+      12.968
+     ],
+     "landing_xy": [
+      5.163,
+      4.13
+     ],
+     "player_px": [
+      792.0,
+      330.0
+     ],
+     "opponent_px": [
+      725.0,
+      553.0
+     ]
+    },
+    {
+     "t": 211.32,
+     "frame": 20133,
+     "ball_round": 3,
+     "player": "B",
+     "shot": "net_shot",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.551,
+      2.702
+     ],
+     "opponent_xy": [
+      3.567,
+      11.723
+     ],
+     "hit_xy": [
+      5.163,
+      4.13
+     ],
+     "landing_xy": [
+      5.085,
+      9.041
+     ],
+     "player_px": [
+      820.0,
+      576.0
+     ],
+     "opponent_px": [
+      690.0,
+      347.0
+     ]
+    },
+    {
+     "t": 212.16,
+     "frame": 20154,
+     "ball_round": 4,
+     "player": "A",
+     "shot": "push",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.401,
+      10.03
+     ],
+     "opponent_xy": [
+      3.922,
+      3.259
+     ],
+     "hit_xy": [
+      5.085,
+      9.041
+     ],
+     "landing_xy": [
+      5.001,
+      1.274
+     ],
+     "player_px": [
+      769.0,
+      380.0
+     ],
+     "opponent_px": [
+      742.0,
+      557.0
+     ]
+    },
+    {
+     "t": 213.24,
+     "frame": 20181,
+     "ball_round": 5,
+     "player": "B",
+     "shot": "passive_drop",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      4.929,
+      1.453
+     ],
+     "opponent_xy": [
+      3.271,
+      10.775
+     ],
+     "hit_xy": [
+      5.001,
+      1.274
+     ],
+     "landing_xy": [
+      1.349,
+      9.257
+     ],
+     "player_px": [
+      877.0,
+      622.0
+     ],
+     "opponent_px": [
+      664.0,
+      365.0
+     ]
+    },
+    {
+     "t": 214.04,
+     "frame": 20201,
+     "ball_round": 6,
+     "player": "A",
+     "shot": "net_shot",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.822,
+      9.682
+     ],
+     "opponent_xy": [
+      4.086,
+      1.953
+     ],
+     "hit_xy": [
+      1.349,
+      9.257
+     ],
+     "landing_xy": [
+      1.184,
+      6.134
+     ],
+     "player_px": [
+      528.0,
+      387.0
+     ],
+     "opponent_px": [
+      767.0,
+      603.0
+     ]
+    },
+    {
+     "t": 215.08,
+     "frame": 20227,
+     "ball_round": 7,
+     "player": "B",
+     "shot": "lob",
+     "backhand": true,
+     "around_head": false,
+     "player_xy": [
+      1.776,
+      5.478
+     ],
+     "opponent_xy": [
+      2.345,
+      10.022
+     ],
+     "hit_xy": [
+      1.184,
+      6.134
+     ],
+     "landing_xy": [
+      4.149,
+      12.674
+     ],
+     "player_px": [
+      502.0,
+      489.0
+     ],
+     "opponent_px": [
+      578.0,
+      380.0
+     ]
+    },
+    {
+     "t": 216.4,
+     "frame": 20260,
+     "ball_round": 8,
+     "player": "A",
+     "shot": "clear",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      3.387,
+      12.106
+     ],
+     "opponent_xy": [
+      3.33,
+      2.933
+     ],
+     "hit_xy": [
+      4.149,
+      12.674
+     ],
+     "landing_xy": [
+      5.031,
+      1.556
+     ],
+     "player_px": [
+      674.0,
+      340.0
+     ],
+     "opponent_px": [
+      672.0,
+      568.0
+     ]
+    },
+    {
+     "t": 217.52,
+     "frame": 20288,
+     "ball_round": 9,
+     "player": "B",
+     "shot": "smash",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      5.282,
+      1.453
+     ],
+     "opponent_xy": [
+      3.078,
+      11.83
+     ],
+     "hit_xy": [
+      5.031,
+      1.556
+     ],
+     "landing_xy": [
+      5.419,
+      11.733
+     ],
+     "player_px": [
+      922.0,
+      622.0
+     ],
+     "opponent_px": [
+      647.0,
+      345.0
+     ]
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 5,
+   "start_t": 235.96,
+   "end_t": 235.96,
+   "score_a": 1,
+   "score_b": 4,
+   "winner": null,
+   "end_reason": null,
+   "server": "B",
+   "strokes": [
+    {
+     "t": 235.96,
+     "frame": 20749,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "unknown",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": [
+      5.282,
+      1.453
+     ],
+     "opponent_xy": [
+      3.078,
+      11.83
+     ],
+     "hit_xy": null,
+     "landing_xy": [
+      5.419,
+      11.733
+     ],
+     "player_px": [
+      922.0,
+      622.0
+     ],
+     "opponent_px": [
+      647.0,
+      345.0
+     ]
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 6,
+   "start_t": 254.52,
+   "end_t": 254.52,
+   "score_a": 1,
+   "score_b": 5,
+   "winner": null,
+   "end_reason": null,
+   "server": "B",
+   "strokes": [
+    {
+     "t": 254.52,
+     "frame": 21213,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "unknown",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": null,
+     "opponent_xy": null,
+     "hit_xy": null,
+     "landing_xy": null,
+     "player_px": null,
+     "opponent_px": null
+    }
+   ]
+  },
+  {
+   "set": 1,
+   "rally": 7,
+   "start_t": 292.76,
+   "end_t": 292.76,
+   "score_a": 1,
+   "score_b": 6,
+   "winner": null,
+   "end_reason": null,
+   "server": "B",
+   "strokes": [
+    {
+     "t": 292.76,
+     "frame": 22169,
+     "ball_round": 1,
+     "player": "B",
+     "shot": "unknown",
+     "backhand": false,
+     "around_head": false,
+     "player_xy": null,
+     "opponent_xy": null,
+     "hit_xy": null,
+     "landing_xy": null,
+     "player_px": null,
+     "opponent_px": null
+    }
+   ]
+  }
+ ]
+}

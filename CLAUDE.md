@@ -53,6 +53,10 @@ uv run python -m cli hits VIDEO          # hits and rallies (vs ShuttleSet if la
 uv run python -m cli stats VIDEO         # winners from the next serve, score, stats
 uv run python -m cli overlay VIDEO       # overlay.mp4 with trail, hits, panel, minimap
 uv run python -m cli run VIDEO           # everything after calibration, in order
+uv run python -m cli tag-players VIDEO --t T --at P1=U,V:NAME ...   # tag players (roster.json)
+uv run python -m cli video-options VIDEO --trim-gaps   # cut pauses between rallies in the overlay
+uv run python -m cli examples            # saved test matches (samples/examples)
+uv run python -m cli example-setup NAME  # set one up here: video + court, window, players, labels
 ```
 
 Run outputs go to `cv/runs/<video name>/` (git-ignored).
@@ -133,6 +137,12 @@ behind a corner): works end to end; far-court depth is coarse there (distance mo
 too high), touches not yet checked by hand. The cut stage only re-snaps the court a
 little when the view is unchanged (it drifted metres on that video).
 
+Doubles and side views (Dec 1): `cli start --doubles` (or the page) tracks two players
+per half; hit rules use the court geometry, so cameras beside the net work; players can
+be tagged once by clicking them (`roster.py`: colours of shirt and shorts), which
+ignores spectators and keeps each player's identity; stats per tagged player. Saved
+examples with their accuracy: `samples/examples/` and the end of docs/PLAN.md.
+
 Samples: clip 1 `dJsE8rE8cbo` (80 s highlights; hand-clicked feet), clip 2
 `j7_cjmJDYNU` (ShuttleSet match 44, match window from 60 s, `cv/runs/j7_cjmJDYNU`) and
 `boQC4J4E1ZQ` (ShuttleSet match 13, `api/data/47952f4117e0`) with `labels.json` for
@@ -160,7 +170,8 @@ tool and player evaluation), `match_window.py` (user-set match start/end),
 `third_party/tracknetv3`, weights in `cv/weights/`), `stages/shuttle.py`, `stages/hits.py`
 (hits and rallies), `stages/stats.py` (score and stats), `stages/overlay.py`,
 `stages/court_detect.py` (automatic court corners), `edits.py` (user corrections),
-`download.py` (YouTube links, yt-dlp).
+`download.py` (YouTube links, yt-dlp), `roster.py` (tagged players),
+`examples.py` (saved examples).
 
 Decisions waiting for the user and MVP shortcuts are listed in
 [docs/REVIEW.md](docs/REVIEW.md); add to it rather than blocking on a choice.

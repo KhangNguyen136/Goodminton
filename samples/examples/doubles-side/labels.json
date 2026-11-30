@@ -1,0 +1,202 @@
+{
+ "source": "hand",
+ "players": "sides",
+ "saved": 1796052508.3863697,
+ "rallies": [
+  {
+   "start_t": 488.75,
+   "end_t": 493.63,
+   "server": "near",
+   "winner": "far",
+   "over_t": 495.6,
+   "strokes": [
+    {
+     "t": 488.75,
+     "ball_round": 1,
+     "player": "near"
+    },
+    {
+     "t": 489.37,
+     "ball_round": 2,
+     "player": "far"
+    },
+    {
+     "t": 490.17,
+     "ball_round": 3,
+     "player": "near"
+    },
+    {
+     "t": 491.63,
+     "ball_round": 4,
+     "player": "far"
+    },
+    {
+     "t": 492.03,
+     "ball_round": 5,
+     "player": "near"
+    },
+    {
+     "t": 492.73,
+     "ball_round": 6,
+     "player": "far"
+    },
+    {
+     "t": 493.63,
+     "ball_round": 7,
+     "player": "near"
+    }
+   ]
+  },
+  {
+   "start_t": 505.13,
+   "end_t": 508.03,
+   "server": "far",
+   "winner": "near",
+   "over_t": 509.0,
+   "strokes": [
+    {
+     "t": 505.13,
+     "ball_round": 1,
+     "player": "far"
+    },
+    {
+     "t": 505.93,
+     "ball_round": 2,
+     "player": "near"
+    },
+    {
+     "t": 507.1,
+     "ball_round": 3,
+     "player": "far"
+    },
+    {
+     "t": 507.53,
+     "ball_round": 4,
+     "player": "near"
+    },
+    {
+     "t": 508.03,
+     "ball_round": 5,
+     "player": "far"
+    }
+   ]
+  },
+  {
+   "start_t": 513.57,
+   "end_t": 517.03,
+   "server": "near",
+   "winner": "near",
+   "over_t": 518.0,
+   "strokes": [
+    {
+     "t": 513.57,
+     "ball_round": 1,
+     "player": "near"
+    },
+    {
+     "t": 514.33,
+     "ball_round": 2,
+     "player": "far"
+    },
+    {
+     "t": 515.03,
+     "ball_round": 3,
+     "player": "near"
+    },
+    {
+     "t": 516.63,
+     "ball_round": 4,
+     "player": "far"
+    },
+    {
+     "t": 517.03,
+     "ball_round": 5,
+     "player": "near"
+    }
+   ]
+  },
+  {
+   "start_t": 526.43,
+   "end_t": 536.17,
+   "server": "near",
+   "winner": "near",
+   "over_t": 537.3,
+   "strokes": [
+    {
+     "t": 526.43,
+     "ball_round": 1,
+     "player": "near"
+    },
+    {
+     "t": 527.17,
+     "ball_round": 2,
+     "player": "far"
+    },
+    {
+     "t": 528.15,
+     "ball_round": 3,
+     "player": "near"
+    },
+    {
+     "t": 528.7,
+     "ball_round": 4,
+     "player": "far"
+    },
+    {
+     "t": 529.73,
+     "ball_round": 5,
+     "player": "near"
+    },
+    {
+     "t": 530.67,
+     "ball_round": 6,
+     "player": "far"
+    },
+    {
+     "t": 532.43,
+     "ball_round": 7,
+     "player": "near"
+    },
+    {
+     "t": 533.83,
+     "ball_round": 8,
+     "player": "far"
+    },
+    {
+     "t": 534.3,
+     "ball_round": 9,
+     "player": "near"
+    },
+    {
+     "t": 535.37,
+     "ball_round": 10,
+     "player": "far"
+    },
+    {
+     "t": 536.17,
+     "ball_round": 11,
+     "player": "near"
+    }
+   ]
+  },
+  {
+   "start_t": 546.5,
+   "end_t": 547.33,
+   "server": "far",
+   "winner": null,
+   "over_t": null,
+   "strokes": [
+    {
+     "t": 546.5,
+     "ball_round": 1,
+     "player": "far"
+    },
+    {
+     "t": 547.33,
+     "ball_round": 2,
+     "player": "near"
+    }
+   ]
+  }
+ ]
+}

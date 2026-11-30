@@ -245,30 +245,47 @@ First session: build milestone 1 only, from the CLI, on one sample clip. Give Cl
 
 For amateur test clips, until the recording app exists, record them with the phone's normal camera app: main 1x lens, stabilization off, 60 fps, phone fixed in place, and as much of the court in view as possible.
 
-## Status and next steps (Nov 29, 2026)
+## Status and next steps (Dec 1, 2026)
 
-Working end to end on one machine: add a match (file or YouTube link), set when the
-match starts and ends, check or place the court points, process, then the score,
-touches, winning-smash speeds and the overlay video, with rally winners corrected on
-the page. Tested on three broadcast clips (two with ShuttleSet labels) and one amateur
-club video. Details, numbers and shortcuts: docs/REVIEW.md.
+Working end to end on one machine, from the web page or the CLI: add a match (file or
+YouTube link), set when it starts and ends and whether it is singles or doubles, check
+or place the court points (any 4+ visible points; the whole virtual court is drawn and
+points on the wrong line are flagged), tag the players by clicking them (optional,
+recommended for doubles), process, then the score, touches, per-player distance and
+winning smashes, and the overlay video (trail, hits, named players on the floor,
+minimap, score; pauses between rallies can be cut). Rally winners are corrected on the
+page; hits can be labelled by hand on a labelling page to measure accuracy.
+
+Footage covered so far (saved examples in `samples/examples/`, `cli examples`):
+
+| Example | Footage | Hits found / real | Rally winners |
+| --- | --- | --- | --- |
+| bwf-highlights | broadcast, behind the court | all hits checked by eye | from the next serve |
+| shuttleset-m44 | broadcast, ShuttleSet labels | 0.89 / 0.85 | 6 right, 1 wrong, 1 open |
+| shuttleset-m13 | broadcast, ShuttleSet labels | 0.80 / (labels partial) | 2 of 3 |
+| club-singles | amateur, low camera behind a corner | 0.77 / 0.97 | (edit + last rally: confirm) |
+| doubles-side | amateur doubles, phone 0.5x beside the net | 0.83 / 0.93 | 4 of 4 |
+
+Labels of the two amateur clips were made by Claude and need the user's review.
 
 What is weakest, and the next steps in order:
 
-1. **Ground truth for amateur footage.** Everything amateur so far is judged by eye.
-   Record 3 to 5 own matches (tier 1, plus 1 or 2 tier 2) and hand-label rallies,
-   hits and score for two of them (see the checklist above). Without this, accuracy
-   on the target users' videos is unknown.
-2. **Shuttle tracking on amateur footage.** TrackNetV3 was trained on broadcast
-   views; hits are missed when the shuttle is not seen. Measure on the labelled clips,
-   then fine-tune on a few hundred labelled frames (cloud GPU) if needed.
-3. **Score confirmation burden.** The last rally and rallies across highlight edits
-   need the user. Add the even/odd service-court check, let detection and the starting
-   score (scoring rules above).
-4. **Distance moved on low cameras.** Far-court depth is coarse; smooth by depth or
-   report distance with a coverage/accuracy figure.
-5. **Moving camera (tier 3)** and automatic partial-court detection: later, only if
-   the footage people bring needs it.
-6. **Product pieces:** the phone recording app (milestone 8), the live overlay player,
-   and the proper backend (storage, database, queue, GPU worker) once more than one
-   person uses it.
+1. **More amateur footage with labels.** Two amateur clips so far (one singles, one
+   doubles, 39 s and 62 s). Record 3 to 5 of your own matches (behind the court as
+   high as possible, and the usual side view), save them as examples, label two.
+2. **Serve detection.** The first hit of a rally is taken as the serve; missed serves
+   are repaired by rules. A real serve detector (server still in a service court,
+   shuttle dropped below the waist) would make winners, server and touches sturdier,
+   and enable the even/odd service-court check and let detection (scoring rules).
+3. **Shuttle tracking on amateur footage.** Hits are missed where the shuttle is not
+   seen (above the picture, against white walls or boards, 30 fps). Fine-tune
+   TrackNetV3 on a few hundred labelled frames (cloud GPU) once more clips exist.
+4. **Partner identity in the same kit** (colours alone cannot tell them apart) and
+   court-end changes between games (teams switch halves): match players by appearance
+   across ends.
+5. **Distance moved on low cameras** (far-court depth is coarse) and lens distortion
+   for very wide lenses (not needed on the clips so far).
+6. **Speed:** ~10-15 s of CPU per video second; a cloud GPU run or tracking only during
+   rallies before full matches.
+7. **Product pieces:** the phone recording app (milestone 8), the live overlay player,
+   automatic partial-court detection, moving cameras, the proper backend.

@@ -1,0 +1,25 @@
+{
+ "name": "club-singles",
+ "title": "Amateur club singles, low camera behind a corner (0-39 s)",
+ "url": "https://youtu.be/oXOCcyjmTP8",
+ "clip": null,
+ "match_type": "singles",
+ "window": {
+  "start_s": 0.0,
+  "end_s": 39.0
+ },
+ "files": [
+  "calibration.json",
+  "match.json",
+  "labels.json"
+ ],
+ "notes": "Partial court view, camera 0.9 m high. Hit labels by Claude (39 hits, 2 rallies). Tests overheads above the frame, jump following.",
+ "metrics": {
+  "strokes": 39,
+  "recall": 0.7692307692307693,
+  "precision": 0.967741935483871,
+  "rallies_true": 2,
+  "rally_starts_matched": 2
+ },
+ "saved": "2026-11-30"
+}

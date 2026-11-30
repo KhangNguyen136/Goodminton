@@ -33,6 +33,22 @@ uv run python -m cli doctor       # OS, torch, device, weights, videos, calibrat
 Calibrations and labels made on one machine are only on that machine until you pack
 them. Pack `--only runs` after a labelling session and unpack it on the other side.
 
+## Examples (simplest: no zip needed)
+
+The test matches are saved in git as examples (`samples/examples/`: link, section,
+window, court points, players, labels). On a new machine, from `cv/`:
+
+```
+uv run python -m cli examples
+uv run python -m cli example-setup club-singles       # downloads the video, restores the rest
+uv run python -m cli example-setup doubles-side --process
+```
+
+Then start the web app (`cd api; uv run uvicorn app:app --port 8000`): the examples are
+listed as matches. After changing court points, players or labels on one machine, save
+them back with `cli example-save NAME --from ../api/data/<id>` and commit.
+Needs ffmpeg for the ShuttleSet sections (they are cut from longer videos).
+
 ## Mac (Apple Silicon)
 
 Needs macOS 14 (Sonoma) or newer: the locked PyTorch wheel is `macosx_14_0_arm64`.

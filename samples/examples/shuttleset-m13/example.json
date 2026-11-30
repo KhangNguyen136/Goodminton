@@ -1,0 +1,24 @@
+{
+ "name": "shuttleset-m13",
+ "title": "ShuttleSet match 13, 300 s section (broadcast)",
+ "url": "https://youtu.be/boQC4J4E1ZQ",
+ "clip": {
+  "start_s": 594.0,
+  "end_s": 894.0
+ },
+ "match_type": "singles",
+ "window": null,
+ "files": [
+  "calibration.json",
+  "labels.json"
+ ],
+ "notes": "ShuttleSet labels; a long rally with replays. Labels cover only part of the section (precision looks low for that reason).",
+ "metrics": {
+  "strokes": 51,
+  "recall": 0.803921568627451,
+  "precision": 0.43157894736842106,
+  "rallies_true": 5,
+  "rally_starts_matched": 5
+ },
+ "saved": "2026-11-30"
+}

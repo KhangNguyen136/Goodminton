@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "frame_width": 1920,
+  "frame_height": 1080,
+  "t": 500.0,
+  "source": "cli",
+  "points": [
+    {
+      "name": "near_short_service__left_doubles",
+      "u": 0.014375,
+      "v": 0.883425925925926
+    },
+    {
+      "name": "far_short_service__left_singles",
+      "u": 0.03786458333333333,
+      "v": 0.7534259259259259
+    },
+    {
+      "name": "near_short_service__left_singles",
+      "u": 0.09114583333333333,
+      "v": 0.8607407407407408
+    },
+    {
+      "name": "far_short_service__center",
+      "u": 0.25442708333333336,
+      "v": 0.7156481481481481
+    },
+    {
+      "name": "near_short_service__center",
+      "u": 0.3773958333333333,
+      "v": 0.7760185185185186
+    },
+    {
+      "name": "near_long_service__center",
+      "u": 0.7118749999999999,
+      "v": 0.9402777777777778
+    },
+    {
+      "name": "far_short_service__right_singles",
+      "u": 0.39375,
+      "v": 0.6912962962962963
+    },
+    {
+      "name": "near_short_service__right_singles",
+      "u": 0.5361458333333334,
+      "v": 0.7289814814814815
+    },
+    {
+      "name": "near_long_service__right_singles",
+      "u": 0.8526041666666667,
+      "v": 0.8128703703703704
+    },
+    {
+      "name": "near_baseline__right_singles",
+      "u": 0.96234375,
+      "v": 0.8418518518518519
+    },
+    {
+      "name": "near_short_service__right_doubles",
+      "u": 0.5577604166666668,
+      "v": 0.7225925925925926
+    },
+    {
+      "name": "near_long_service__right_doubles",
+      "u": 0.87546875,
+      "v": 0.7921296296296296
+    },
+    {
+      "name": "near_baseline__right_doubles",
+      "u": 0.9789583333333333,
+      "v": 0.8148148148148148
+    }
+  ],
+  "homography": [
+    [
+      1480.1282063488454,
+      -67.27944929329732,
+      497.5820157442742
+    ],
+    [
+      400.4531619708551,
+      465.82686434492217,
+      2088.9940874430727
+    ],
+    [
+      0.6712047234553751,
+      0.743892653652533,
+      1.0
+    ]
+  ],
+  "refined": true,
+  "point_rms_px": 11.167837818666836,
+  "court_fit": 0.9344262295081968,
+  "focal_px": 1142.7734598082136,
+  "camera_center_m": [
+    -0.422,
+    -1.081,
+    1.281
+  ],
+  "net_fit": 0.8699186991869918,
+  "net_offset_px": 0.0,
+  "net_height_error_m": -0.0
+}

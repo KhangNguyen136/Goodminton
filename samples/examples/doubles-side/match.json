@@ -1,0 +1,8 @@
+{
+  "start_s": 486.0,
+  "end_s": 548.0,
+  "match_type": "doubles",
+  "trim_gaps": true,
+  "trim_before_s": 1.0,
+  "trim_after_s": 1.0
+}
