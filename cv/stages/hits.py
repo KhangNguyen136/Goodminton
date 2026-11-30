@@ -27,6 +27,8 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
+import court_model as cm
+import geometry as geo
 from stages.calibrate import Calibration
 from stages.players import _load_segments, side_of
 
@@ -275,8 +277,56 @@ def player_in_reach(x: float, y: float, boxes: dict[str, list[float]], p: HitPar
     return best
 
 
+def toward_other_half(H: np.ndarray, box, side: str) -> np.ndarray | None:
+    """Unit image direction, at the player's feet, of moving toward the other half of the
+    court (along the court, toward the net). From behind the near baseline this is up the
+    picture for the near player and down for the far one; from beside the court it is
+    sideways. None where it cannot be measured (feet off the floor plane, behind)."""
+    foot = np.array([[(box[0] + box[2]) / 2, box[3]]], float)
+    P = geo.unproject(H, foot)[0]
+    if not np.isfinite(P).all():
+        return None
+    step = np.array([0.0, 1.0 if side == "near" else -1.0])
+    uv, w = geo.project_w(H, np.array([P, P + step]))
+    if (w <= 0).any() or not np.isfinite(uv).all():
+        return None
+    d = uv[1] - uv[0]
+    n = float(np.linalg.norm(d))
+    return d / n if n > 1e-6 else None
+
+
+def above_frame_side(camera, u_exit: float, u_entry: float, z=(2.0, 8.0)) -> str | None:
+    """Which half a shuttle above the top of the picture is over, from the 3D camera: the
+    points on the lines of sight through the top edge at these columns that are above
+    the court (inside its width, z m high) must all lie on one side of the net."""
+    if camera is None:
+        return None
+    ys = []
+    for u in (u_exit, u_entry):
+        o, d = camera.ray([[u, 0.0]])
+        d = d[0]
+        if abs(d[2]) < 1e-6:
+            return None
+        for h in np.linspace(*z, 13):
+            s_ = (h - o[2]) / d[2]
+            if s_ <= 0:
+                continue
+            q = o + s_ * d
+            if -0.5 <= q[0] <= cm.COURT_WIDTH + 0.5 and -1.0 <= q[1] <= cm.COURT_LENGTH + 1.0:
+                ys.append(q[1])
+    if not ys:
+        return None
+    ys = np.array(ys)
+    if (ys < cm.NET_Y).all():
+        return "near"
+    if (ys > cm.NET_Y).all():
+        return "far"
+    return None
+
+
 def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: list[Hit],
-                     players: dict, k: int, height: float, p: HitParams) -> list[Hit]:
+                     players: dict, k: int, height: float, p: HitParams,
+                     side_for=None) -> list[Hit]:
     """Near-player hits made with the shuttle above the picture (see top_frac). The time
     is the end of the stretch where the near player's box top is at its highest in the
     gap (arm and racket up); the middle of the gap if he is not seen."""
@@ -287,8 +337,6 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
     br = np.nonzero(np.diff(T) > 0.15)[0] + 1
     pieces = [q for q in np.split(np.arange(len(T)), br) if len(q) >= 5]
     pt = np.array(players["t"])
-    near = [i for i, sl in enumerate(players["slot"])
-            if side_of(sl) == "near" and len(players["box"][i]) == 4]
     X = xy[idx, 0]
     out = []
     for A, B in itertools.pairwise(pieces):
@@ -302,12 +350,19 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
             continue
         if Y[b[-1]] <= Y[b].min() + 0.02 * height:  # must come back down
             continue
-        if any(h.player == "near" and 0 <= ta - h.t <= p.own_clear_s for h in seg_hits):
+        # which half it is over: the near one from a low camera behind the court; from
+        # elsewhere (beside the court) from the lines of sight (side_for)
+        side = side_for(float(X[A[-1]]), float(X[B[0]])) if side_for else "near"
+        if side is None:
+            continue
+        if any(h.player == side and 0 <= ta - h.t <= p.own_clear_s for h in seg_hits):
             continue  # his own clear going up
         if any(ta <= h.t <= tb + 0.3 for h in seg_hits):
             continue  # the contact was seen (e.g. the shuttle came back down onto him)
-        sel = [i for i in near if ta + 0.1 <= pt[i] <= tb and players["segment"][i] == k]
-        slot = "near"
+        sel = [i for i, sl in enumerate(players["slot"])
+               if side_of(sl) == side and len(players["box"][i]) == 4
+               and ta + 0.1 <= pt[i] <= tb and players["segment"][i] == k]
+        slot = side
         if sel:
             # doubles: the near player under where the shuttle left and came back
             u = (X[A[-1]] + X[B[0]]) / 2
@@ -327,22 +382,29 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
             x = (bx[0] + bx[2]) / 2
         else:
             th, x = (ta + tb) / 2, float("nan")
-        out.append(Hit(th, k, "near", float(x), 0.0, 0.0, height=-1.0, above_frame=True,
+        out.append(Hit(th, k, side, float(x), 0.0, 0.0, height=-1.0, above_frame=True,
                        slot=slot))
     return out
 
 
 def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParams,
-           frame_h: float | None = None, low_camera: bool = False) -> list[Hit]:
-    """Hits in every segment. low_camera: also look for near-player overheads made with
-    the shuttle above the picture (above_frame_hits)."""
+           frame_h: float | None = None, low_camera: bool = False,
+           seg_size: tuple[int, int] | None = None, camera=None) -> list[Hit]:
+    """Hits in every segment. low_camera: also look for overheads made with the shuttle
+    above the picture (above_frame_hits). seg_size: the frame size of the segments'
+    homographies (for directions on the court); camera: the 3D camera in shuttle pixels
+    (which half an overhead above the picture is over, when not behind the court)."""
+    fh = frame_h if frame_h else width * 9 / 16
+    behind = camera is None or camera.center[1] < 0  # behind the near baseline
     st = np.array(shuttle["t"])
     sg = np.array(shuttle["segment"])
     sxy = np.column_stack([shuttle["x"], shuttle["y"]]).astype(float)
     pt = np.array(players["t"])
     has_box = np.array([len(b) == 4 for b in players["box"]])
     hits: list[Hit] = []
-    for k, (a, b, _) in enumerate(segments):
+    for k, (a, b, H_seg) in enumerate(segments):
+        H_px = (geo.scale_homography(np.asarray(H_seg), seg_size, (width, round(fh)))
+                if seg_size is not None and H_seg is not None else None)
         m = (sg == k) & (st >= a) & (st < b)
         t, xy = st[m], sxy[m]
         if len(t) < 3:
@@ -365,9 +427,21 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
             if dv < p.min_dv_box * bh:
                 continue
             height = (xy[i, 1] - boxes[who][1]) / bh
-            # The near player always sends the shuttle up the image (the far court is above
-            # him from a camera behind him): a shuttle that keeps falling is not his hit.
-            if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
+            # A hit sends the shuttle toward the other half. Measured along the image
+            # direction of "toward the other half" at the hitter's feet (court geometry):
+            # up the picture for the near player from behind the court, sideways from
+            # beside it. Not used where that direction points down the picture (the far
+            # player seen from behind: his lob rises while coming toward the camera).
+            d = toward_other_half(H_px, boxes[who], side_of(who)) if H_px is not None else None
+            if d is None:  # no geometry: the old rule, near player only
+                if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
+                    continue
+            elif d[1] <= 0:  # toward the other half is up the picture (or sideways)
+                if float(np.dot(v_out, d)) < p.min_up_box * bh:
+                    continue
+            # partly down the picture: a rising shuttle works against that, so judge the
+            # sideways part of its motion only
+            elif abs(d[0]) >= 0.5 and v_out[0] * np.sign(d[0]) < p.min_up_box * bh * abs(d[0]):
                 continue
             # A shuttle still rising (up the image) well above the player's head is a clear
             # passing over him towards its top, not a hit: an overhead shot is played on a
@@ -383,8 +457,9 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                         out=gone, height=h_rel, slot=who)
                     for i, kick, _, who, gone, h_rel in suppress(t, good, p.nms_s)]
         if low_camera:
-            seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k,
-                                         frame_h if frame_h else width * 9 / 16, p)
+            side_for = None if behind else (
+                lambda u0, u1: above_frame_side(camera, u0, u1))
+            seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k, fh, p, side_for)
         hits.extend(sorted(seg_hits, key=lambda h: h.t))
     return alternate(hits, p)
 
@@ -505,14 +580,19 @@ def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarra
 
 def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> dict:
     p = params or HitParams()
-    segments, _ = _load_segments(out_dir, calib)
+    segments, seg_size = _load_segments(out_dir, calib)
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
     sj = json.loads((out_dir / "shuttle.json").read_text())
     width = sj["frame_width"]
+    fh = sj.get("frame_height") or width * 9 / 16
     shuttle = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width, p)
     cam = calib.camera_center_m
     low = cam is not None and cam[2] < p.low_camera_m
-    hits = detect(shuttle, players, segments, width, p, sj.get("frame_height"), low)
+    try:  # the 3D camera in shuttle pixels
+        camera = geo.camera_from_homography(calib.H_for(width, round(fh)), (width, round(fh)))
+    except ValueError:
+        camera = None
+    hits = detect(shuttle, players, segments, width, p, fh, low, seg_size, camera)
     seen = sorted((t, x, y) for t, x, y in zip(shuttle["t"], shuttle["x"], shuttle["y"],
                                                 strict=True) if np.isfinite(x))
     seen_t = np.array([q[0] for q in seen])

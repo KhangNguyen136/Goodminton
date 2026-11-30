@@ -529,7 +529,8 @@ def net_fit(img: Image, cam: geo.Camera, *, mask: np.ndarray | None = None,
     mask = mask & (floor == 0)
     uv = cam.project3d(_NET_PTS)
     ok = np.isfinite(uv).all(axis=1)
-    ok &= (uv[:, 0] >= 0) & (uv[:, 0] < width) & (uv[:, 1] >= R) & (uv[:, 1] < height - R)
+    # (rounded below: keep a pixel of room so rounding never steps off the picture)
+    ok &= (uv[:, 0] >= 0) & (uv[:, 0] < width - 1) & (uv[:, 1] >= R) & (uv[:, 1] < height - R - 1)
     if not ok.any():
         return NetFit(0.0, None, 0)
     ij = np.round(uv[ok]).astype(int)

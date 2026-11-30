@@ -234,3 +234,23 @@ def test_trail_is_a_smooth_curve_per_flight_split_at_hits():
     assert np.abs(fl[0].at(t) - true).max() < 5  # the burst does not bend the curve
     # a hit in the middle splits the track into two flights
     assert len(ov.flights(sh, [0.5], 1920)) == 2
+
+
+def test_toward_the_other_half_follows_the_camera_view():
+    import geometry as geo
+
+    # behind the near baseline (broadcast-like): toward far is up the picture for the near
+    # player, down for the far one
+    H_behind = geo.fit_homography(
+        [(0, 0), (6.1, 0), (6.1, 13.4), (0, 13.4)], [(200, 1000), (1700, 1000), (1300, 300), (600, 300)])
+    near_box = [900, 700, 1000, 950]
+    far_box = [920, 300, 960, 390]
+    d = hs.toward_other_half(H_behind, near_box, "near")
+    assert d[1] < -0.9
+    assert hs.toward_other_half(H_behind, far_box, "far")[1] > 0.9
+    # beside the court (net vertical in the picture): sideways for both
+    H_side = geo.fit_homography(
+        [(0, 0), (6.1, 0), (6.1, 13.4), (0, 13.4)], [(100, 700), (300, 1000), (1700, 1000), (1800, 700)])
+    for box, side in (([600, 600, 700, 900], "near"), ([1300, 600, 1400, 900], "far")):
+        d = hs.toward_other_half(H_side, box, side)
+        assert abs(d[0]) > 0.9
