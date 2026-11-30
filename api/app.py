@@ -52,7 +52,7 @@ _cv_download = _cv_module("download")
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
-                "source.json", "labels.json"}
+                "source.json", "labels.json", "roster.json", "roster.png"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -249,7 +249,7 @@ def get_match(match_id: str) -> dict:
         meta["filename"] = src["title"]
     return {**meta, "status": get_status(match_id), "video": read("video.json"),
             "calibration": read("calibration.json"), "window": read("match.json"),
-            "court_guess": read("court_guess.json"),
+            "court_guess": read("court_guess.json"), "roster": read("roster.json"),
             "stats": read("stats.json"),
             "files": sorted(p.name for p in d.iterdir() if p.name in RESULT_FILES)}
 
@@ -371,6 +371,61 @@ def process(match_id: str) -> dict:
         raise HTTPException(409, "calibrate first")
     runner().submit(Job(match_id, "process", [["run", *cli_paths(d)]]))
     return {"queued": "process"}
+
+
+class VideoOptionsIn(BaseModel):
+    trim_gaps: bool = False
+    before_s: float = 1.0
+    after_s: float = 1.0
+
+
+@app.post("/api/matches/{match_id}/video-options")
+def video_options(match_id: str, body: VideoOptionsIn) -> dict:
+    """Overlay video options (cut the pauses between rallies); re-renders the video if the
+    match was processed."""
+    d = folder(match_id)
+    if not (0 <= body.before_s <= 10 and 0 <= body.after_s <= 10):
+        raise HTTPException(400, "keep 0 to 10 s before and after each rally")
+    steps = [["video-options", *cli_paths(d), "--trim-gaps" if body.trim_gaps else "--no-trim-gaps",
+              f"--before={body.before_s}", f"--after={body.after_s}"]]
+    if (d / "stats.json").exists():
+        steps.append(["overlay", *cli_paths(d)])
+    runner().submit(Job(match_id, "video options", steps))
+    return {"queued": "video options"}
+
+
+class TagIn(BaseModel):
+    id: str  # P1..P6
+    u: float  # click, normalized 0..1
+    v: float
+    name: str = ""
+
+
+class RosterIn(BaseModel):
+    t: float
+    players: list[TagIn]
+
+
+@app.post("/api/matches/{match_id}/roster")
+def tag_players(match_id: str, body: RosterIn) -> dict:
+    """Tag the players: a click on each one on the frame at t (the job finds the person
+    under each click and keeps what they look like)."""
+    d = folder(match_id)
+    info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
+    if info is None:
+        raise HTTPException(409, "video not ingested yet")
+    if not (d / "calibration.json").exists():
+        raise HTTPException(409, "check the court first")
+    if not 2 <= len(body.players) <= 6 or len({q.id for q in body.players}) != len(body.players):
+        raise HTTPException(400, "tag 2 to 6 different players")
+    w, h = info["width"], info["height"]
+    ats = []
+    for q in body.players:
+        name = "".join(c for c in q.name if c.isalnum() or c in " -_.")[:20]
+        ats.append(f"--at={q.id}={q.u * w:.1f},{q.v * h:.1f}" + (f":{name}" if name else ""))
+    runner().submit(Job(match_id, "tag players",
+                        [["tag-players", *cli_paths(d), f"--t={body.t}", *ats]]))
+    return {"queued": "tag players"}
 
 
 class WinnerIn(BaseModel):

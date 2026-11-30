@@ -356,6 +356,27 @@ def overlay(
     typer.echo(f"-> {path}")
 
 
+@app.command("video-options")
+def video_options(
+    video: VideoArg,
+    out: OutOpt = None,
+    trim_gaps: Annotated[bool, typer.Option("--trim-gaps/--no-trim-gaps", help="Cut the pauses between rallies from the overlay video")] = False,
+    before: Annotated[float, typer.Option(help="Keep this long (s) before each rally's first hit")] = 1.0,
+    after: Annotated[float, typer.Option(help="Keep this long (s) after each rally's last hit")] = 1.0,
+) -> None:
+    """Options for the overlay video (saved in match.json); rerun `overlay` to apply."""
+    import dataclasses
+
+    import match_window
+
+    out_dir = _out(video, out)
+    w = dataclasses.replace(match_window.load(out_dir), trim_gaps=trim_gaps,
+                            trim_before_s=max(0.0, before), trim_after_s=max(0.0, after))
+    w.save(out_dir)
+    typer.echo(f"trim pauses between rallies: {'on' if trim_gaps else 'off'}"
+               + (f" (keep {w.trim_before_s:.1f}s before, {w.trim_after_s:.1f}s after)" if trim_gaps else ""))
+
+
 @app.command()
 def start(
     video: VideoArg,
@@ -371,8 +392,11 @@ def start(
     out_dir = _out(video, out)
     if end is not None and end <= at:
         raise typer.BadParameter("--end must be after --at")
+    old = match_window.load(out_dir)  # keep the video options
     w = match_window.MatchWindow(start_s=at, end_s=end,
-                                 match_type="doubles" if doubles else "singles")
+                                 match_type="doubles" if doubles else "singles",
+                                 trim_gaps=old.trim_gaps, trim_before_s=old.trim_before_s,
+                                 trim_after_s=old.trim_after_s)
     w.save(out_dir)
     typer.echo(f"{w.match_type}, match window {at:.1f}s to {'end' if end is None else f'{end:.1f}s'} -> "
                f"{out_dir / match_window.FILE}")
@@ -383,6 +407,67 @@ def start(
         secs = sum(b - a for k in kept if k for a, b in [k])
         typer.echo(f"{sum(k is not None for k in kept)} of {len(shots)} main-camera segments "
                    f"inside it, {secs:.1f}s")
+
+
+@app.command("tag-players")
+def tag_players(
+    video: VideoArg,
+    out: OutOpt = None,
+    t: Annotated[float, typer.Option(help="Frame time (s) where every player is visible")] = 0.0,
+    at: Annotated[list[str] | None, typer.Option("--at", help="ID=U,V[:NAME] a click on the player (pixels)")] = None,
+    detector: Annotated[str, typer.Option(help="Person detector")] = "rfdetr-nano",
+) -> None:
+    """Tag the players on one frame (roster.json + roster.png): the detected person under
+    each click, their side of the net and what they look like (shirt, shorts colours)."""
+    import cv2
+    import numpy as np
+
+    import court_model as cm
+    import geometry as geo
+    import roster as ro
+    import video_io
+    from detectors import make_detector
+    from stages.calibrate import draw_label
+
+    out_dir = _out(video, out)
+    cal = _load_calibration(out_dir, None)
+    frame = video_io.read_frame_at(video, t)
+    img = frame.image
+    H = cal.H_for(img.shape[1], img.shape[0])
+    boxes = make_detector(detector).detect(img)
+    players = []
+    for spec in at or []:
+        pid, rest = spec.split("=", 1)
+        uv, _, name = rest.partition(":")
+        u, v = (float(q) for q in uv.split(","))
+        if not len(boxes):
+            raise typer.BadParameter("no people detected on that frame")
+        # the box containing the click (the smallest, if several), else the nearest
+        inside = [i for i, b in enumerate(boxes.xyxy) if b[0] <= u <= b[2] and b[1] <= v <= b[3]]
+        if inside:
+            i = min(inside, key=lambda i: (boxes.xyxy[i][2] - boxes.xyxy[i][0]) * (boxes.xyxy[i][3] - boxes.xyxy[i][1]))
+        else:
+            c = (boxes.xyxy[:, :2] + boxes.xyxy[:, 2:]) / 2
+            i = int(np.argmin(np.hypot(c[:, 0] - u, c[:, 1] - v)))
+        box = [float(q) for q in boxes.xyxy[i]]
+        look = ro.appearance(img, box)
+        if look is None:
+            raise typer.BadParameter(f"{pid}: the player is too small on this frame")
+        feet = geo.unproject(H, [((box[0] + box[2]) / 2, box[3])])[0]
+        players.append(ro.Player(pid, name, cm.side_of_net(feet[1]), box, look.tolist()))
+    team = ro.Roster(frame.t, players)
+    team.save(out_dir)
+    view = img.copy()
+    for q in players:
+        x0, y0, x1, y1 = (int(v) for v in q.box)
+        cv2.rectangle(view, (x0, y0), (x1, y1), (0, 255, 255), 3)
+        draw_label(view, f"{q.label} ({q.side})", (x0, max(30, y0 - 10)), 0.9)
+    cv2.imwrite(str(out_dir / "roster.png"), view)
+    for q in players:
+        others = [ro.distance(np.asarray(q.look), np.asarray(o.look)) for o in players if o is not q]
+        typer.echo(f"  {q.id} {q.name or '':<12} {q.side:<4} box {[int(v) for v in q.box]}  "
+                   f"closest other look {min(others) if others else 1:.2f}")
+    typer.echo(f"{len(players)} players -> {out_dir / ro.FILE}")
 
 
 @app.command("label-feet")

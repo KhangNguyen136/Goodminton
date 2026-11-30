@@ -109,8 +109,25 @@
       <div id="calres" class="row"></div>
     </div>
 
+    <div class="card" id="tagcard">
+      <h2>3. Tag the players</h2>
+      <div class="muted">Pick a moment where every player is visible, then click on each
+        player (P1, P2, ... in turn) and type a name if you like. The players are then
+        recognized by their clothes: people walking past are ignored and each player keeps
+        their own stats. Optional for singles, recommended for doubles.</div>
+      <div class="row">Time (s) <input type="number" id="tt" value="0" step="0.5" min="0">
+        <button id="tload">Show frame</button> <button id="tclear">Clear</button>
+        <button class="primary" id="tsave" disabled>Save players</button>
+        <span class="muted" id="tmsg"></span></div>
+      <div class="row" id="tnames"></div>
+      <div id="tWrap" style="position:relative;display:inline-block;max-width:100%;cursor:crosshair">
+        <img id="tframe" alt="" style="max-width:100%;display:block">
+        <svg id="tpts" style="position:absolute;inset:0;pointer-events:none"></svg></div>
+      <div id="tres"></div>
+    </div>
+
     <div class="card">
-      <h2>3. Process</h2>
+      <h2>4. Process</h2>
       <div class="muted">Players, shuttle, hits, rallies, score and the overlay video. Takes a
         while on a CPU (about 15 s per second of video).</div>
       <div class="row"><button class="primary" id="process">Process match</button></div>
@@ -121,6 +138,11 @@
       <div id="summary" class="muted">Not processed yet.</div>
       <div class="row"><a id="labellink" target="_blank">Label hits by hand</a>
         <span class="muted">(ground truth: every hit and who won each point, to measure accuracy)</span></div>
+      <div class="row"><label><input type="checkbox" id="trim"> Cut the pauses between rallies</label>
+        <span class="muted">keep</span> <input type="number" id="trimb" value="1" step="0.5" min="0" max="10" style="width:60px">
+        <span class="muted">s before and</span> <input type="number" id="trima" value="1" step="0.5" min="0" max="10" style="width:60px">
+        <span class="muted">s after each rally</span> <button id="trimsave">Apply</button>
+        <span class="muted" id="trimmsg"></span></div>
       <video id="overlay" controls class="hidden"></video>
       <h2 style="margin-top:14px">Rallies</h2>
       <div class="muted">The winner comes from who serves next. Where that is unknown, please
@@ -220,6 +242,22 @@ async function refresh() {
     if (!$("frame").src.includes("/frame")) $("frame").src = `/api/matches/${cur}/frame?t=${m.calibration.t}`;
     drawPoints();
   }
+  // video options (from match.json), filled once per match
+  if (m.window && $("trim").dataset.m !== cur) {
+    $("trim").dataset.m = cur;
+    $("trim").checked = !!m.window.trim_gaps;
+    $("trimb").value = m.window.trim_before_s ?? 1; $("trima").value = m.window.trim_after_s ?? 1;
+  }
+  if (!busy && $("trimmsg").textContent.startsWith("re-rendering")) $("trimmsg").textContent = "";
+  // tagged players
+  if (m.window && $("tt").dataset.m !== cur) {
+    $("tt").dataset.m = cur; tags = []; drawTags();
+    $("tt").value = (m.roster ? m.roster.t : (m.window.start_s || 0) + 2).toFixed(1);
+  }
+  $("tres").innerHTML = m.roster ? `<div class="muted">Tagged: ${m.roster.players.map((q) =>
+      `${q.id}${q.name ? " " + q.name : ""} (${q.side})`).join(", ")}. Check the boxes, then process.</div>` +
+      `<img class="result" src="${file("roster.png")}" alt="tagged players">` : "";
+  if (!busy && $("tmsg").textContent.startsWith("finding")) $("tmsg").textContent = "";
   // calibration results
   const cr = $("calres"); cr.innerHTML = "";
   if (m.calibration) {
@@ -262,8 +300,10 @@ function showResults(m) {
     `winner; confirm the others below)</span><br>` +
     `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
     `longest rally ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
-    // one line per tracked player: near/far in singles, near_1 ... far_2 in doubles
-    Object.entries(p).map(([slot, v]) => {
+    // one line per tagged player if tagged, else per tracked slot (near/far, near_1 ...)
+    Object.entries(s.tagged_players || p).map(([slot, v]) => {
+      if (v.name) return `${v.name} (${v.side}): moved ${(v.distance_m || 0).toFixed(0)} m; ` +
+        `${v.winning_shots} winning shots (${v.winning_smashes} smashes)${fast(v)}.<br>`;
       const name = {near: "Near player", far: "Far player"}[slot] ||
         `${slot.startsWith("near") ? "Near" : "Far"} player ${slot.split("_")[1]}`;
       return `${name}: moved ${(v.distance_m || 0).toFixed(0)} m; ` +
@@ -444,6 +484,37 @@ $("calib").onclick = async () => {
   } catch (e) { $("picknote").textContent = e.message; return; }
   refresh();
 };
+// player tagging: clicks on the frame, P1, P2, ... in turn
+let tags = [];
+function drawTags() {
+  const img = $("tframe"), w = img.clientWidth || 1, h = img.clientHeight || 1;
+  $("tpts").setAttribute("viewBox", `0 0 ${w} ${h}`);
+  $("tpts").innerHTML = tags.map((q) =>
+    `<circle cx="${q.u * w}" cy="${q.v * h}" r="9" fill="none" stroke="#ff00ff" stroke-width="3"/>` +
+    `<text x="${q.u * w + 12}" y="${q.v * h - 10}" fill="#ff00ff" font-size="15" font-weight="bold">${q.id}</text>`).join("");
+  $("tnames").innerHTML = tags.map((q, i) =>
+    `<label>${q.id} <input data-i="${i}" value="${q.name.replace(/"/g, "")}" placeholder="name" style="width:110px"></label>`).join(" ");
+  for (const el of $("tnames").querySelectorAll("input")) el.oninput = () => { tags[+el.dataset.i].name = el.value; };
+  $("tsave").disabled = tags.length < 2;
+}
+$("tframe").ondragstart = (e) => e.preventDefault();
+$("tframe").onclick = (e) => {
+  const img = $("tframe");
+  if (tags.length >= 6) return;
+  tags.push({id: `P${tags.length + 1}`, u: e.offsetX / img.clientWidth, v: e.offsetY / img.clientHeight, name: ""});
+  drawTags();
+};
+$("tframe").onload = drawTags;
+$("tload").onclick = () => { $("tframe").src = `/api/matches/${cur}/frame?t=${$("tt").value}`; };
+$("tclear").onclick = () => { tags = []; drawTags(); };
+$("tsave").onclick = async () => {
+  try {
+    await post(`/api/matches/${cur}/roster`, {t: parseFloat($("tt").value), players: tags});
+    $("tmsg").textContent = "finding the players...";
+  } catch (e) { $("tmsg").textContent = e.message; return; }
+  refresh();
+};
+
 function showScrub() {
   $("scrubt").textContent = parseFloat($("scrub").value).toFixed(1);
   $("wframe").src = `/api/matches/${cur}/frame?t=${$("scrub").value}&width=960`;
@@ -463,6 +534,14 @@ $("win").onclick = async () => {
   } catch (e) { $("winmsg").textContent = e.message; return; }
   $("winmsg").textContent = "saved; finding the court...";
   pts = {}; prefilled = null; active = nextActive(); drawPoints();  // a new guess will come
+  refresh();
+};
+$("trimsave").onclick = async () => {
+  try {
+    await post(`/api/matches/${cur}/video-options`, {trim_gaps: $("trim").checked,
+      before_s: parseFloat($("trimb").value) || 0, after_s: parseFloat($("trima").value) || 0});
+    $("trimmsg").textContent = "re-rendering the video...";
+  } catch (e) { $("trimmsg").textContent = e.message; return; }
   refresh();
 };
 $("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };

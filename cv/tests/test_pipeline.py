@@ -57,3 +57,18 @@ def test_whole_chain(tmp_path):
     out = overlay.run(path, tmp_path, calib)
     assert out.stat().st_size > 0
     assert json.loads((tmp_path / "stats.json").read_text())["players"]["near"]["distance_m"] > 0
+
+
+def test_trim_keeps_each_rally_with_margins(tmp_path):
+    import json
+
+    import match_window
+    from stages import overlay as ov
+
+    (tmp_path / "stats.json").write_text(json.dumps({"rallies": [
+        {"start_t": 10.0, "end_t": 20.0}, {"start_t": 21.5, "end_t": 30.0}, {"start_t": 50.0, "end_t": 55.0}]}))
+    w = match_window.MatchWindow()
+    assert ov.keep_spans(tmp_path, w) == []  # off: keep everything
+    w.trim_gaps = True
+    # rallies 1 and 2 are closer than the margins: one span
+    assert ov.keep_spans(tmp_path, w) == [(9.0, 31.0), (49.0, 56.0)]

@@ -163,3 +163,18 @@ def test_hand_labels_saved_for_the_evaluators(client, tmp_path):
     assert client.post(f"/api/matches/{mid}/labels", json=bad).status_code == 400
     assert client.get(f"/api/matches/{mid}/video").status_code == 200
     assert client.get(f"/label?match={mid}").status_code == 200
+
+
+def test_tag_players_queues_the_job(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    body = {"t": 0.5, "players": [{"id": "P1", "u": 0.5, "v": 0.5, "name": "An <b>"},
+                                  {"id": "P2", "u": 0.25, "v": 0.5}]}
+    assert client.post(f"/api/matches/{mid}/roster", json=body).status_code == 409  # no court yet
+    (tmp_path / mid / "calibration.json").write_text("{}")
+    assert client.post(f"/api/matches/{mid}/roster", json=body).status_code == 200
+    job = client.runner.jobs[-1]
+    assert job.steps[0][0] == "tag-players"
+    assert "--at=P1=160.0,90.0:An b" in job.steps[0] and "--at=P2=80.0,90.0" in job.steps[0]
+    one = {"t": 0.5, "players": [{"id": "P1", "u": 0.5, "v": 0.5}]}
+    assert client.post(f"/api/matches/{mid}/roster", json=one).status_code == 400

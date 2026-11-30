@@ -93,6 +93,11 @@ class PlayerParams:
     # (jump_max_s) outside the court + margin: a player passing in front of a seated
     # spectator behind the baseline overlaps them, and the slot must not move onto them.
     follow_iou: float = 0.4
+    # Tagged players (roster.json): a person whose colours are further than
+    # max_look_dist from every tagged player is not a player (a spectator walking past,
+    # an umpire). Same player 0.3-0.55, other people 0.8+ on the doubles clip.
+    max_look_dist: float = 0.7
+    id_window_s: float = 1.0  # player ids are a majority vote over this window
 
 
 def box_iou(a: np.ndarray, b) -> np.ndarray:
@@ -214,6 +219,8 @@ class _Row:
     airborne: bool = False
     hidden: bool = False  # foot point behind a closer player's box
     filled: bool = False  # position filled across a gap, not seen
+    look: list[float] | None = None  # roster.appearance of the box (when tagged players)
+    pid: str = ""  # the tagged player this is (roster ids P1..P4), "" if unknown
 
 
 def crop_box(H: np.ndarray, size: tuple[int, int], margin_m: float, head_room: float
@@ -373,10 +380,12 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
         params: PlayerParams | None = None, debug: bool = True,
         max_seconds: float | None = None) -> PlayersResult:
     import match_window
+    import roster as roster_mod
 
     p = params or PlayerParams()
     segments, seg_size = _load_segments(out_dir, calib)
     match_type = match_window.load(out_dir).match_type
+    team = roster_mod.load(out_dir)  # tagged players, if the user tagged them
     slots = slots_for(match_type)
     rows: list[_Row] = []
     frames_per_seg: list[int] = [0] * len(segments)
@@ -407,6 +416,16 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
             for tr in trackers.values():  # a tracked player mid-jump, outside the margin
                 if len(boxes) and tr.following(f.t):
                     keep |= box_iou(boxes.xyxy, tr.last_box) >= p.follow_iou
+            looks = [None] * len(boxes)
+            if team is not None and len(boxes):
+                for j in np.nonzero(keep)[0]:
+                    looks[j] = roster_mod.appearance(img, boxes.xyxy[j])
+                    _, dlook = team.match(looks[j])
+                    following = any(tr.following(f.t) and box_iou(boxes.xyxy[j:j + 1], tr.last_box)[0]
+                                    >= p.follow_iou for tr in trackers.values())
+                    if dlook > p.max_look_dist and not following:
+                        keep[j] = False  # looks like none of the players
+            looks = [looks[j] for j in np.nonzero(keep)[0]] if len(boxes) else []
             kept = PersonBoxes(boxes.xyxy[keep], boxes.conf[keep]) if len(boxes) else boxes
             xy = xy[keep] if len(boxes) else xy
             taken: set[int] = set()
@@ -416,9 +435,11 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
                 if i is not None:
                     taken.add(i)
                     chosen[s] = i
+                    lk = looks[i] if i < len(looks) else None
                     rows.append(_Row(f.t, k, s, trackers[s].track, float(xy[i, 0]),
                                      float(xy[i, 1]), float(xy[i, 0]), float(xy[i, 1]),
-                                     float(kept.conf[i]), [float(v) for v in kept.xyxy[i]]))
+                                     float(kept.conf[i]), [float(v) for v in kept.xyxy[i]],
+                                     look=None if lk is None else lk.tolist()))
                     trails[s].append((float(xy[i, 0]), float(xy[i, 1])))
             if debug:
                 vis = _draw_frame(img, H, boxes, kept, chosen, trails, crop, f.t, k)
@@ -433,6 +454,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     frame_size = size or seg_size
     Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
     summaries = _smooth_and_summarize(rows, sum(frames_per_seg), Hs, p, slots)
+    if team is not None:
+        assign_ids(rows, team, p)
     _write_rows(rows, out_dir)
     result = PlayersResult(
         video=str(video), match_type=match_type, detector=detector.name, device=getattr(detector, "device", "n/a"),
@@ -460,10 +483,17 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
     d = pq.read_table(out_dir / "players.parquet").to_pydict()
     filled = d.get("filled") or [False] * len(d["t"])
-    rows = [_Row(t, g, s, tr, x, y, x, y, c, list(b)) for t, g, s, tr, x, y, c, b, f in zip(
-        d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
-        d["box"], filled, strict=True) if not f]  # detections only; fills are redone
+    looks = d.get("look") or [[]] * len(d["t"])
+    rows = [_Row(t, g, s, tr, x, y, x, y, c, list(b), look=list(lk) or None)
+            for t, g, s, tr, x, y, c, b, f, lk in zip(
+                d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
+                d["box"], filled, looks, strict=True) if not f]  # detections only; fills redone
     summaries = _smooth_and_summarize(rows, prev.frames, Hs, p, slots_for(prev.match_type))
+    import roster as roster_mod
+
+    team = roster_mod.load(out_dir)
+    if team is not None:
+        assign_ids(rows, team, p)
     _write_rows(rows, out_dir)
     result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
                                      "frame_width": frame_size[0],
@@ -562,6 +592,41 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
     return summaries
 
 
+def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
+    """Which tagged player each row is. Per frame, the people seen are matched to the
+    tagged players by colours (optimal assignment, one person per player); then per
+    tracked slot a majority vote over id_window_s smooths single-frame mistakes (a box
+    cut by the net, a blur). Filled rows take the id of the slot around them."""
+    from scipy.optimize import linear_sum_assignment
+
+    import roster as roster_mod
+
+    looks = team.looks()
+    ids = [q.id for q in team.players]
+    by_frame: dict[tuple[int, float], list[_Row]] = {}
+    for r in rows:
+        if r.look is not None and not r.filled:
+            by_frame.setdefault((r.segment, round(r.t, 4)), []).append(r)
+    raw: dict[int, str] = {}
+    for group in by_frame.values():
+        cost = np.array([[roster_mod.distance(np.asarray(r.look, np.float32), q) for q in looks]
+                         for r in group])
+        ri, ci = linear_sum_assignment(cost)
+        for a, b in zip(ri, ci, strict=True):
+            if cost[a, b] <= p.max_look_dist:
+                raw[id(group[a])] = ids[b]
+    for slot in {r.slot for r in rows}:
+        mine = sorted((r for r in rows if r.slot == slot), key=lambda r: r.t)
+        tm = np.array([r.t for r in mine])
+        for i, r in enumerate(mine):
+            near = [raw[id(q)] for q in mine[max(0, np.searchsorted(tm, r.t - p.id_window_s)):
+                                             np.searchsorted(tm, r.t + p.id_window_s, "right")]
+                    if id(q) in raw and q.track == r.track]
+            if near:
+                vals, counts = np.unique(near, return_counts=True)
+                r.pid = str(vals[int(np.argmax(counts))])
+
+
 def _write_rows(rows: list[_Row], out_dir: Path) -> None:
     table = pa.table({
         "t": [r.t for r in rows], "segment": [r.segment for r in rows],
@@ -573,6 +638,8 @@ def _write_rows(rows: list[_Row], out_dir: Path) -> None:
         "airborne": [r.airborne for r in rows],
         "hidden": [r.hidden for r in rows],
         "filled": [r.filled for r in rows],
+        "pid": [r.pid for r in rows],
+        "look": pa.array([r.look or [] for r in rows], type=pa.list_(pa.float32())),
     })
     pq.write_table(table, out_dir / "players.parquet")
 

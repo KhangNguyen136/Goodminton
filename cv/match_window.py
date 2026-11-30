@@ -24,6 +24,11 @@ class MatchWindow:
     end_s: float | None = None  # None: to the end of the video
     # singles: one player per half of the court; doubles: two (players stage, stats)
     match_type: str = "singles"
+    # overlay video: cut the pauses between rallies, keeping each rally from trim_before_s
+    # before its first hit to trim_after_s after its last
+    trim_gaps: bool = False
+    trim_before_s: float = 1.0
+    trim_after_s: float = 1.0
 
     def clip(self, a: float, b: float) -> tuple[float, float] | None:
         """The part of [a, b) inside the window, or None if there is none."""

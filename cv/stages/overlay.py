@@ -97,7 +97,13 @@ def player_at_time(rows: dict, t: float, max_gap: float = 0.15):
     return None
 
 
-def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float) -> None:
+# tagged players P1..P4: one colour each (BGR, not yellow: the shuttle)
+PID_COLOR = {"P1": (0, 140, 255), "P2": (60, 60, 235), "P3": (255, 170, 40),
+             "P4": (220, 90, 200), "P5": (80, 200, 80), "P6": (200, 200, 200)}
+
+
+def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float,
+                        names: dict | None = None) -> None:
     """Each player's position as a circle painted on the court floor (it shrinks and
     flattens with perspective, like the court lines), a dot at the foot point, and the
     last MARK_TRAIL_S of their path on the floor. A position filled across a gap (player
@@ -106,6 +112,12 @@ def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float) -
     outlines = []
     for slot, rows in slots.items():
         color = _SLOT_COLOR[slot]
+        pid = ""
+        if names and "pid" in rows and len(rows["t"]):
+            j = int(np.argmin(np.abs(rows["t"] - t)))
+            if abs(rows["t"][j] - t) <= 0.3:
+                pid = str(rows["pid"][j])
+            color = PID_COLOR.get(pid, (150, 150, 150)) if pid else (150, 150, 150)
         # floor path
         m = (rows["t"] > t - MARK_TRAIL_S) & (rows["t"] <= t) & np.isfinite(rows["x"])
         if m.sum() >= 2:
@@ -125,6 +137,15 @@ def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float) -
         outlines.append((ring, color, 2, True))
         c = geo.project(H, [(x, y)])[0]
         cv2.circle(img, (int(c[0]), int(c[1])), 3, color, -1, cv2.LINE_AA)
+        if pid and names:  # the tagged player's name under the circle
+            text = names.get(pid, pid)
+            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
+            tx = int(np.clip(c[0] - tw / 2, 2, img.shape[1] - tw - 2))
+            ty = int(np.clip(ring[:, 1].max() + th + 8, th + 2, img.shape[0] - 4))
+            # a dark tag with the name in the player's colour (readable on any floor)
+            cv2.rectangle(img, (tx - 5, ty - th - 6), (tx + tw + 5, ty + 6), (25, 25, 25), -1)
+            cv2.rectangle(img, (tx - 5, ty - th - 6), (tx + tw + 5, ty + 6), color, 1)
+            cv2.putText(img, text, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
     cv2.addWeighted(layer, 0.35, img, 0.65, 0, dst=img)
     for pts, color, th, closed in outlines:
         cv2.polylines(img, [pts], closed, color, th, cv2.LINE_AA)
@@ -134,10 +155,30 @@ def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
     return {round(tt, 3): vals for tt, *vals in zip(t, *cols, strict=True)}
 
 
+def keep_spans(out_dir: Path, window) -> list[tuple[float, float]]:
+    """With trim_gaps: the parts of the video to keep, each rally from trim_before_s before
+    its first hit to trim_after_s after its last, overlaps merged. Empty: keep it all."""
+    if not window.trim_gaps:
+        return []
+    rallies = json.loads((out_dir / "stats.json").read_text())["rallies"]
+    spans = sorted((r["start_t"] - window.trim_before_s, r["end_t"] + window.trim_after_s)
+                   for r in rallies)
+    out: list[tuple[float, float]] = []
+    for a, b in spans:
+        if out and a <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], b))
+        else:
+            out.append((a, b))
+    return out
+
+
 def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
         flash_s: float = 0.25, winner_s: float = 3.0) -> Path:
     segments, _ = _load_segments(out_dir, calib)
+    import match_window
     from stages.hits import clean_shuttle
+
+    keep = keep_spans(out_dir, match_window.load(out_dir))
 
     width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
     sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
@@ -153,7 +194,12 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
         slots_rows[slot] = {"t": p_t[idx], "x": np.array([pl["x"][i] for i in idx], float),
                             "y": np.array([pl["y"][i] for i in idx], float),
                             "filled": np.array([bool(filled_col[i]) for i in idx]),
-                            "segment": np.array([pl["segment"][i] for i in idx])}
+                            "segment": np.array([pl["segment"][i] for i in idx]),
+                            "pid": np.array([(pl.get("pid") or [""] * len(p_t))[i] for i in idx])}
+    import roster as ro
+
+    team = ro.load(out_dir)
+    names = {q.id: q.label for q in team.players} if team else {}
     hits = json.loads((out_dir / "hits.json").read_text())["hits"]
     stats = json.loads((out_dir / "stats.json").read_text())
     rallies = stats["rallies"]
@@ -173,6 +219,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
         H_out = None
         for f in video_io.iter_frames(video, start_s=a, end_s=b):
             t = f.t
+            if keep and not any(k0 <= t < k1 for k0, k1 in keep):
+                continue  # a pause between rallies, cut (match.json trim_gaps)
             img = f.image
             s = OUT_W / img.shape[1]
             img = cv2.resize(img, (OUT_W, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
@@ -181,7 +229,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                 if H_out is None:
                     H_out = geo.scale_homography(np.asarray(H_seg), seg_size,
                                                  (img.shape[1], img.shape[0]))
-                draw_player_markers(img, H_out, seg_rows, t)
+                draw_player_markers(img, H_out, seg_rows, t, names)
             # shuttle trail: the fitted flight curves over the last trail_s
             for fl in curves:
                 a_, b_ = max(fl.t0, t - trail_s), min(fl.t1, t)

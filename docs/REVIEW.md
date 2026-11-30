@@ -302,4 +302,27 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     serve rule in casual play. Needs your review.
   - Still open: lens distortion for wide lenses (calibrate with a lens model from the
     court lines); partner identity (shirt colour); 30 fps footage loses fast shuttles.
+- **Tagged players and the rally fixes (Dec 1):**
+  - Serves are still not detected by how they look: a rally's first hit is the serve.
+    Fixed around it: a soft, low tap that hands the shuttle over (at the start of a
+    rally, followed by a pause over 3 s) is not the serve; an inferred hit never bridges
+    two hits more than 4.5 s apart; a missed short serve (a short flight, ~6% of the
+    width from the side) is put back when it clearly starts at a player of the other
+    side. Better later: a real serve detector (server still, shuttle dropped below the
+    waist, in a service court).
+  - Players are tagged once on a frame (page step 3, or `cli tag-players --t T --at
+    P1=U,V:NAME`): the person under each click, their team (side) and their colours
+    (shirt and shorts histograms). In tracking, a person who looks like none of them is
+    ignored (a spectator walking past the camera stole the server's slot at 526 s), and
+    every position gets the tagged player's id by colours (per-frame optimal match, 1 s
+    majority vote), so partners keep their identity when they cross. Per-player
+    distance and winning shots on the page; names on the players in the video.
+    Partners in the same kit are told apart less well (0.71 apart on this clip vs 0.87
+    for different shirts).
+  - Doubles side-view clip, with the user's winner corrections: recall 0.87, precision
+    0.84, rally starts 5 / 5, winners 4 / 4 right (were 2 / 4), touches 7 7, 3 5, 4 5,
+    15 11, 3 2. Singles clips unchanged.
+  - Overlay option "cut the pauses between rallies" (page, `cli video-options
+    --trim-gaps --before 1 --after 1`): keeps each rally from 1 s before its first hit
+    to 1 s after its last. The doubles clip: 62 s -> 33 s.
 

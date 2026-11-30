@@ -41,6 +41,31 @@ SMASH_HEIGHT = -0.1  # hit clearly above the head (box heights above the box top
 SMASH_KMH = 50.0  # and at least this fast on average over its flight
 
 
+def pid_at(players: dict, slot: str, t: float, max_dt: float = 0.3) -> str:
+    """The tagged player (roster id) in a tracked slot at time t, "" if unknown."""
+    pids = players.get("pid")
+    if not pids:
+        return ""
+    best, best_dt = "", max_dt
+    for tt, sl, pid in zip(players["t"], players["slot"], pids, strict=True):
+        if sl == slot and pid and abs(tt - t) <= best_dt:
+            best, best_dt = pid, abs(tt - t)
+    return best
+
+
+def distance_by_pid(players: dict, max_step_s: float = 0.2) -> dict[str, float]:
+    """Metres moved by each tagged player: their smoothed positions in time order, summed
+    over steps no longer than max_step_s (a gap or an id change breaks the path)."""
+    out: dict[str, float] = {}
+    pids = players.get("pid") or []
+    rows = sorted((pid, t, x, y) for pid, t, x, y in zip(
+        pids, players["t"], players["x"], players["y"], strict=True) if pid and np.isfinite(x))
+    for (p0, t0, x0, y0), (p1, t1, x1, y1) in itertools.pairwise(rows):
+        if p0 == p1 and 0 < t1 - t0 <= max_step_s:
+            out[p0] = out.get(p0, 0.0) + float(np.hypot(x1 - x0, y1 - y0))
+    return {k: round(v, 1) for k, v in out.items()}
+
+
 def player_at(players: dict, slot: str, t: float, max_dt: float = 0.15
               ) -> tuple[float, float] | None:
     """Smoothed floor position of a player nearest to time t."""
@@ -126,6 +151,25 @@ def _landing_finder(out_dir: Path, max_flight_s: float = 3.0, max_gap_s: float =
     return find
 
 
+def _tagged(out_dir: Path, players: dict, rallies: list[dict]) -> dict | None:
+    """Per tagged player (roster.json): name, team side, distance, winning shots. None if
+    the players were not tagged."""
+    import roster as ro
+
+    team = ro.load(out_dir)
+    if team is None:
+        return None
+    dist = distance_by_pid(players)
+    out = {}
+    for q in team.players:
+        wins = [r["winning_shot_kmh_est"] for r in rallies if r.get("winning_shot_pid") == q.id]
+        timed = [v for v in wins if v]
+        out[q.id] = {"name": q.label, "side": q.side, "distance_m": dist.get(q.id),
+                     "winning_shots": len(wins), "winning_smashes": len(timed),
+                     "fastest_winning_smash_kmh_est": max(timed) if timed else None}
+    return out
+
+
 def run(out_dir: Path) -> dict:
     hits = json.loads((out_dir / "hits.json").read_text())
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
@@ -182,6 +226,8 @@ def run(out_dir: Path) -> dict:
             "confirmed": why == "confirmed by the user",
             "winning_shot_by": last_p if winner is not None and last_p == winner else None,
             "winning_shot_slot": last_slot if winner is not None and last_p == winner else None,
+            "winning_shot_pid": (pid_at(players, last_slot, last_t) or None)
+            if winner is not None and last_p == winner else None,
             "winning_smash": smash,
             "winning_shot_kmh_est": speed,  # smashes only
             "score_after": dict(score),  # known winners only, from 0-0
@@ -205,6 +251,7 @@ def run(out_dir: Path) -> dict:
                         "winning_shots": len(wins[s]), "winning_smashes": len(timed[s]),
                         "fastest_winning_smash_kmh_est": max(timed[s]) if timed[s] else None}
                     for s in slots},
+        "tagged_players": _tagged(out_dir, players, out_rallies),
         "notes": "smash speed (winning smashes only): hitter to where the shuttle comes down, "
                  "over the flight time; a low estimate of its average speed",
     }

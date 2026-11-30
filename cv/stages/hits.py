@@ -480,6 +480,12 @@ def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:
         if gap < p.double_s or (gap < p.same_player_s and prev.height < p.apex_height):
             out[-1] = h
             continue
+        # a missed hit only inside a rally: two hits further apart than a rally allows
+        # are two rallies (doubles clip: a tap handing the shuttle back, then 5.7 s later
+        # the next rally; an inferred hit between joined them)
+        if gap > 1.5 * p.max_gap_s:  # two flights (a lob each way) fit in 4.5 s
+            out.append(h)
+            continue
         other = "far" if h.player == "near" else "near"
         out.append(Hit((prev.t + h.t) / 2, h.segment, other, float("nan"), float("nan"), 0.0,
                        inferred=True))
@@ -549,6 +555,18 @@ def _trim_handling(r: Rally, p: HitParams) -> None:
     while len(r.hits) > p.min_rally_hits and handling(r.hits[-1]):
         r.hits.pop()
     r.end_t = r.hits[-1].t
+    # the same at the start: a soft low tap (the shuttle handed to the server) followed
+    # by a long pause before the next seen hit is not the serve (doubles clip at 522.2 s:
+    # a tap, 4.2 s, then the serve)
+    while len(r.hits) > p.min_rally_hits and handling(r.hits[0]):
+        nxt = next((h for h in r.hits[1:] if not h.inferred), None)
+        if nxt is None or nxt.t - r.hits[0].t <= p.max_gap_s:
+            break
+        r.hits.pop(0)
+        while r.hits and r.hits[0].inferred:  # inferred only because of the tap
+            r.hits.pop(0)
+    r.start_t = r.hits[0].t
+    r.server = r.hits[0].player
 
 
 def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarray,
@@ -563,11 +581,15 @@ def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarra
         if j >= i or seen_xy is None:
             continue
         moved = float(np.max(np.linalg.norm(seen_xy[j:i + 1] - seen_xy[i], axis=1)))
-        if moved >= p.serve_move_px * width:  # a flight into the first hit: serve missed?
-            other = "far" if first.player == "near" else "near"
+        other = "far" if first.player == "near" else "near"
+        start = nearest_player(players, float(seen_t[j]), *seen_xy[j])
+        # a flight into the first hit: the serve was missed. A long flight, or a short one
+        # (a doubles short serve seen from the side: ~6% of the width) that clearly starts
+        # at a player on the other side.
+        if moved >= p.serve_move_px * width or (
+                moved >= 0.5 * p.serve_move_px * width and start == other):
             # ...only if the flight starts at the other player; starting at the first hitter
             # it is his own serve toss, and the first hit was the serve
-            start = nearest_player(players, float(seen_t[j]), *seen_xy[j])
             if start is not None and start != other:
                 continue
             server = other
