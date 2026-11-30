@@ -191,3 +191,29 @@ def test_shuttle_handed_back_after_the_point_is_not_a_touch():
     # never trimmed below a rally
     two = [hs.Hit(0.0, 0, "near", 0, 0, 0.8, height=0.6), hs.Hit(1.0, 0, "far", 0, 0, 0.8, height=0.6)]
     assert hs.rallies_from_hits(two, p)[0].touches == 2
+
+
+def test_near_overhead_above_the_picture_is_counted_at_the_swing():
+    p = hs.HitParams()
+    H_img = 1080.0
+    # far player's clear rises out through the top (0-0.8 s), comes back down after the
+    # near player's overhead (from 1.7 s)
+    t1 = np.arange(0.0, 0.8, 1 / 30); y1 = 500 - 620 * t1  # 500 -> ~10 px
+    t2 = np.arange(1.7, 2.5, 1 / 30); y2 = 40 + 300 * (t2 - 1.7)
+    t = np.concatenate([t1, t2]); xy = np.column_stack([np.full(len(t), 1400.0), np.concatenate([y1, y2])])
+    vis = np.ones(len(t), bool)
+    # near player's box: arm up (highest top) from 1.33 to 1.53 s
+    pt = np.arange(0.8, 1.7, 1 / 15)
+    tops = np.where((pt > 1.3) & (pt < 1.55), 300.0, 380.0)
+    players = {"t": list(pt), "slot": ["near"] * len(pt), "segment": [0] * len(pt),
+               "box": [[400.0, tp, 600.0, 1000.0] for tp in tops]}
+    far_hit = hs.Hit(0.0, 0, "far", 1400, 500, 2.0)
+    out = hs.above_frame_hits(t, xy, vis, [far_hit], players, 0, H_img, p)
+    assert len(out) == 1 and out[0].player == "near" and out[0].above_frame
+    assert 1.45 <= out[0].t <= 1.55  # the end of the arm-up stretch
+    # his own clear just before it went up: not a new hit
+    own = hs.Hit(0.3, 0, "near", 1400, 400, 2.0)
+    assert hs.above_frame_hits(t, xy, vis, [own], players, 0, H_img, p) == []
+    # the contact seen right after the shuttle comes back: nothing added
+    seen = hs.Hit(1.8, 0, "near", 1400, 60, 2.0)
+    assert hs.above_frame_hits(t, xy, vis, [far_hit, seen], players, 0, H_img, p) == []

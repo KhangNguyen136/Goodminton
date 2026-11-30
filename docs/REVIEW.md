@@ -238,6 +238,18 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   back-court hits where the jump is too high for the 15 fps detections to overlap
   (4.95 s) or lands right on the margin (2.63 s); detecting at a higher rate during
   rallies, or pose, would catch them.
+- **Overheads above the picture (Nov 30, low cameras only):** from a camera 0.9 m high
+  the near player's overheads are hit with the shuttle above the frame. When the
+  shuttle leaves through the top rising and comes back down 0.25-3 s later, the near
+  player hit it in between (above the picture is over the near half from a low camera
+  behind it), unless he hit it himself within 1 s before (his own clear going up) or a
+  hit is seen right after it comes back. The time is the end of the stretch where his
+  box top is highest (arm up; the arm goes up well before the contact). Only when the
+  calibrated camera is under 3 m high: from a broadcast camera (6.8 m) a near lob also
+  leaves the top and came down to the far player (clip 2, 138.1 s: a false hit).
+  Club video: recall 0.67 -> 0.79, precision 0.93 -> 0.94, both rally starts found,
+  touches 28 / 26 and 13 / 13; overhead times 0.06-0.18 s from the labels. Broadcast
+  clips unchanged. Better later: pose (the racket arm) for the exact contact.
 - **Player markers in the overlay (Nov 30):** each player's position is drawn as a
   0.45 m circle painted on the court floor (projected through the homography, so it
   flattens and shrinks with distance, like the lines), a dot at the foot point and the

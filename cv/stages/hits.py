@@ -19,6 +19,7 @@ Outputs:
 
 from __future__ import annotations
 
+import itertools
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -64,6 +65,19 @@ class HitParams:
     lead_in_s: float = 1.5  # missed serve: look back this far from the first hit for the
     lead_gap_s: float = 0.2  # flight into it (no gap longer than this)
     serve_move_px: float = 0.1  # x frame width: a flight, not a shuttle held in the hand
+    # Overheads above the picture (low camera): the shuttle leaves through the top of the
+    # frame rising (top_frac x height) and comes back down after top_gap_min_s to
+    # top_gap_max_s. Above the picture is over the near half from a camera behind it, so
+    # the near player hit it in between, unless he hit it himself just before
+    # (own_clear_s: his own clear going up) or a hit is seen right after it comes back.
+    top_frac: float = 0.08
+    top_gap_min_s: float = 0.25
+    top_gap_max_s: float = 3.0
+    own_clear_s: float = 1.0
+    # ...only from a low camera (calibrated height under this): from a broadcast camera
+    # high behind the court (6.8 m on clip 2) the top of the picture is above the far
+    # court too, and a near player's lob leaving it came down to the far player.
+    low_camera_m: float = 3.0
     # After the point: a player taps the shuttle back to the server from waist height. A
     # rally's trailing hit that is soft (kick at most end_kick) and low (hit at least
     # end_height box heights below the box top) is that handling, not a stroke.
@@ -84,6 +98,7 @@ class Hit:
     serve: bool = False  # the rally's first shot
     inferred: bool = False  # not seen: a hit by this player must have been missed
     added: bool = False  # not detected: a missed serve put back (see rallies_from_hits)
+    above_frame: bool = False  # near-player overhead with the shuttle above the picture
 
 
 @dataclass
@@ -236,8 +251,55 @@ def player_in_reach(x: float, y: float, boxes: dict[str, list[float]], p: HitPar
     return best
 
 
-def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParams
-           ) -> list[Hit]:
+def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: list[Hit],
+                     players: dict, k: int, height: float, p: HitParams) -> list[Hit]:
+    """Near-player hits made with the shuttle above the picture (see top_frac). The time
+    is the end of the stretch where the near player's box top is at its highest in the
+    gap (arm and racket up); the middle of the gap if he is not seen."""
+    idx = np.nonzero(vis)[0]
+    if len(idx) < 10:
+        return []
+    T, Y = t[idx], xy[idx, 1]
+    br = np.nonzero(np.diff(T) > 0.15)[0] + 1
+    pieces = [q for q in np.split(np.arange(len(T)), br) if len(q) >= 5]
+    pt = np.array(players["t"])
+    near = [i for i, sl in enumerate(players["slot"]) if sl == "near" and len(players["box"][i]) == 4]
+    out = []
+    for A, B in itertools.pairwise(pieces):
+        ta, tb = float(T[A[-1]]), float(T[B[0]])
+        if not (p.top_gap_min_s <= tb - ta <= p.top_gap_max_s):
+            continue
+        a = A[T[A] >= ta - 0.3]  # the end of the flight before the gap
+        b = B[T[B] <= tb + 0.4]  # the start of the flight after it
+        # left through the top, rising (judged over 0.3 s: one stray point is common)
+        if Y[a].min() > p.top_frac * height or Y[a[-1]] > Y[a[0]] and Y[a].argmin() < len(a) // 2:
+            continue
+        if Y[b[-1]] <= Y[b].min() + 0.02 * height:  # must come back down
+            continue
+        if any(h.player == "near" and 0 <= ta - h.t <= p.own_clear_s for h in seg_hits):
+            continue  # his own clear going up
+        if any(ta <= h.t <= tb + 0.3 for h in seg_hits):
+            continue  # the contact was seen (e.g. the shuttle came back down onto him)
+        sel = [i for i in near if ta + 0.1 <= pt[i] <= tb and players["segment"][i] == k]
+        if sel:
+            # the arm goes up well before the contact (preparation): take the last moment
+            # the box top is still within 5% of the box height of its highest
+            top = min(players["box"][i][1] for i in sel)
+            bh = float(np.median([players["box"][i][3] - players["box"][i][1] for i in sel]))
+            j = max((i for i in sel if players["box"][i][1] <= top + 0.05 * bh),
+                    key=lambda i: pt[i])
+            th, bx = float(pt[j]), players["box"][j]
+            x = (bx[0] + bx[2]) / 2
+        else:
+            th, x = (ta + tb) / 2, float("nan")
+        out.append(Hit(th, k, "near", float(x), 0.0, 0.0, height=-1.0, above_frame=True))
+    return out
+
+
+def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParams,
+           frame_h: float | None = None, low_camera: bool = False) -> list[Hit]:
+    """Hits in every segment. low_camera: also look for near-player overheads made with
+    the shuttle above the picture (above_frame_hits)."""
     st = np.array(shuttle["t"])
     sg = np.array(shuttle["segment"])
     sxy = np.column_stack([shuttle["x"], shuttle["y"]]).astype(float)
@@ -281,9 +343,12 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
             gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
             if gone >= p.out_box * bh:
                 good.append((i, kick, dv, who, float(gone), float(height)))
-        for i, kick, _, who, gone, height in suppress(t, good, p.nms_s):
-            hits.append(Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), kick,
-                            out=gone, height=height))
+        seg_hits = [Hit(float(t[i]), k, who, float(xy[i, 0]), float(xy[i, 1]), kick, out=gone,
+                        height=h_rel) for i, kick, _, who, gone, h_rel in suppress(t, good, p.nms_s)]
+        if low_camera:
+            seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k,
+                                         frame_h if frame_h else width * 9 / 16, p)
+        hits.extend(sorted(seg_hits, key=lambda h: h.t))
     return alternate(hits, p)
 
 
@@ -404,9 +469,12 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
     p = params or HitParams()
     segments, _ = _load_segments(out_dir, calib)
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
-    width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
+    sj = json.loads((out_dir / "shuttle.json").read_text())
+    width = sj["frame_width"]
     shuttle = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width, p)
-    hits = detect(shuttle, players, segments, width, p)
+    cam = calib.camera_center_m
+    low = cam is not None and cam[2] < p.low_camera_m
+    hits = detect(shuttle, players, segments, width, p, sj.get("frame_height"), low)
     seen = sorted((t, x, y) for t, x, y in zip(shuttle["t"], shuttle["x"], shuttle["y"],
                                                 strict=True) if np.isfinite(x))
     seen_t = np.array([q[0] for q in seen])
