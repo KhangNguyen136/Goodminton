@@ -7,7 +7,8 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",  # file uploads
-    "opencv-python-headless>=4.10",  # frames for the calibration screen
+    "opencv-python-headless>=4.10; sys_platform != 'darwin'",  # frames for the calibration screen
+    "opencv-python-headless>=4.10,<5.1; sys_platform == 'darwin'",  # 5.1 has Mac wheels for macOS 15+ only; on 14 a source build lacks FFmpeg (no .mp4)
 ]
 
 [dependency-groups]

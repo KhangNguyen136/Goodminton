@@ -49,6 +49,12 @@ uv run python -m cli doctor                             # device should say mps
 uv run pytest
 ```
 
+- OpenCV is capped below 5.1 on macOS (`pyproject.toml` in cv/ and api/): 5.1 ships Mac
+  wheels for macOS 15+ only, and on macOS 14 uv falls back to a source build without
+  FFmpeg that cannot write `.mp4` (most tests fail). Check with `cli doctor` and `pytest`.
+- Homebrew has no prebuilt bottles for macOS 14 any more: `brew install ffmpeg` compiles
+  from source (long). ffmpeg is optional: it only re-encodes the overlay to H.264 for the
+  browser.
 - The Apple GPU (`mps`) is picked automatically. `cli.py` sets
   `PYTORCH_ENABLE_MPS_FALLBACK=1`, so an operation MPS lacks runs on the CPU instead of
   failing. Results can differ from the Windows CPU runs in the last decimals; compare
