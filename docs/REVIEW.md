@@ -325,4 +325,13 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   - Overlay option "cut the pauses between rallies" (page, `cli video-options
     --trim-gaps --before 1 --after 1`): keeps each rally from 1 s before its first hit
     to 1 s after its last. The doubles clip: 62 s -> 33 s.
+- **Why the doubles court was off (Dec 1, user's report):** not the lens. I had taken a
+  line of the neighbouring court as this court's right doubles sideline, then dropped
+  the right-side points, so the right half was extrapolated and drifted. Checking line
+  crossings against the real spacing (0, 0.46, 3.05, 5.64, 6.10 m across; 4.72, 0.76,
+  0 m along) identified every line to within 2 px; recalibrated from 13 points: court
+  fit 0.76 -> 0.93, net 1.45 m -> 1.55 m. The page now marks points that disagree with
+  the others in red ("probably on the wrong line") and asks for more spread when all
+  points are near one sideline or one line. Later: do this line identification
+  automatically (it is the step C "partial court detection").
 

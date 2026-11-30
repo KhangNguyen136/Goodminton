@@ -417,6 +417,15 @@ function drawPoints() {
   svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
   let out = "";
   const h = fitH();
+  // points that disagree with the court the others make: probably on the wrong line
+  const bad = new Set();
+  if (h && Object.keys(pts).length >= 5) {
+    for (const [n, [u, v]] of Object.entries(pts)) {
+      const q = project(h, ...COURT.keypoints[n]);
+      if (q && Math.hypot((q[0] - u) * img.naturalWidth, (q[1] - v) * img.naturalHeight)
+          > 0.012 * (img.naturalWidth || 1920)) bad.add(n);
+    }
+  }
   if (h) {  // the whole virtual court, drawn even where it leaves the picture
     const lines = [...COURT.segments, [[0, COURT.net_y], [COURT.width, COURT.net_y]]];
     lines.forEach(([a, b], li) => {
@@ -432,16 +441,25 @@ function drawPoints() {
     });
   }
   for (const [n, [u, v]] of Object.entries(pts)) {
-    const act = n === active, c = act ? "#ffb000" : "#ff00ff";
+    const act = n === active, c = act ? "#ffb000" : bad.has(n) ? "#ff2020" : "#ff00ff";
     out += `<circle cx="${u * w}" cy="${v * hgt}" r="7" fill="none" stroke="${c}" stroke-width="2"/>` +
       `<text x="${u * w + 10}" y="${v * hgt - 8}" fill="${c}" font-size="13">${label(n)}</text>`;
   }
   svg.innerHTML = out;
   drawDiagram();
   const k = Object.keys(pts).length;
+  // spread: points bunched in one part of the court leave the rest guessed
+  const xs = Object.keys(pts).map((n) => COURT.keypoints[n][0]);
+  const ys = Object.keys(pts).map((n) => COURT.keypoints[n][1]);
+  const warn = [];
+  if (bad.size) warn.push(`red point${bad.size > 1 ? "s" : ""} disagree with the others: probably on the wrong line ` +
+    `(a line of the next court?) - drag or remove ${bad.size > 1 ? "them" : "it"}`);
+  if (h && Math.max(...xs) - Math.min(...xs) < 3.0) warn.push("all points are near one sideline: add one near the other sideline");
+  if (h && Math.max(...ys) - Math.min(...ys) < 3.0) warn.push("all points are on one line across the court: add one further along it");
   $("picknote").innerHTML = (active ? `Next click places <b>${label(active)}</b>. ` : "Pick a point on the diagram. ") +
     `${k} placed` + (k >= 4 && !h ? " - <span class='need'>4 of them must not be on one line: add a point on another line</span>"
-                                  : k >= 4 ? " - check the blue court, then press Calibrate" : " (need 4)");
+                                  : k >= 4 ? " - check the blue court, then press Calibrate" : " (need 4)") +
+    warn.map((w) => `<br><span class="need">${w}</span>`).join("");
   $("calib").disabled = !h;
 }
 
