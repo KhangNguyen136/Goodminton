@@ -225,6 +225,19 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     baseline, past the 1.5 m margin, so the detection is dropped (filled), there is no
     box at the hit and the hit is not given to him; (3) the first 6 s are not in a
     rally (the rally started before the clip and its hits there were not chained).
+- **Following a jumping player (Nov 30):** a detection outside court + margin, or past
+  the speed gate, is kept when its box overlaps the tracked player's last box by 40%+
+  (the same person in the air), for at most a jump's length (0.9 s) outside the court,
+  so a player passing in front of a seated spectator does not hand the slot over. Its
+  foot point is not trusted (like a hidden one: filled across), but its box stays, so
+  hits are given to the player. Club video: recall 0.54 -> 0.67, precision 0.88 ->
+  0.93, rally 2 touches 9 -> 12 of 13; far distance unchanged (87 m). Clip 1 unchanged
+  (20 / 27 cm, one track per segment). Clip 2: recall 0.89 same, precision 0.86 ->
+  0.85 (rally 5: 26 touches for 22 labelled, was 24), winners unchanged.
+  Still missed there: the near player's overheads above the frame (5), and two far
+  back-court hits where the jump is too high for the 15 fps detections to overlap
+  (4.95 s) or lands right on the margin (2.63 s); detecting at a higher rate during
+  rallies, or pose, would catch them.
 - **Player markers in the overlay (Nov 30):** each player's position is drawn as a
   0.45 m circle painted on the court floor (projected through the homography, so it
   flattens and shrinks with distance, like the lines), a dot at the foot point and the

@@ -74,6 +74,26 @@ class PlayerParams:
     # from the last position seen to the next; longer gaps stay gaps. See CLAUDE.md.
     hidden_height: float = 0.85
     fill_max_s: float = 1.5
+    # Following a jump. From a low camera even a small jump puts the foot point metres
+    # behind the far baseline (club video: 14-15 m), outside margin_m and the speed
+    # gate, so the player was dropped exactly when hitting. A detection whose box
+    # overlaps the player's last box by at least follow_iou is the same player: it is
+    # kept and accepted whatever its floor position (jumps are bridged afterwards).
+    # Only continues a track; it never starts one; and only for as long as a jump lasts
+    # (jump_max_s) outside the court + margin: a player passing in front of a seated
+    # spectator behind the baseline overlaps them, and the slot must not move onto them.
+    follow_iou: float = 0.4
+
+
+def box_iou(a: np.ndarray, b) -> np.ndarray:
+    """IoU of each box in a (N, 4) with box b (4,)."""
+    if len(a) == 0:
+        return np.zeros(0)
+    x0 = np.maximum(a[:, 0], b[0]); y0 = np.maximum(a[:, 1], b[1])
+    x1 = np.minimum(a[:, 2], b[2]); y1 = np.minimum(a[:, 3], b[3])
+    inter = np.clip(x1 - x0, 0, None) * np.clip(y1 - y0, 0, None)
+    area = (a[:, 2] - a[:, 0]) * (a[:, 3] - a[:, 1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter
+    return np.where(area > 0, inter / np.maximum(area, 1e-9), 0.0)
 
 
 class SlotTracker:
@@ -83,30 +103,56 @@ class SlotTracker:
         self.slot, self.p = slot, p
         self.last_xy: np.ndarray | None = None
         self.last_t = -np.inf
+        self.last_box: np.ndarray | None = None
+        self.outside_since: float | None = None  # following outside court + margin since
         self.track = 0  # increments each time the player is (re)acquired
 
     def on_my_side(self, xy: np.ndarray) -> np.ndarray:
         return xy[:, 1] < cm.NET_Y if self.slot == "near" else xy[:, 1] >= cm.NET_Y
 
-    def update(self, t: float, xy: np.ndarray, conf: np.ndarray, taken: set[int]) -> int | None:
-        """Pick this player's detection among candidates; returns its index or None."""
-        cand = [i for i in np.nonzero(self.on_my_side(xy))[0] if i not in taken]
+    def following(self, t: float) -> bool:
+        """Tracking someone, seen recently enough to follow by box overlap, and not
+        outside the court for longer than a jump."""
+        return (self.last_box is not None and t - self.last_t <= self.p.lost_after_s
+                and (self.outside_since is None
+                     or t - self.outside_since <= self.p.jump_max_s))
+
+    def update(self, t: float, xy: np.ndarray, conf: np.ndarray, taken: set[int],
+               boxes: np.ndarray | None = None) -> int | None:
+        """Pick this player's detection among candidates; returns its index or None.
+        boxes: (N, 4) pixel boxes of the candidates, to follow a jump by box overlap."""
+        # box overlap with the last pick (the time limit outside the court is applied
+        # by the caller, which only offers such boxes while following(t))
+        recent = self.last_box is not None and t - self.last_t <= self.p.lost_after_s
+        iou = box_iou(boxes, self.last_box) if boxes is not None and recent else np.zeros(len(xy))
+        # a jump can carry the foot point over the net line too: the box decides then
+        mine = self.on_my_side(xy) | (iou >= self.p.follow_iou)
+        cand = [i for i in np.nonzero(mine)[0] if i not in taken]
         if not cand:
             return None
         cand = np.array(cand)
         if self.last_xy is not None and t - self.last_t <= self.p.lost_after_s:
             d = np.linalg.norm(xy[cand] - self.last_xy, axis=1)
             gate = self.p.max_speed_mps * (t - self.last_t) + self.p.gate_m
-            ok = d <= gate
+            ok = (d <= gate) | (iou[cand] >= self.p.follow_iou)
             if not ok.any():
                 return None
-            i = int(cand[ok][np.argmin(d[ok] - 0.2 * conf[cand][ok])])
+            # closest in the gate first; a box-overlap-only match (far on the floor:
+            # a jump) ranks by its overlap
+            score = np.where(d[ok] <= gate, d[ok], gate + 1.0 - iou[cand][ok])
+            i = int(cand[ok][np.argmin(score - 0.2 * conf[cand][ok])])
         else:
             inside = np.array([cm.in_court(x, y) for x, y in xy[cand]])
             score = conf[cand] + self.p.in_court_bonus * inside
             i = int(cand[np.argmax(score)])
             self.track += 1
         self.last_xy, self.last_t = xy[i], t
+        if cm.in_court(*xy[i], margin=self.p.margin_m):
+            self.outside_since = None
+        elif self.outside_since is None:
+            self.outside_since = t
+        if boxes is not None:
+            self.last_box = np.asarray(boxes[i], float)
         return i
 
 
@@ -340,12 +386,15 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
             frames_per_seg[k] += 1
             xy = geo.unproject(H, boxes.feet) if len(boxes) else np.zeros((0, 2))
             keep = np.array([cm.in_court(x, y, margin=p.margin_m) for x, y in xy], bool)
+            for tr in trackers.values():  # a tracked player mid-jump, outside the margin
+                if len(boxes) and tr.following(f.t):
+                    keep |= box_iou(boxes.xyxy, tr.last_box) >= p.follow_iou
             kept = PersonBoxes(boxes.xyxy[keep], boxes.conf[keep]) if len(boxes) else boxes
             xy = xy[keep] if len(boxes) else xy
             taken: set[int] = set()
             chosen: dict[str, int] = {}
             for s in SLOTS:
-                i = trackers[s].update(f.t, xy, kept.conf, taken)
+                i = trackers[s].update(f.t, xy, kept.conf, taken, kept.xyxy)
                 if i is not None:
                     taken.add(i)
                     chosen[s] = i
@@ -385,7 +434,7 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     prev = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
     defaults = asdict(PlayerParams())
     detect_keys = ("fps", "margin_m", "crop_margin_m", "crop_head_room", "max_speed_mps",
-                   "gate_m", "lost_after_s", "in_court_bonus")  # these shaped the detection
+                   "gate_m", "lost_after_s", "in_court_bonus", "follow_iou")  # these shaped the detection
     p = params or PlayerParams(**{**defaults, **{k: prev.params[k] for k in detect_keys
                                                  if k in prev.params}})
     segments, seg_size = _load_segments(out_dir, calib)
@@ -433,6 +482,10 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
                 if r.hidden:
                     usual = np.median(hm[np.abs(tm - tm[i]) <= 1.0])
                     r.hidden = bool(hm[i] < p.hidden_height * usual)
+                # kept only by box overlap while jumping (follow_iou): the box is the
+                # player's (hits use it), the foot point is in the air and metres off
+                if not cm.in_court(r.x_raw, r.y_raw, margin=p.margin_m):
+                    r.hidden = True
             seen = [r for r in mine if not r.hidden]
             hid_n += len(mine) - len(seen)
             tracks += len({r.track for r in mine})

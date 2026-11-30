@@ -331,3 +331,25 @@ def test_feet_labels_from_shuttleset_skip_non_main_segments(run_dir, tmp_path):
     lb = data.labels[0]
     near_px = geo.project(truth[0].H, [synthetic.player_positions(lb.t)[0]])[0]
     assert np.allclose(lb.near, near_px, atol=1e-6)  # scaled back to the clip's pixels
+
+
+def test_tracker_follows_a_jump_by_box_overlap_but_not_for_long():
+    p = st.PlayerParams()
+    tr = st.SlotTracker("far", p)
+    conf = np.array([0.9])
+    box = np.array([[1600.0, 540, 1700, 740]])
+    assert tr.update(0.0, np.array([[4.0, 11.0]]), conf, set(), box) == 0
+    # jumping: the foot point maps 4 m further back (past the gate), the box barely moves
+    jump = np.array([[1605.0, 520, 1705, 715]])
+    assert tr.following(1 / 15)
+    assert tr.update(1 / 15, np.array([[4.1, 15.5]]), conf, set(), jump) == 0
+    # still outside the court after longer than a jump: the run loop stops offering it
+    # (a detection outside court + margin is kept only while the tracker is following)
+    k = 2
+    while tr.following(k / 15):
+        assert tr.update(k / 15, np.array([[4.1, 15.5]]), conf, set(), jump) == 0
+        k += 1
+    assert (k - 1) / 15 <= p.jump_max_s + 1 / 15 + 1e-9
+    # back on the court: followed normally again
+    assert tr.update(k / 15, np.array([[4.0, 11.2]]), conf, set(), box) == 0
+    assert tr.outside_since is None

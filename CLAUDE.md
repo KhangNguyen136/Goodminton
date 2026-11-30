@@ -114,8 +114,9 @@ Known issues, to improve later:
   1.5 s stay empty. The hidden-box rule fixes visibly cut-off boxes but showed no
   measurable gain on the 28 clicks. Better: pose keypoints (hips, knees) or appearance
   matching. Matters more for doubles.
-- A jump that maps more than 1.5 m behind the baseline is filtered out by the court
-  margin before the tracker sees it (then filled if short).
+- A jump that maps more than 1.5 m behind the baseline is followed by box overlap
+  (40%+, at most 0.9 s outside the court): the box is kept for hits, the foot point is
+  filled across. Very high jumps (box changes too much at 15 fps) are still lost.
 - Distance moved is sensitive to smoothing; treat it as an estimate.
 
 Milestones 3 to 6 (MVP) are built: shuttle tracking (TrackNetV3, no-overlap mode by
