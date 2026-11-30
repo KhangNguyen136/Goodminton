@@ -334,4 +334,19 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   the others in red ("probably on the wrong line") and asks for more spread when all
   points are near one sideline or one line. Later: do this line identification
   automatically (it is the step C "partial court detection").
+- **Shuttle lost in front of a white board (Dec 1, user's report):** while the real
+  shuttle was invisible against the board, the tracker jumped for 3 frames to a spare
+  shuttle lying by the net post, and the gap model then drew a smooth fake flight from
+  there back to where the real one reappeared (a long line to the near player, and a
+  false hit). Now: a point reached by an impossible jump (a fifth of the picture in one
+  frame) that then sits exactly still, or a spot where the tracker sits still 3+
+  frames at two separate times, is a static object and removed; a gap fill counts only
+  between two real detections. Removing such points also showed that a rally could
+  split when its hits are missed while the shuttle is still flying: a pause now ends a
+  rally only if the shuttle was not flying for most of it (or up to 4.5 s if it was not
+  seen). Doubles clip: precision 0.84 -> 0.93; club video precision 0.94 -> 0.97,
+  touches 25/26 and 13/13; broadcast clips unchanged.
+  Not handled (later if needed): the shuttle invisible against a white background for
+  long (no detection at all): the trail just pauses; a colour/contrast-aware tracker or
+  a flight model (3D) would bridge it.
 

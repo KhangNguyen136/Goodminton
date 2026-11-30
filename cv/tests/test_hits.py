@@ -254,3 +254,18 @@ def test_toward_the_other_half_follows_the_camera_view():
     for box, side in (([600, 600, 700, 900], "near"), ([1300, 600, 1400, 900], "far")):
         d = hs.toward_other_half(H_side, box, side)
         assert abs(d[0]) > 0.9
+
+
+def test_jump_to_a_parked_spot_and_the_fill_from_it_are_removed():
+    # a flight, then the shuttle hidden: the tracker jumps to a shuttle lying on the
+    # floor (exactly still, 3 frames), and the gap model draws a fake flight from there
+    # back to where the real shuttle reappears
+    t = np.arange(0.0, 1.0, 1 / 30)
+    x = 600 - 300 * t; y = 400 + 50 * t
+    inp = np.zeros(len(t), bool)
+    x[15:18], y[15:18] = 1170, 742  # parked
+    x[18:27] = np.linspace(1150, 440, 9); y[18:27] = np.linspace(720, 430, 9); inp[18:27] = True
+    sh = {"t": list(t), "x": list(x), "y": list(y), "segment": [0] * len(t), "inpainted": list(inp)}
+    out = hs.clean_shuttle(sh, 1920)
+    gone = ~np.isfinite(np.array(out["x"], float))
+    assert gone[15:27].all() and not gone[:15].any() and not gone[27:].any()

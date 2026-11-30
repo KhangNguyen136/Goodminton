@@ -200,6 +200,43 @@ def still_points(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
     return still
 
 
+def parked_points(t: np.ndarray, xy: np.ndarray, filled: np.ndarray, width: int,
+                  tol: float = 0.001, min_visits: int = 2, min_frames: int = 3) -> np.ndarray:
+    """Points where the tracker sits on a static object: a spot where it stays exactly
+    still (within tol x width, ~2 px) for min_frames+ frames, at min_visits or more
+    separate times in the clip (repeated video frames make pairs, never threes). Spare
+    shuttles on the floor and lights are such spots; the shuttle in play never stops in
+    mid-air twice at the same place. (Doubles clip: the real shuttle invisible against a
+    white board, the tracker jumped to a shuttle lying by the net post at 535.0 s, and
+    again at 537.5 s.)"""
+    seen = np.isfinite(xy[:, 0]) & ~filled
+    idx = np.nonzero(seen)[0]
+    runs: list[tuple[int, int]] = []  # [first, last] positions in idx of still runs
+    a = 0
+    for b in range(1, len(idx) + 1):
+        if (b < len(idx) and t[idx[b]] - t[idx[b - 1]] <= 0.06
+                and np.linalg.norm(xy[idx[b]] - xy[idx[a]]) <= tol * width):
+            continue
+        if b - a >= min(min_frames, 2 if b - a >= 2 and a > 0 and np.linalg.norm(
+                xy[idx[a]] - xy[idx[a - 1]]) > 0.2 * width else min_frames):
+            runs.append((a, b - 1))
+        a = b
+    out = np.zeros(len(t), bool)
+    for i, (a, b) in enumerate(runs):
+        c = xy[idx[a]]
+        # entered by an impossible jump (a fifth of the picture in one frame) and then
+        # perfectly still: a static object, whatever happens elsewhere
+        if a > 0 and t[idx[a]] - t[idx[a - 1]] <= 0.06 and                 np.linalg.norm(c - xy[idx[a - 1]]) > 0.2 * width:
+            out[idx[a:b + 1]] = True
+            continue
+        visits = sum(1 for j, (a2, b2) in enumerate(runs) if j != i
+                     and abs(t[idx[a2]] - t[idx[a]]) > 0.5
+                     and np.linalg.norm(xy[idx[a2]] - c) <= 3 * tol * width) + 1
+        if visits >= min_visits:
+            out[idx[a:b + 1]] = True
+    return out
+
+
 def clean_shuttle(shuttle: dict, width: int, p: HitParams | None = None) -> dict:
     """shuttle.parquet columns with false detections and still (not in play) points set
     to NaN, per segment. Hits may fall on points filled in by the gap model: the racket
@@ -214,9 +251,26 @@ def clean_shuttle(shuttle: dict, width: int, p: HitParams | None = None) -> dict
         m = np.nonzero(seg == k)[0]
         order = m[np.argsort(t[m])]
         keep = clean_track(t[order], xy[order], width, p)
+        keep &= ~parked_points(t[order], xy[order], filled[order], width)
         sub = xy[order].copy()
         sub[~keep] = np.nan
         keep &= ~still_points(t[order], sub, width, p, filled[order])
+        # A gap fill is a guess between two real detections: if either end was removed,
+        # the fill was drawn toward a false point (the long fake flight at 535.1 s).
+        fo = filled[order]
+        i = 0
+        while i < len(order):
+            if not fo[i]:
+                i += 1
+                continue
+            j = i
+            while j + 1 < len(order) and fo[j + 1]:
+                j += 1
+            ends = [q for q in (i - 1, j + 1) if 0 <= q < len(order)
+                    and np.isfinite(xy[order[q], 0])]
+            if any(not keep[q] for q in ends):
+                keep[i:j + 1] = False
+            i = j + 1
         drop = order[~keep & np.isfinite(xy[order, 0])]
         out_x[drop] = np.nan
         out_y[drop] = np.nan
@@ -513,7 +567,9 @@ def nearest_player(players: dict | None, t: float, x: float, y: float) -> str | 
 def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None = None,
                       seen_xy: np.ndarray | None = None, width: int = 1920,
                       players: dict | None = None) -> list[Rally]:
-    """Group hits into rallies (2+ hits under max_gap_s apart, one segment).
+    """Group hits into rallies (2+ hits under max_gap_s apart, one segment; up to 1.5 x
+    that when the shuttle was lost from sight for most of the gap: missed hits, not a
+    pause between points).
 
     seen_t / seen_xy: where the shuttle was seen. The serve is often missed (the shuttle
     is small and slow leaving the server's hand). If the shuttle visibly flies into the
@@ -522,9 +578,36 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
     played by the other player, who is the server. If it only sat still (in the server's
     hand), the first hit was the serve."""
     rallies: list[Rally] = []
+
+    def lost(a: float, b: float) -> bool:
+        """Play went on in (a, b) though no hit was found: the shuttle was flying for most
+        of it (hits missed), or not seen at all (tracking lost). Between points it lies
+        still (removed as not in play) or is carried slowly."""
+        if seen_t is None or not len(seen_t) or b - a <= 0:
+            return False
+        m = np.nonzero((seen_t > a + 0.2) & (seen_t < b - 0.2))[0]
+        fps = len(seen_t) / max(seen_t[-1] - seen_t[0], 1e-6)
+        span = max(b - a - 0.4, 0)
+        if len(m) < 0.3 * span * fps:
+            return True  # not seen
+        if seen_xy is None or len(m) < 3:
+            return False
+        # moving more than 10% of the width per second, measured over 0.1 s (single
+        # frames repeat identical positions)
+        tm, pm = seen_t[m], seen_xy[m]
+        j = np.searchsorted(tm, tm + 0.1)
+        ok = j < len(tm)
+        jj = np.minimum(j, len(tm) - 1)
+        speed = np.linalg.norm(pm[jj] - pm, axis=1) / np.maximum(tm[jj] - tm, 1e-3)
+        flying = ok & (speed > 0.1 * width) & (tm[jj] - tm < 0.2)
+        dt = np.diff(tm, append=tm[-1])
+        return float(np.sum(dt[flying & (dt < 0.1)])) >= 0.6 * span
+
     for h in hits:
         r = rallies[-1] if rallies else None
-        if r and r.segment == h.segment and h.t - r.end_t <= p.max_gap_s:
+        gap = h.t - r.end_t if r else np.inf
+        if r and r.segment == h.segment and (gap <= p.max_gap_s or (
+                gap <= 1.5 * p.max_gap_s and lost(r.end_t, h.t))):
             r.hits.append(h)
             r.end_t = h.t
         else:
