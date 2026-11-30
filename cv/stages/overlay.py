@@ -12,7 +12,6 @@ Output: overlay.mp4
 
 from __future__ import annotations
 
-import itertools
 import json
 from pathlib import Path
 
@@ -30,6 +29,51 @@ MARK_R = 0.45  # m: player marker, a circle on the floor around the foot point
 MARK_TRAIL_S = 0.6  # s of floor path drawn behind each player (longer looks scribbly)
 _CIRCLE = np.column_stack([np.cos(np.linspace(0, 2 * np.pi, 40)),
                            np.sin(np.linspace(0, 2 * np.pi, 40))]) * MARK_R
+
+
+class Flight:
+    """One shuttle flight between two hits as smooth curves x(t), y(t) (image px).
+    Between hits the shuttle's path in the picture is always smooth (a drive across the
+    net too: gravity and drag bend it), so the trail is drawn from these curves, never
+    point to point, and a stray detection cannot make it zig-zag."""
+
+    def __init__(self, t: np.ndarray, x: np.ndarray, y: np.ndarray, tol: float):
+        self.t0, self.t1 = float(t[0]), float(t[-1])
+        self.tm = float(t.mean())
+        keep = np.ones(len(t), bool)
+        for _ in range(3):  # robust fit: drop points far off the curve, refit
+            n = int(keep.sum())
+            deg = 1 if n < 4 else 2 if n < 12 else 3
+            self.px = np.polyfit(t[keep] - self.tm, x[keep], deg)
+            self.py = np.polyfit(t[keep] - self.tm, y[keep], deg)
+            r = np.hypot(np.polyval(self.px, t - self.tm) - x, np.polyval(self.py, t - self.tm) - y)
+            new = r <= max(tol, 3 * float(np.median(r[keep])))
+            if new.sum() < max(2, 0.5 * len(t)) or (new == keep).all():
+                break
+            keep = new
+        self.seen = t[keep]
+
+    def at(self, t: np.ndarray) -> np.ndarray:
+        return np.column_stack([np.polyval(self.px, t - self.tm), np.polyval(self.py, t - self.tm)])
+
+
+def flights(sh: dict, hit_times: list[float], width: int, max_gap: float = 0.15) -> list[Flight]:
+    """Cut the cleaned track at hits and at gaps, fit each piece (at least 3 points)."""
+    t = np.array(sh["t"]); x = np.array(sh["x"], float); y = np.array(sh["y"], float)
+    seg = np.array(sh["segment"])
+    ok = np.isfinite(x)
+    t, x, y, seg = t[ok], x[ok], y[ok], seg[ok]
+    order = np.argsort(t)
+    t, x, y, seg = t[order], x[order], y[order], seg[order]
+    hits = np.sort(np.asarray(hit_times, float))
+    cut = np.zeros(len(t), bool)
+    cut[1:] = (np.diff(t) > max_gap) | (np.diff(seg) != 0)
+    cut[1:] |= np.searchsorted(hits, t[1:]) != np.searchsorted(hits, t[:-1])  # a hit between
+    out = []
+    for q in np.split(np.arange(len(t)), np.nonzero(cut)[0]):
+        if len(q) >= 3:
+            out.append(Flight(t[q], x[q], y[q], tol=0.015 * width))
+    return out
 
 
 def player_at_time(rows: dict, t: float, max_gap: float = 0.15):
@@ -97,9 +141,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
 
     width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
     sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
-    shuttle = sorted((t, x, y) for t, x, y in zip(sh["t"], sh["x"], sh["y"], strict=True)
-                     if np.isfinite(x))
-    s_t = np.array([s[0] for s in shuttle])
+    hits_all = json.loads((out_dir / "hits.json").read_text())["hits"]
+    curves = flights(sh, [h["t"] for h in hits_all if not h.get("inferred")], width)
     pl = pq.read_table(out_dir / "players.parquet").to_pydict()
     p_t = np.array(pl["t"])
     filled_col = pl.get("filled") or [False] * len(p_t)
@@ -139,13 +182,18 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                     H_out = geo.scale_homography(np.asarray(H_seg), seg_size,
                                                  (img.shape[1], img.shape[0]))
                 draw_player_markers(img, H_out, seg_rows, t)
-            # shuttle trail
-            i0, i1 = np.searchsorted(s_t, t - trail_s), np.searchsorted(s_t, t + 1e-6)
-            pts = [(int(x * s), int(y * s)) for _, x, y in shuttle[i0:i1]]
-            for p0, p1 in itertools.pairwise(pts):
-                cv2.line(img, p0, p1, (0, 220, 255), 2, cv2.LINE_AA)
-            if pts and t - shuttle[i1 - 1][0] < 0.05:
-                cv2.circle(img, pts[-1], 6, (0, 255, 255), -1, cv2.LINE_AA)
+            # shuttle trail: the fitted flight curves over the last trail_s
+            for fl in curves:
+                a_, b_ = max(fl.t0, t - trail_s), min(fl.t1, t)
+                if b_ <= a_:
+                    continue
+                ts = np.linspace(a_, b_, max(2, int((b_ - a_) * 120)))
+                pts = np.round(fl.at(ts) * s).astype(np.int32)
+                cv2.polylines(img, [pts], False, (0, 220, 255), 2, cv2.LINE_AA)
+                # the shuttle itself, while it is seen now
+                if fl.t1 >= t and len(fl.seen) and np.abs(fl.seen - t).min() < 0.05:
+                    cv2.circle(img, tuple(int(v) for v in pts[-1]), 6, (0, 255, 255), -1,
+                               cv2.LINE_AA)
             # hit flash
             for h in hits:
                 if h.get("inferred") or not np.isfinite(h["x"]):

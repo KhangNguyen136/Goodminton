@@ -250,6 +250,16 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   Club video: recall 0.67 -> 0.79, precision 0.93 -> 0.94, both rally starts found,
   touches 28 / 26 and 13 / 13; overhead times 0.06-0.18 s from the labels. Broadcast
   clips unchanged. Better later: pose (the racket arm) for the exact contact.
+- **Shuttle trail drawn as smooth flights (Nov 30):** between two hits the shuttle's
+  path in the picture is always smooth (a drive across the net is curved too), so the
+  overlay no longer joins the tracked points: the cleaned track is cut at every seen
+  hit and at gaps, each flight is fitted with smooth curves x(t), y(t) (degree 1-3,
+  points more than 1.5% of the width off the curve dropped and refitted), and the
+  trail is drawn from the curves. It can only bend at a hit. The tracker's points still
+  drive hit detection. Also: a false burst is now removed when the track comes back to
+  where the flight would be by then (its last velocity carried on), not only to where
+  it left (club video at 7.05 s: 5 frames slid back along a racket while the shuttle
+  flew on). Hits and winners on all clips unchanged.
 - **Player markers in the overlay (Nov 30):** each player's position is drawn as a
   0.45 m circle painted on the court floor (projected through the homography, so it
   flattens and shrinks with distance, like the lines), a dot at the foot point and the

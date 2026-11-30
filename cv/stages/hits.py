@@ -124,10 +124,30 @@ def clean_track(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
     idx = np.nonzero(vis)[0]
     lim = p.outlier_px * width
     keep = vis.copy()
+
+    def velocity(k: int) -> np.ndarray:
+        """Image velocity of the kept track just before idx[k] (over >= 0.05 s, since
+        repeated frames give identical points); zero if unknown."""
+        a = idx[k - 1]
+        for j in range(k - 2, max(-1, k - 8), -1):
+            q = idx[j]
+            if not keep[q]:
+                continue
+            if t[a] - t[q] > 0.25:
+                break
+            if t[a] - t[q] >= 0.05:
+                return (xy[a] - xy[q]) / (t[a] - t[q])
+        return np.zeros(2)
+
     k = 1
     while k < len(idx):
         a, i = idx[k - 1], idx[k]
-        if np.linalg.norm(xy[i] - xy[a]) <= lim or t[i] - t[a] > 0.3:
+        v = velocity(k)
+
+        def pred(q: int, a: int = a, v: np.ndarray = v) -> np.ndarray:
+            return xy[a] + v * (t[q] - t[a])  # where the flight would be at q
+        if (np.linalg.norm(xy[i] - xy[a]) <= lim and np.linalg.norm(xy[i] - pred(i)) <= lim
+                ) or t[i] - t[a] > 0.3:
             k += 1
             continue
         # a jump: does the track come back within max_burst points?
@@ -140,8 +160,11 @@ def clean_track(t: np.ndarray, xy: np.ndarray, width: int, p: HitParams,
             last = idx[k + n - 1]
             back = np.linalg.norm(xy[b] - xy[a])
             # back near where the track left off, and nearer to it than to the burst (a
-            # real fast change, like a smash, carries on away from where it started)
-            if back <= lim * (1 + n * 0.5) and back < np.linalg.norm(xy[b] - xy[last]):
+            # real fast change, like a smash, carries on away from where it started); or
+            # back on the flight path where the shuttle would be by then (club video at
+            # 7.05 s: 5 frames slid back along a racket while the shuttle flew on)
+            if ((back <= lim * (1 + n * 0.5) and back < np.linalg.norm(xy[b] - xy[last]))
+                    or np.linalg.norm(xy[b] - pred(b)) <= 0.5 * lim):
                 keep[idx[k:k + n]] = False
                 k += n
                 break

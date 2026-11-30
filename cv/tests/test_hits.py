@@ -217,3 +217,20 @@ def test_near_overhead_above_the_picture_is_counted_at_the_swing():
     # the contact seen right after the shuttle comes back: nothing added
     seen = hs.Hit(1.8, 0, "near", 1400, 60, 2.0)
     assert hs.above_frame_hits(t, xy, vis, [far_hit, seen], players, 0, H_img, p) == []
+
+
+def test_trail_is_a_smooth_curve_per_flight_split_at_hits():
+    from stages import overlay as ov
+
+    t = np.arange(0.0, 1.0, 1 / 60)
+    x = 1500 - 900 * t  # a drive across the net: nearly straight, slightly curved
+    y = 400 + 60 * t + 80 * t ** 2
+    x[20:24] = [900, 1050, 1150, 1260]  # a burst that slides back along a racket
+    y[20:24] = [430, 450, 450, 455]
+    sh = {"t": list(t), "x": list(x), "y": list(y), "segment": [0] * len(t)}
+    fl = ov.flights(sh, [], 1920)
+    assert len(fl) == 1
+    true = np.column_stack([1500 - 900 * t, 400 + 60 * t + 80 * t ** 2])
+    assert np.abs(fl[0].at(t) - true).max() < 5  # the burst does not bend the curve
+    # a hit in the middle splits the track into two flights
+    assert len(ov.flights(sh, [0.5], 1920)) == 2
