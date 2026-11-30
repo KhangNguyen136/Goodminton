@@ -279,3 +279,27 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     points and depth from a low camera are less precise.
   - Shuttle tracking (TrackNetV3) was trained on broadcast views; quality on other
     angles is unmeasured until a side-view clip is labelled.
+- **Doubles and side view (Dec 1):**
+  - Match type singles/doubles is set with the match window (page, API, `cli start
+    --doubles`). Doubles tracks near_1, near_2, far_1, far_2; score, rallies and touches
+    stay per side, hits and stats also record which player. Partners are told apart by
+    tracking only (no appearance or names yet), so near_1 / near_2 can swap after the
+    two cross or one is hidden; per-player numbers are less sure than per-side ones.
+  - Hit rules use the court geometry: "toward the other half" is the image direction
+    at the hitter's feet, so the same rule works from behind, a corner or the side.
+    Overheads above the picture find their half from the 3D lines of sight.
+  - First doubles side-view clip (YouTube 8ntICnVp57E, 8:06-9:08, 1080p 30 fps, camera
+    1.3 m high beside the net, phone wide lens): calibrated from 6 points on the left of
+    the picture; the right side of the near short service line sits ~50 px off the
+    fitted court (the 0.5x lens is not fully straight there; a radial lens model did not
+    help), so the court was not snapped to the lines. Net check 1.45 m (-10 cm).
+  - Labelled by Claude (31 hits in 6 rallies, for review on the labelling page):
+    pipeline recall 0.81, precision 0.89, 4 of 6 player assignments checked by eye.
+    Missed: serves (2), a near-net exchange (507.1, 507.5), one shot at the net (517.0).
+    Winners: my labels from where the shuttle landed (rally 1 near, 2 far, 3 far,
+    4 near, less sure) disagree with "who served next" (far, near, far, far) in 2 of
+    4: either my near/far serve reading is off or these players do not follow the
+    serve rule in casual play. Needs your review.
+  - Still open: lens distortion for wide lenses (calibrate with a lens model from the
+    court lines); partner identity (shirt colour); 30 fps footage loses fast shuttles.
+
