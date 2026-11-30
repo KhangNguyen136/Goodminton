@@ -20,11 +20,70 @@ import cv2
 import numpy as np
 import pyarrow.parquet as pq
 
+import geometry as geo
 import video_io
 from stages.calibrate import Calibration, draw_label
-from stages.players import _load_segments, minimap
+from stages.players import _SLOT_COLOR, _load_segments, minimap
 
 OUT_W = 1280
+MARK_R = 0.45  # m: player marker, a circle on the floor around the foot point
+MARK_TRAIL_S = 0.6  # s of floor path drawn behind each player (longer looks scribbly)
+_CIRCLE = np.column_stack([np.cos(np.linspace(0, 2 * np.pi, 40)),
+                           np.sin(np.linspace(0, 2 * np.pi, 40))]) * MARK_R
+
+
+def player_at_time(rows: dict, t: float, max_gap: float = 0.15):
+    """(x, y, filled) of one player at time t, linear between the two rows around it
+    (players are tracked at ~15 fps, the video runs faster). rows: t, x, y, filled
+    arrays of one slot, sorted by t. None if no row within max_gap."""
+    rt = rows["t"]
+    i = int(np.searchsorted(rt, t))
+    if 0 < i < len(rt) and rt[i] - rt[i - 1] <= 2 * max_gap:
+        a, b = i - 1, i
+        w = (t - rt[a]) / (rt[b] - rt[a]) if rt[b] > rt[a] else 0.0
+        x = rows["x"][a] + w * (rows["x"][b] - rows["x"][a])
+        y = rows["y"][a] + w * (rows["y"][b] - rows["y"][a])
+        if np.isfinite(x) and np.isfinite(y):
+            return float(x), float(y), bool(rows["filled"][a] or rows["filled"][b])
+    j = min(max(i, 0), len(rt) - 1) if len(rt) else None
+    if j is not None:
+        for k in (j - 1, j):
+            if 0 <= k < len(rt) and abs(rt[k] - t) <= max_gap and np.isfinite(rows["x"][k]):
+                return float(rows["x"][k]), float(rows["y"][k]), bool(rows["filled"][k])
+    return None
+
+
+def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float) -> None:
+    """Each player's position as a circle painted on the court floor (it shrinks and
+    flattens with perspective, like the court lines), a dot at the foot point, and the
+    last MARK_TRAIL_S of their path on the floor. A position filled across a gap (player
+    hidden or missed) is an outline only: an estimate."""
+    layer = img.copy()
+    outlines = []
+    for slot, rows in slots.items():
+        color = _SLOT_COLOR[slot]
+        # floor path
+        m = (rows["t"] > t - MARK_TRAIL_S) & (rows["t"] <= t) & np.isfinite(rows["x"])
+        if m.sum() >= 2:
+            path = geo.project(H, np.column_stack([rows["x"][m], rows["y"][m]]))
+            if np.isfinite(path).all():
+                outlines.append((np.round(path).astype(np.int32), color, 1, False))
+        pos = player_at_time(rows, t)
+        if pos is None:
+            continue
+        x, y, filled = pos
+        ring = geo.project(H, _CIRCLE + [x, y])
+        if not np.isfinite(ring).all():
+            continue
+        ring = np.round(ring).astype(np.int32)
+        if not filled:
+            cv2.fillPoly(layer, [ring], color, cv2.LINE_AA)
+        outlines.append((ring, color, 2, True))
+        c = geo.project(H, [(x, y)])[0]
+        cv2.circle(img, (int(c[0]), int(c[1])), 3, color, -1, cv2.LINE_AA)
+    cv2.addWeighted(layer, 0.35, img, 0.65, 0, dst=img)
+    for pts, color, th, closed in outlines:
+        cv2.polylines(img, [pts], closed, color, th, cv2.LINE_AA)
 
 
 def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
@@ -43,6 +102,15 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     s_t = np.array([s[0] for s in shuttle])
     pl = pq.read_table(out_dir / "players.parquet").to_pydict()
     p_t = np.array(pl["t"])
+    filled_col = pl.get("filled") or [False] * len(p_t)
+    slots_rows = {}
+    for slot in ("near", "far"):
+        idx = [i for i, sl in enumerate(pl["slot"]) if sl == slot]
+        idx.sort(key=lambda i: p_t[i])
+        slots_rows[slot] = {"t": p_t[idx], "x": np.array([pl["x"][i] for i in idx], float),
+                            "y": np.array([pl["y"][i] for i in idx], float),
+                            "filled": np.array([bool(filled_col[i]) for i in idx]),
+                            "segment": np.array([pl["segment"][i] for i in idx])}
     hits = json.loads((out_dir / "hits.json").read_text())["hits"]
     stats = json.loads((out_dir / "stats.json").read_text())
     rallies = stats["rallies"]
@@ -54,13 +122,23 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     vj = out_dir / "video.json"
     fps = json.loads(vj.read_text()).get("fps_measured") if vj.exists() else None
     fps = float(fps) if fps else (video_io.probe(video).avg_fps or 30.0)
-    for k, (a, b, _) in enumerate(segments):
+    _, seg_size = _load_segments(out_dir, calib)
+    for k, (a, b, H_seg) in enumerate(segments):
         trails: dict[str, list[tuple[float, float]]] = {"near": [], "far": []}
+        seg_rows = {sl: {c: v[r["segment"] == k] for c, v in r.items()}
+                    for sl, r in slots_rows.items()}
+        H_out = None
         for f in video_io.iter_frames(video, start_s=a, end_s=b):
             t = f.t
             img = f.image
             s = OUT_W / img.shape[1]
             img = cv2.resize(img, (OUT_W, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+            # players: a circle on the floor where each one stands
+            if H_seg is not None:
+                if H_out is None:
+                    H_out = geo.scale_homography(np.asarray(H_seg), seg_size,
+                                                 (img.shape[1], img.shape[0]))
+                draw_player_markers(img, H_out, seg_rows, t)
             # shuttle trail
             i0, i1 = np.searchsorted(s_t, t - trail_s), np.searchsorted(s_t, t + 1e-6)
             pts = [(int(x * s), int(y * s)) for _, x, y in shuttle[i0:i1]]

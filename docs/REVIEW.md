@@ -209,7 +209,29 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   records every hit (N/F at the racket contact, frame steps, 0.25-1x speed) and who
   won each point (J/K) into `labels.json` (same shape as the ShuttleSet export, players
   as court sides); `cli hits` then reports recall, precision and touches per rally.
-  Waiting for the club video's 0-39 s to be labelled.
+  Club video 0-39 s labelled by Claude (Nov 30), for you to review on that page:
+  39 hits in 2 rallies (26 + 13). Rally 1 was already under way when the clip starts
+  (0.42 s is not a serve) and ends at 24.4 s with the shuttle down behind the far
+  baseline, left by the far player: far won. Rally 2: near serves at 25.96 s, ends at
+  38.5 s with the far player diving and missing: near won (less sure: the landing is
+  at the far baseline, where depth is coarse). Near-player overheads were timed from
+  the swing (the shuttle is above the frame at contact); other hits from where the
+  shuttle track turns, each checked on zoomed frames.
+  - Pipeline vs these labels: hits recall 0.54, precision 0.88; touches 19 / 26 and
+    9 / 13; winners unknown for both (a highlight edit, and the last rally).
+  - Misses: (1) the near player's overheads with the shuttle above the frame (5);
+    (2) the far player's back-court hits (2.63, 4.95, 6.93, 10.55, 16.98 s): he jumps,
+    and from this low camera a small jump puts the foot point 2-3 m behind the
+    baseline, past the 1.5 m margin, so the detection is dropped (filled), there is no
+    box at the hit and the hit is not given to him; (3) the first 6 s are not in a
+    rally (the rally started before the clip and its hits there were not chained).
+- **Player markers in the overlay (Nov 30):** each player's position is drawn as a
+  0.45 m circle painted on the court floor (projected through the homography, so it
+  flattens and shrinks with distance, like the lines), a dot at the foot point and the
+  last 0.6 s of floor path. Near orange, far blue (yellow is the shuttle), the same on
+  the minimap. A position filled across a gap (hidden or missed) is an outline only.
+  During a jump the circle stays where the player left the floor (the bridged foot
+  point).
 - **Still open for other angles:**
   - B, moving camera (pan/zoom): per-frame court tracking; not built.
   - C, automatic partial-court detection: the user places the points.

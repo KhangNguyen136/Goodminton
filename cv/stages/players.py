@@ -497,7 +497,8 @@ def _write_rows(rows: list[_Row], out_dir: Path) -> None:
 # ---------------------------------------------------------------------------
 # Debug drawing
 
-_SLOT_COLOR = {"near": (0, 255, 255), "far": (255, 255, 0)}
+# BGR. Not yellow: that is the shuttle in the overlay.
+_SLOT_COLOR = {"near": (0, 140, 255), "far": (255, 170, 40)}  # orange, blue
 
 
 def minimap(trails: dict[str, list[tuple[float, float]]], scale: float = 22.0,
