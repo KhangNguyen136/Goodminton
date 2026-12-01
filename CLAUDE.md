@@ -204,7 +204,8 @@ Decisions waiting for the user and MVP shortcuts are listed in
 Dev PC: Intel i7-1165G7, 32 GB RAM, no NVIDIA GPU. Native Windows + Python 3.12
 + uv (WSL2 not needed so far), running short clips (20 to 60 s, reduced
 resolution) on CPU. Full matches and fine-tuning run on cloud GPUs (Colab,
-Kaggle). Apple Silicon Macs (macOS 14+) use the `mps` device.
+Kaggle). Apple Silicon Macs use the `mps` device on macOS 15+ and the CPU on macOS 14 (MPS
+aborts there; see SETUP.md).
 
 Other machines: see [docs/SETUP.md](docs/SETUP.md). Videos, weights and `cv/runs/`
 (with the hand-made calibrations and labels) are git-ignored and move between

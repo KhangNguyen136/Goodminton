@@ -61,7 +61,7 @@ git clone https://github.com/KhangNguyen136/Goodminton.git shuttle-stats
 cd shuttle-stats/cv
 uv sync                                                 # Python 3.12 + locked deps
 uv run python -m cli assets-unpack ~/Downloads/shuttle-assets.zip
-uv run python -m cli doctor                             # device should say mps
+uv run python -m cli doctor                             # device: mps on macOS 15+, cpu on 14
 uv run pytest
 ```
 
@@ -71,7 +71,11 @@ uv run pytest
 - Homebrew has no prebuilt bottles for macOS 14 any more: `brew install ffmpeg` compiles
   from source (long). ffmpeg is optional: it only re-encodes the overlay to H.264 for the
   browser.
-- The Apple GPU (`mps`) is picked automatically. `cli.py` sets
+- The Apple GPU (`mps`) is picked automatically on macOS 15 or newer. On macOS 14 the
+  pipeline runs on the CPU: PyTorch's MPS code calls an Apple API that exists only from
+  macOS 15, and the process aborts in RF-DETR (`NSInvalidArgumentException ...
+  arrayViewWithShape:strides:`). The tests passed on mps there; the real detector run
+  did not. `SHUTTLE_DEVICE=cpu|mps|cuda` forces a device. `cli.py` sets
   `PYTORCH_ENABLE_MPS_FALLBACK=1`, so an operation MPS lacks runs on the CPU instead of
   failing. Results can differ from the Windows CPU runs in the last decimals; compare
   with `players-eval`, not byte for byte.
