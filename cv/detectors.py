@@ -44,12 +44,14 @@ class PersonDetector(Protocol):
         ...
 
 
-def pick_device() -> str:
+def pick_device(mps_on_macos14: bool = False) -> str:
     """cuda (cloud GPU), mps (Apple GPU), else cpu. Never hard-code one.
 
     SHUTTLE_DEVICE=cpu|mps|cuda overrides the choice. mps needs macOS 15+: on macOS 14,
     PyTorch's MPS kernels call an Apple API that only exists from 15 on, and the process
     aborts (NSInvalidArgumentException in RF-DETR's linear layers), so it runs on the CPU.
+    mps_on_macos14: the model has no such layers and was checked on mps there (TrackNetV3:
+    same positions as the CPU on the doubles example, 4.4x faster).
     """
     import os
     import platform
@@ -63,7 +65,8 @@ def pick_device() -> str:
         return "cuda"
     mps = getattr(torch.backends, "mps", None)
     macos = platform.mac_ver()[0]
-    if mps is not None and mps.is_available() and macos and int(macos.split(".")[0]) >= 15:
+    min_macos = 14 if mps_on_macos14 else 15
+    if mps is not None and mps.is_available() and macos and int(macos.split(".")[0]) >= min_macos:
         return "mps"
     return "cpu"
 

@@ -99,6 +99,8 @@ def status() -> dict[str, object]:
 
         torch_v = torch.__version__
         device = pick_device()
+        if (shuttle := pick_device(mps_on_macos14=True)) != device:
+            device = f"{device} (players), {shuttle} (shuttle)"
     except ImportError:
         torch_v, device = "missing", "cpu"
     weights = REPO / "cv/weights/tracknetv3"

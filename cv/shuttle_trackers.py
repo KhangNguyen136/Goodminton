@@ -129,7 +129,7 @@ class TrackNetV3Tracker:
         from third_party.tracknetv3.model import InpaintNet, TrackNet
 
         self.torch = torch
-        self.device = device or pick_device()
+        self.device = device or pick_device(mps_on_macos14=True)  # conv only: safe on mps
         self.batch, self.overlap, self.max_fill_s = batch, overlap, max_fill_s
         path = Path(weights_dir) / "TrackNet_best.pt"
         if not path.exists():

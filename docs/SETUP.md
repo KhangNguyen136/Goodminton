@@ -61,7 +61,7 @@ git clone https://github.com/KhangNguyen136/Goodminton.git shuttle-stats
 cd shuttle-stats/cv
 uv sync                                                 # Python 3.12 + locked deps
 uv run python -m cli assets-unpack ~/Downloads/shuttle-assets.zip
-uv run python -m cli doctor                             # device: mps on macOS 15+, cpu on 14
+uv run python -m cli doctor                             # device: mps (macOS 14: cpu players, mps shuttle)
 uv run pytest
 ```
 
@@ -72,10 +72,13 @@ uv run pytest
   from source (long). ffmpeg is optional: it only re-encodes the overlay to H.264 for the
   browser.
 - The Apple GPU (`mps`) is picked automatically on macOS 15 or newer. On macOS 14 the
-  pipeline runs on the CPU: PyTorch's MPS code calls an Apple API that exists only from
-  macOS 15, and the process aborts in RF-DETR (`NSInvalidArgumentException ...
+  player detector runs on the CPU: PyTorch's MPS code calls an Apple API that exists
+  only from macOS 15, and the process aborts in RF-DETR (`NSInvalidArgumentException ...
   arrayViewWithShape:strides:`). The tests passed on mps there; the real detector run
-  did not. `SHUTTLE_DEVICE=cpu|mps|cuda` forces a device. `cli.py` sets
+  did not. The shuttle tracker (TrackNetV3, convolutions only) does use mps on macOS 14:
+  on both amateur examples its positions and hits were identical to the CPU run, 4.4x to
+  5.9x faster (M1: 1.4 to 2.8 s per video second instead of 6 to 16 s).
+  `SHUTTLE_DEVICE=cpu|mps|cuda` forces one device for every stage. `cli.py` sets
   `PYTORCH_ENABLE_MPS_FALLBACK=1`, so an operation MPS lacks runs on the CPU instead of
   failing. Results can differ from the Windows CPU runs in the last decimals; compare
   with `players-eval`, not byte for byte.
