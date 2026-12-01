@@ -16,7 +16,10 @@ that window when the whole court is in view (drag a corner to adjust). Otherwise
 any 4+ visible court points: pick each on the court diagram, click it in the picture;
 the whole virtual court is drawn live to check. Then process, then the
 results: summary stats, the overlay video, and the rally list where unknown winners are
-confirmed (saved as edits on top of the pipeline's output; undo removes the latest).
+confirmed (saved as edits on top of the pipeline's output; undo removes the latest). The
+smashes list gives each smash's time, player and average speed; Replay jumps the overlay
+video to 1.5 s before it (`overlay_times.json` maps source to overlay time), and "Smash
+highlights video" opens `smashes.mp4` (2 s before to 2 s after each).
 
 Each match is a folder `api/data/<id>/` (git-ignored) that is also its cv run folder.
 Jobs run the cv CLI (`download`, `ingest`, `start` + `detect-court`, `calibrate` +
@@ -29,8 +32,10 @@ the overlay is a burned-in video (no live overlay player yet).
 
 Ground truth: the match page links to "Label hits by hand" (`/label?match=ID`). Play the
 video slowly, step frames to each racket contact and press N (near player) or F (far
-player); J or K marks the point over and who won. Saved as `labels.json` in the match
+player); S marks the hit at that moment as a smash (again to unmark); J or K marks the
+point over and who won. Saved as `labels.json` in the match
 folder (`source: hand`, players are court sides). Then, from `cv/`:
 `uv run python -m cli hits VIDEO --out ../api/data/ID` prints hit recall and precision,
-rally starts and touches per rally against the labels. The page does not show the
+rally starts and touches per rally against the labels; `cli smashes` does the same for
+smashes when some hits are marked as smashes. The page does not show the
 pipeline's hits, so the labels stay independent.

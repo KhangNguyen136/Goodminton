@@ -3,11 +3,14 @@
 Main-camera segments inside the match window only, at 1280 px wide: the shuttle with a
 short trail, a flash at each hit, a panel with the score (from 0-0, rallies with a known
 winner), the rally and touches so far, and the winning shot's estimated speed for a few
-seconds after each rally, and a top-down minimap with both players. The longest rally is
-in the results page, not the video. The web player will draw the
-same overlays live over the original video later (PLAN.md); this is the share version.
+seconds after each rally, "SMASH N km/h" at the hitter for each smash (stats.json), and a
+top-down minimap with both players. The longest rally is in the results page, not the
+video. The web player will draw the same overlays live over the original video later
+(PLAN.md); this is the share version.
 
-Output: overlay.mp4
+Output: overlay.mp4, overlay_times.json (which source times the overlay's frames come
+from, so a page can jump to a source time) and smashes.mp4 (the overlay around each
+smash, a highlights reel).
 """
 
 from __future__ import annotations
@@ -181,8 +184,18 @@ def keep_spans(out_dir: Path, window) -> list[tuple[float, float]]:
     return out
 
 
+def overlay_time(spans: list, t: float) -> float | None:
+    """Source time -> overlay time, from overlay_times.json's spans [src_t0, src_t1, out_t0].
+    None if t falls in no span (a pause that was cut, or outside the match window)."""
+    for t0, t1, o0 in spans:
+        if t0 <= t <= t1:
+            return o0 + (t - t0)
+    return None
+
+
 def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
-        flash_s: float = 0.25, winner_s: float = 3.0) -> Path:
+        flash_s: float = 0.25, winner_s: float = 3.0, smash_s: float = 1.5,
+        reel_before: float = 2.0, reel_after: float = 2.0) -> Path:
     segments, _ = _load_segments(out_dir, calib)
     import match_window
     from stages.hits import clean_shuttle
@@ -212,8 +225,16 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     hits = json.loads((out_dir / "hits.json").read_text())["hits"]
     stats = json.loads((out_dir / "stats.json").read_text())
     rallies = stats["rallies"]
-    writer = None
+    smashes = stats.get("smashes", [])
+    # the web app's match number (api/app.py number_matches), so a screenshot names its match
+    meta = out_dir / "meta.json"
+    number = json.loads(meta.read_text()).get("number") if meta.exists() else None
+    tag = f"#{number}  " if number else ""
+    writer = reel = None
     path = out_dir / "overlay.mp4"
+    reel_path = out_dir / "smashes.mp4"
+    spans: list[list[float]] = []  # [src_t0, src_t1, frames written before] per contiguous run
+    n_written, last_t = 0, None
     # every source frame is written, so play at the source's rate (was fixed at 30: a
     # 60 fps video played at half speed). A variable-frame-rate phone video is written at
     # its average rate: small timing drift, see REVIEW.md.
@@ -259,6 +280,28 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                     r = int(12 + 60 * (t - h["t"]))
                     cv2.circle(img, (int(h["x"] * s), int(h["y"] * s)), r, (255, 255, 255), 2,
                                cv2.LINE_AA)
+            # smashes: a label at the hitter for smash_s
+            smash_lines = []
+            for sm_ in smashes:
+                if sm_["segment"] != k or not 0 <= t - sm_["t"] < smash_s:
+                    continue
+                who = sm_.get("name") or sm_["slot"]
+                launch, avg = sm_.get("kmh_launch_est"), sm_.get("kmh_avg_est")
+                # no "~" in video text: the font draws it like a minus sign
+                if launch is not None:
+                    smash_lines.append(f"Smash ({who}): {launch:.0f} km/h (est. +/-25%)")
+                elif avg is not None:
+                    smash_lines.append(f"Smash ({who}): avg {avg:.0f} km/h")
+                else:
+                    smash_lines.append(f"Smash ({who}): speed unknown")
+                speed = f" {launch:.0f} km/h" if launch is not None else ""
+                hh = next((h for h in hits if h["segment"] == k and abs(h["t"] - sm_["t"]) < 1e-6
+                           and not h.get("inferred")), None)
+                if hh is not None and np.isfinite(hh["x"]) and np.isfinite(hh["y"]):
+                    # kept inside the picture (an overhead above the frame has y near 0)
+                    lx = min(max(int(hh["x"] * s) - 80, 8), img.shape[1] - 260)
+                    draw_label(img, f"SMASH{speed}",
+                               (lx, max(int(hh["y"] * s) - 30, 40)), 0.9)
             # players on the minimap
             j = np.nonzero(np.abs(p_t - t) < 0.04)[0]
             for jj in j:
@@ -273,7 +316,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                         if r["segment"] == k and r["start_t"] <= t <= r.get("point_end_t", r["end_t"]) + 1.0), None)
             # score from 0-0, counting the rallies whose winner is known
             score = done[-1]["score_after"] if done else {"near": 0, "far": 0}
-            lines = [f"Score (near-far): {score['near']}-{score['far']}"]
+            lines = [f"{tag}Score (near-far): {score['near']}-{score['far']}"]
             if cur is not None:
                 touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t)
                 lines.append(f"Rally {cur + 1}   touches {touches}")
@@ -281,18 +324,40 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             last = done[-1] if done else None
             if last and last.get("winning_shot_kmh_est") and t - last.get("point_end_t", last["end_t"]) <= winner_s:
                 lines.append(f"Winning smash ({last['winning_shot_by']}): "
-                             f"~{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
+                             f"{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
+            lines += smash_lines
             panel_h = 14 + 30 * len(lines)
-            cv2.rectangle(img, (8, 8), (520, 8 + panel_h), (30, 30, 30), -1)
+            panel_w = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1)[0][0]
+                          for line in lines) + 30  # as wide as its longest line
+            cv2.rectangle(img, (8, 8), (max(520, panel_w), 8 + panel_h), (30, 30, 30), -1)
             for n, line in enumerate(lines):
                 draw_label(img, line, (18, 36 + 30 * n), 0.7)
             if writer is None:
                 writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps,
                                          (img.shape[1], img.shape[0]))
             writer.write(img)
+            if last_t is None or t - last_t > 1.5 / fps:
+                spans.append([t, t, n_written])
+            spans[-1][1] = t
+            last_t = t
+            n_written += 1
+            if any(sm_["segment"] == k and -reel_before <= t - sm_["t"] <= reel_after
+                   for sm_ in smashes):
+                if reel is None:
+                    reel = cv2.VideoWriter(str(reel_path), cv2.VideoWriter_fourcc(*"mp4v"), fps,
+                                           (img.shape[1], img.shape[0]))
+                reel.write(img)
     if writer is not None:
         writer.release()
         to_h264(path)
+    if reel is not None:
+        reel.release()
+        to_h264(reel_path)
+    else:
+        reel_path.unlink(missing_ok=True)  # a stale reel from an earlier run
+    (out_dir / "overlay_times.json").write_text(json.dumps({
+        "fps": fps, "spans": [[round(a, 4), round(b, 4), round(n / fps, 4)]
+                              for a, b, n in spans]}))
     return path
 
 

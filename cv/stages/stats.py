@@ -7,19 +7,24 @@ winner is the server of the next rally, unless a jump cut lies between them (a h
 edit skips rallies); camera cuts (replays, close-ups) do not skip rallies. For the last
 rally, or across a jump cut, the winner is unknown and the rally needs confirmation
 (PLAN.md: confirmation queue). The score is counted from 0-0 over the rallies whose
-winner is known; an unknown rally adds nothing until the user confirms it. Players are
+winner is known; an unknown rally adds nothing until the user confirms it. A winner from
+the next serve is also unknown when the court was largely hidden just before that serve
+(view.parquet: someone walking in front of the camera): the serve may have happened out of
+sight, so the first hit seen may be the receiver's and the server a guess. Players are
 identified by court side (near/far); side switches between games are not handled yet.
 
 Stats, each with what it is based on:
 - touches per rally and longest rally: hits from hits.json;
 - distance moved per player: players.json (smoothed floor positions);
-- winning-smash speed, an estimate: only for the shot that won the rally (the last shot,
-  when the rally's winner played it; a point lost by an error has none), and only if it
-  was a smash (hit from head height or above, and fast). From the hitter's
-  floor position to where the shuttle comes down (the last place it is seen after the
-  shot, which is on the floor, so it maps exactly onto the court), over the flight time.
-  The shuttle flies higher than that straight line and slows down a lot: a low estimate
-  of its average speed, far below its speed off the racket.
+- smashes and their speed, an estimate (smashes.py): every hit clearly above the head
+  that reaches the other side in under 0.7 s at 55 km/h or more on average. From the
+  hitter's floor position to the receiver's at the next hit, or, for the rally's last
+  shot, to where the shuttle comes down (the last place it is seen after the shot, which
+  is on the floor, so it maps exactly onto the court), over the flight time: a low estimate
+  of its average speed (kmh_avg_est). The speed shown is kmh_launch_est, off the racket,
+  from a 3D fit of the flight (smashes.fit_launch), when the flight is seen well enough. The shot that won the rally keeps
+  its own keys (winning_smash, winning_shot_kmh_est); a smash is "won_point" when it was
+  the rally's last shot and its player won the rally.
 
 Outputs:
     stats.json
@@ -36,9 +41,14 @@ import pyarrow.parquet as pq
 
 import court_model as cm
 import geometry as geo
+from stages import smashes as sm
 
-SMASH_HEIGHT = -0.1  # hit clearly above the head (box heights above the box top; see hits)
-SMASH_KMH = 50.0  # and at least this fast on average over its flight
+# A winner read from the next serve is not trusted when this fraction of the court was
+# covered by people who are not players in the window around that rally's first hit.
+VIEW_BLOCKED = 0.25
+# Seconds before / after the next rally's first hit: a missed serve is up to ~1-2 s before
+# the first hit that was seen.
+VIEW_WINDOW_S = (2.0, 0.2)
 
 
 def pid_at(players: dict, slot: str, t: float, max_dt: float = 0.3) -> str:
@@ -151,9 +161,38 @@ def _landing_finder(out_dir: Path, max_flight_s: float = 3.0, max_gap_s: float =
     return find
 
 
-def _tagged(out_dir: Path, players: dict, rallies: list[dict]) -> dict | None:
-    """Per tagged player (roster.json): name, team side, distance, winning shots. None if
-    the players were not tagged."""
+def _launch_fitter(out_dir: Path):
+    """f(t_hit, t_end, start_xy, end) -> smashes.fit_launch's dict from the calibrated 3D
+    camera and the cleaned shuttle track (gap-filled points left out: they are guesses).
+    None if the calibration or the shuttle files are missing."""
+    from stages.calibrate import Calibration
+    from stages.hits import clean_shuttle
+
+    cal, sj = out_dir / "calibration.json", out_dir / "shuttle.json"
+    if not (cal.exists() and sj.exists() and (out_dir / "shuttle.parquet").exists()):
+        return None
+    meta = json.loads(sj.read_text())
+    width = meta["frame_width"]
+    height = meta.get("frame_height") or width * 9 / 16
+    cam = Calibration.load(cal).camera(width, int(height))
+    sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
+    t = np.array(sh["t"], float)
+    xy = np.column_stack([sh["x"], sh["y"]]).astype(float)
+    filled = np.array(sh.get("inpainted") or [False] * len(t), bool)
+
+    def fit(t_hit: float, t_end: float, start_xy, end):
+        m = ((t > t_hit + 0.005) & (t < t_end - 0.005) & np.isfinite(xy[:, 0]) & ~filled)
+        idx = np.nonzero(m)[0]
+        idx = idx[np.argsort(t[idx])]
+        return sm.fit_launch(cam, t[idx] - t_hit, xy[idx], start_xy, end, t_end - t_hit, width)
+
+    return fit
+
+
+def _tagged(out_dir: Path, players: dict, rallies: list[dict], smashes: list[dict]
+            ) -> dict | None:
+    """Per tagged player (roster.json): name, team side, distance, winning shots, smashes.
+    None if the players were not tagged."""
     import roster as ro
 
     team = ro.load(out_dir)
@@ -164,9 +203,14 @@ def _tagged(out_dir: Path, players: dict, rallies: list[dict]) -> dict | None:
     for q in team.players:
         wins = [r["winning_shot_kmh_est"] for r in rallies if r.get("winning_shot_pid") == q.id]
         timed = [v for v in wins if v]
+        mine = [x["kmh_launch_est"] for x in smashes if x["pid"] == q.id]
+        known = [v for v in mine if v is not None]  # not measured: see SmashParams launch_*
+        avg = [x["kmh_avg_est"] for x in smashes if x["pid"] == q.id and x["kmh_avg_est"]]
         out[q.id] = {"name": q.label, "side": q.side, "distance_m": dist.get(q.id),
                      "winning_shots": len(wins), "winning_smashes": len(timed),
-                     "fastest_winning_smash_kmh_est": max(timed) if timed else None}
+                     "fastest_winning_smash_kmh_est": max(timed) if timed else None,
+                     "smashes": len(mine), "fastest_smash_kmh_est": max(known) if known else None,
+                     "fastest_smash_avg_kmh_est": max(avg) if avg else None}
     return out
 
 
@@ -211,6 +255,17 @@ def run(out_dir: Path) -> dict:
     import edits as ed
 
     fixed = {k: v for k, v in ed.rally_winners(ed.load(out_dir)).items() if v is not None}
+    view_path = out_dir / "view.parquet"
+    view = pq.read_table(view_path).to_pydict() if view_path.exists() else None
+
+    def view_max(segment: int, t0: float):
+        """Largest court_hidden around a serve at t0 (None without view.parquet)."""
+        if view is None:
+            return None
+        lo, hi = t0 - VIEW_WINDOW_S[0], t0 + VIEW_WINDOW_S[1]
+        vals = [c for t, g, c in zip(view["t"], view["segment"], view["court_hidden"], strict=True)
+                if g == segment and lo <= t <= hi]
+        return round(max(vals), 3) if vals else 0.0
 
     # Between two rallies in different segments, was time skipped? A jump cut (a highlight
     # edit) skips rallies, so the next serve says nothing about this rally; a camera cut
@@ -222,47 +277,55 @@ def run(out_dir: Path) -> dict:
         return any(mains[k]["start_reason"] == "jump_cut" for k in range(a + 1, b + 1)
                    if k < len(mains))
 
+    smash_list = sm.find(hits["hits"], rallies, position=lambda s, t: player_at(players, s, t),
+                         landing=_landing_finder(out_dir), launch=_launch_fitter(out_dir))
+    import roster as ro
+
+    team = ro.load(out_dir)
+    names = {q.id: q.label for q in team.players} if team else {}
+    for x in smash_list:
+        x["pid"] = pid_at(players, x["slot"], x["t"]) or None
+        x["name"] = names.get(x["pid"]) if x["pid"] else None
+        x["won_point"] = False
+    by_t = {(x["segment"], x["t"]): x for x in smash_list}
+
     # winners from the next serve, unless the user said otherwise
     score = {"near": 0, "far": 0}
     out_rallies = []
-    landing = _landing_finder(out_dir)
     over = point_ends(out_dir, rallies)
     for i, r in enumerate(rallies):
         nxt = rallies[i + 1] if i + 1 < len(rallies) else None
+        blocked = None
         if nxt is not None and not skipped(r["segment"], nxt["segment"]):
             winner, why = nxt["server"], "served next"
+            blocked = view_max(nxt["segment"], nxt["start_t"])
+            if blocked is not None and blocked >= VIEW_BLOCKED:
+                winner, why = None, (f"view blocked at the next serve "
+                                     f"(it looked like {nxt['server']} served)")
         else:
             winner, why = None, "last rally" if nxt is None else "highlight edit before the next serve"
         if ed.rally_key(r["start_t"]) in fixed:
             winner, why = fixed[ed.rally_key(r["start_t"])], "confirmed by the user"
         if winner:
             score[winner] += 1
-        speed = None
-        smash = False
         last_t, last_p = r["hit_times"][-1], r["hit_players"][-1]
         last_slot = (r.get("hit_slots") or r["hit_players"])[-1]  # doubles: which partner
-        last_h = (r.get("hit_heights") or [0.5] * len(r["hit_times"]))[-1]
-        if winner is not None and last_p == winner:  # the winning shot
-            a = player_at(players, last_slot, last_t)
-            land = landing(r["segment"], last_t)
-            if a and land:
-                (lx, ly), lt = land
-                d = float(np.hypot(lx - a[0], ly - a[1]))
-                kmh = d / (lt - last_t) * 3.6 if lt > last_t and d > 1.0 else 0.0
-                # a smash: hit from head height or above, and fast. Speed only for smashes.
-                smash = last_h <= SMASH_HEIGHT and kmh >= SMASH_KMH
-                if smash:
-                    speed = round(kmh, 1)
+        won_last = winner is not None and last_p == winner  # the winning shot
+        x = by_t.get((r["segment"], last_t))
+        if x is not None and won_last:
+            x["won_point"] = True
+        smash = x is not None and won_last
+        speed = (x["kmh_launch_est"] or x["kmh_avg_est"]) if smash else None
         out_rallies.append({
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
             "point_end_t": round(over[i], 3),  # the shuttle down after the last hit
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
             "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
+            "view_blocked_max": blocked,  # court_hidden before the next serve (debugging)
             "confirmed": why == "confirmed by the user",
-            "winning_shot_by": last_p if winner is not None and last_p == winner else None,
-            "winning_shot_slot": last_slot if winner is not None and last_p == winner else None,
-            "winning_shot_pid": (pid_at(players, last_slot, last_t) or None)
-            if winner is not None and last_p == winner else None,
+            "winning_shot_by": last_p if won_last else None,
+            "winning_shot_slot": last_slot if won_last else None,
+            "winning_shot_pid": (pid_at(players, last_slot, last_t) or None) if won_last else None,
             "winning_smash": smash,
             "winning_shot_kmh_est": speed,  # smashes only
             "score_after": dict(score),  # known winners only, from 0-0
@@ -274,8 +337,12 @@ def run(out_dir: Path) -> dict:
     wins = {s: [r["winning_shot_kmh_est"] for r in out_rallies if r["winning_shot_slot"] == s]
             for s in slots}
     timed = {s: [v for v in wins[s] if v] for s in wins}  # winning smashes with a speed
+    smash_list.sort(key=lambda x: x["t"])
+    fast = {s: [x["kmh_launch_est"] for x in smash_list if x["slot"] == s] for s in slots}
+    fast_avg = {s: [x["kmh_avg_est"] for x in smash_list if x["slot"] == s] for s in slots}
     result = {
         "rallies": out_rallies,
+        "smashes": smash_list,
         "rallies_total": len(out_rallies),
         "rallies_needing_confirmation": sum(r["needs_confirmation"] for r in out_rallies),
         "score": dict(score),
@@ -284,11 +351,20 @@ def run(out_dir: Path) -> dict:
         "match_type": psum.get("match_type", "singles"),
         "players": {s: {"side": s.split("_")[0], "distance_m": dist.get(s),
                         "winning_shots": len(wins[s]), "winning_smashes": len(timed[s]),
-                        "fastest_winning_smash_kmh_est": max(timed[s]) if timed[s] else None}
+                        "fastest_winning_smash_kmh_est": max(timed[s]) if timed[s] else None,
+                        "smashes": len(fast[s]),
+                        "fastest_smash_kmh_est": max((v for v in fast[s] if v is not None),
+                                                     default=None),
+                        "fastest_smash_avg_kmh_est": max((v for v in fast_avg[s] if v is not None),
+                                                         default=None)}
                     for s in slots},
-        "tagged_players": _tagged(out_dir, players, out_rallies),
-        "notes": "smash speed (winning smashes only): hitter to where the shuttle comes down, "
-                 "over the flight time; a low estimate of its average speed",
+        "tagged_players": _tagged(out_dir, players, out_rallies, smash_list),
+        "notes": "smashes: hits above the head that reach the other side in under 0.7 s at "
+                 "55 km/h or more on average; speed is the speed off the racket from a 3D fit "
+                 "of the shuttle's flight (gravity and air drag) through the calibrated "
+                 "camera, about +/-25% for one smash; when the flight is not seen well enough "
+                 "only the average over the flight (hitter to receiver or landing, a low "
+                 "estimate) is known",
     }
     (out_dir / "stats.json").write_text(json.dumps(result, indent=1))
     return result

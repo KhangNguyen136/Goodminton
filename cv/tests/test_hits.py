@@ -149,6 +149,28 @@ def test_shuttle_at_the_feet_is_a_landing_not_a_hit():
     assert hs.player_in_reach(1260, 952, {"near": box}, p) is None  # on the floor beside him
 
 
+def test_far_overhead_from_a_low_camera_is_in_reach():
+    # club video 10.55 s: the shuttle 1.25 of the far player's heights above his box top
+    far = [1428.0, 586.0, 1484.0, 712.0]
+    p = hs.HitParams()
+    assert hs.players_in_reach(1515, 428, {"far": far}, p) == []
+    assert hs.players_in_reach(1515, 428, {"far": far}, p, low_camera=True) == ["far"]
+
+
+def test_at_the_net_the_bigger_near_player_is_closer_in_his_own_heights():
+    # ShuttleSet 13, 154.76 s: the near player's racket in front of the far player. In
+    # pixels the far player's small box centre is closer; in each one's heights the near
+    # player is, and both stay candidates (detect tries the next one if checks fail).
+    near = [900.0, 420.0, 1060.0, 820.0]  # 400 px tall
+    far = [960.0, 230.0, 1040.0, 430.0]   # 200 px tall
+    x, y = 915.0, 405.0  # in both players' reach
+    px = {k: np.hypot(x - (b[0] + b[2]) / 2, y - (b[1] + b[3]) / 2)
+          for k, b in (("near", near), ("far", far))}
+    assert px["far"] < px["near"]  # the old pixel rule gave it to the far player
+    p = hs.HitParams()
+    assert hs.players_in_reach(x, y, {"near": near, "far": far}, p) == ["near", "far"]
+
+
 def test_same_player_twice_infers_the_missed_hit_unless_it_was_a_clear_apex():
     p = hs.HitParams()
     near, far = "near", "far"

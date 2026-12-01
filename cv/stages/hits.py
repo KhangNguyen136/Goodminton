@@ -51,13 +51,24 @@ class HitParams:
     out_s: float = 0.35  # within this time (a landing does not)
     reach_side: float = 0.6  # box widened by this x box width on each side
     reach_up: float = 0.5  # and raised by this x box height (arm and racket)
+    # The far player seen from a low camera (under low_camera_m): a shuttle hit 2.8 m up in
+    # front of him shows 1.1-1.4 of his heights above his head (perspective: heights above
+    # the lens are stretched, and the contact is nearer the camera than he is). Club video
+    # 10.55 s: his overhead was out of reach and lost, and the rally split in two.
+    reach_up_far_low: float = 1.5
     # a hit is above the floor: not lower than this x box height from the box top (a
     # landing lies at the feet, 1.0 or lower; a low lift is still about 0.9 at most)
     reach_down: float = -0.05
     player_dt_s: float = 0.1  # player boxes from within this time of the frame
     same_player_s: float = 1.5  # same player twice: the earlier is a clear's apex if this
     apex_height: float = -0.1  # close and this high (box heights above the head)
-    double_s: float = 0.5  # same player twice this close: one hit seen twice
+    # same player twice this close: one hit seen twice (keep the later). 0.6, not 0.5:
+    # the tracker on the receiver's racket head while he gets ready made a false hit
+    # 0.56 s before his real one, and a hit by the other side was inferred between (two
+    # touches too many, ShuttleSet 13 at 166.7 s). ShuttleSet 44 touch error 9 -> 5, other
+    # clips unchanged. 0.7 was better there still (3), but two real flights between one
+    # player's hits can take 0.6-0.7 s in a drive exchange, when the other hit is missed.
+    double_s: float = 0.6
     # hit clearly above the head (box heights from the top; negative = above): not a serve.
     # Not just "near the head": the near player is seen from behind and above, so a shuttle
     # in front of him at waist height shows up near his head in the image.
@@ -333,17 +344,31 @@ def suppress(t: np.ndarray, cands: list, gap_s: float) -> list:
     return sorted(kept)
 
 
-def player_in_reach(x: float, y: float, boxes: dict[str, list[float]], p: HitParams
-                    ) -> str | None:
-    best, best_d = None, np.inf
+def players_in_reach(x: float, y: float, boxes: dict[str, list[float]], p: HitParams,
+                     low_camera: bool = False) -> list[str]:
+    """Players whose reach (box widened for arm and racket) holds the point, closest first
+    in each player's own heights. detect() gives the hit to the first whose hit checks
+    pass. In pixels, the far player (half the near one's size in the picture) "won" every
+    overlap at the net (ShuttleSet 13, 154.76 s: the near player's net lift given to the
+    far one, and a far hit inferred between: two touches too many); and the closest alone
+    is not enough: on a far overhead in doubles a big near player in front also reaches
+    the shuttle, fails the direction check, and the hit was lost."""
+    found = []
     for slot, b in boxes.items():
         w, h = b[2] - b[0], b[3] - b[1]
+        up = p.reach_up_far_low if low_camera and side_of(slot) == "far" else p.reach_up
         if (b[0] - p.reach_side * w <= x <= b[2] + p.reach_side * w
-                and b[1] - p.reach_up * h <= y <= b[3] + p.reach_down * h):
-            d = np.hypot(x - (b[0] + b[2]) / 2, y - (b[1] + b[3]) / 2)
-            if d < best_d:
-                best, best_d = slot, d
-    return best
+                and b[1] - up * h <= y <= b[3] + p.reach_down * h):
+            found.append((np.hypot(x - (b[0] + b[2]) / 2, y - (b[1] + b[3]) / 2) / max(h, 1.0),
+                          slot))
+    return [slot for _, slot in sorted(found)]
+
+
+def player_in_reach(x: float, y: float, boxes: dict[str, list[float]], p: HitParams
+                    ) -> str | None:
+    """The closest player in reach (see players_in_reach), None if nobody."""
+    found = players_in_reach(x, y, boxes, p)
+    return found[0] if found else None
 
 
 def toward_other_half(H: np.ndarray, box, side: str) -> np.ndarray | None:
@@ -471,6 +496,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
     pt = np.array(players["t"])
     has_box = np.array([len(b) == 4 for b in players["box"]])
     hits: list[Hit] = []
+    turns: list[tuple] = []  # every turn near a player: (segment, t, kick, sides in reach)
     for k, (a, b, H_seg) in enumerate(segments):
         H_px = (geo.scale_homography(np.asarray(H_seg), seg_size, (width, round(fh)))
                 if seg_size is not None and H_seg is not None else None)
@@ -487,41 +513,44 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 s = players["slot"][j]
                 if s not in boxes or abs(pt[j] - t[i]) < abs(boxes[s][4] - t[i]):
                     boxes[s] = [*players["box"][j], pt[j]]
-            who = player_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()}, p)
-            if not who:
-                continue
-            # Speeds in the image shrink with distance: the far player is about half the
-            # near one's size, so thresholds are in that player's heights (box heights).
-            bh = boxes[who][3] - boxes[who][1]
-            if dv < p.min_dv_box * bh:
-                continue
-            height = (xy[i, 1] - boxes[who][1]) / bh
-            # A hit sends the shuttle toward the other half. Measured along the image
-            # direction of "toward the other half" at the hitter's feet (court geometry):
-            # up the picture for the near player from behind the court, sideways from
-            # beside it. Not used where that direction points down the picture (the far
-            # player seen from behind: his lob rises while coming toward the camera).
-            d = toward_other_half(H_px, boxes[who], side_of(who)) if H_px is not None else None
-            if d is None:  # no geometry: the old rule, near player only
-                if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
+            # every player in reach, closest first: the first whose checks pass hit it
+            reach = players_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()}, p,
+                                     low_camera)
+            turns.append((k, float(t[i]), kick, {side_of(s) for s in reach}))
+            for who in reach:
+                # Speeds in the image shrink with distance: the far player is about half the
+                # near one's size, so thresholds are in that player's heights (box heights).
+                bh = boxes[who][3] - boxes[who][1]
+                if dv < p.min_dv_box * bh:
                     continue
-            elif d[1] <= 0:  # toward the other half is up the picture (or sideways)
-                if float(np.dot(v_out, d)) < p.min_up_box * bh:
+                height = (xy[i, 1] - boxes[who][1]) / bh
+                # A hit sends the shuttle toward the other half. Measured along the image
+                # direction of "toward the other half" at the hitter's feet (court geometry):
+                # up the picture for the near player from behind the court, sideways from
+                # beside it. Not used where that direction points down the picture (the far
+                # player seen from behind: his lob rises while coming toward the camera).
+                d = toward_other_half(H_px, boxes[who], side_of(who)) if H_px is not None else None
+                if d is None:  # no geometry: the old rule, near player only
+                    if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
+                        continue
+                elif d[1] <= 0:  # toward the other half is up the picture (or sideways)
+                    if float(np.dot(v_out, d)) < p.min_up_box * bh:
+                        continue
+                # partly down the picture: a rising shuttle works against that, so judge the
+                # sideways part of its motion only
+                elif abs(d[0]) >= 0.5 and v_out[0] * np.sign(d[0]) < p.min_up_box * bh * abs(d[0]):
                     continue
-            # partly down the picture: a rising shuttle works against that, so judge the
-            # sideways part of its motion only
-            elif abs(d[0]) >= 0.5 and v_out[0] * np.sign(d[0]) < p.min_up_box * bh * abs(d[0]):
-                continue
-            # A shuttle still rising (up the image) well above the player's head is a clear
-            # passing over him towards its top, not a hit: an overhead shot is played on a
-            # shuttle coming down. (At head height a rising shuttle can be a net kill: kept.)
-            if v_in[1] < 0 and height < p.apex_height:
-                continue
-            # a hit sends the shuttle off; a landing (on the floor or the net) stops it dead
-            after = vis & (t > t[i]) & (t <= t[i] + p.out_s)
-            gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
-            if gone >= p.out_box * bh:
-                good.append((i, kick, dv, who, float(gone), float(height)))
+                # A shuttle still rising (up the image) well above the player's head is a clear
+                # passing over him towards its top, not a hit: an overhead shot is played on a
+                # shuttle coming down. (At head height a rising shuttle can be a net kill: kept.)
+                if v_in[1] < 0 and height < p.apex_height:
+                    continue
+                # a hit sends the shuttle off; a landing (on the floor or the net) stops it dead
+                after = vis & (t > t[i]) & (t <= t[i] + p.out_s)
+                gone = np.linalg.norm(xy[after] - xy[i], axis=1).max() if after.any() else 0.0
+                if gone >= p.out_box * bh:
+                    good.append((i, kick, dv, who, float(gone), float(height)))
+                    break
         seg_hits = [Hit(float(t[i]), k, side_of(who), float(xy[i, 0]), float(xy[i, 1]), kick,
                         out=gone, height=h_rel, slot=who)
                     for i, kick, _, who, gone, h_rel in suppress(t, good, p.nms_s)]
@@ -530,7 +559,24 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 lambda u0, u1: above_frame_side(camera, u0, u1))
             seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k, fh, p, side_for)
         hits.extend(sorted(seg_hits, key=lambda h: h.t))
-    return alternate(hits, p)
+    return place_inferred(alternate(hits, p), turns)
+
+
+def place_inferred(hits: list[Hit], turns: list[tuple], margin_s: float = 0.15) -> list[Hit]:
+    """Time each inferred hit (alternate puts it halfway between the hits around it) on the
+    strongest turn of the shuttle between them within reach of that side: the real hit
+    that a later check rejected. Halfway can come before the hit itself: the club video's
+    far player hit at 10.55 s; his inferred hit at 9.81 s raised the overlay's touch count
+    before he played and not when he did. Halfway stays when no such turn is seen."""
+    for n, h in enumerate(hits):
+        if not h.inferred or n == 0 or n + 1 >= len(hits):
+            continue
+        a, b = hits[n - 1].t, hits[n + 1].t
+        near = [(kick, tt) for seg, tt, kick, sides in turns
+                if seg == h.segment and a + margin_s < tt < b - margin_s and h.player in sides]
+        if near:
+            h.t = max(near)[1]
+    return hits
 
 
 def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:

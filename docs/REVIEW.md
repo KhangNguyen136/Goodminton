@@ -369,3 +369,85 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   removed, drawn flights with a jump 5 -> 0; doubles unchanged; hits unchanged on both.
   A wider "still" tolerance for all spots was tried and dropped: 60 fps uploads repeat
   frames, and real shots from the same place looked parked (recall 0.69 -> 0.64).
+- **Smashes (Dec 1, user's request):** every smash is now found, not only the one that
+  won the rally (`stages/smashes.py`, `cli smashes`). A smash: a hit clearly above the
+  head (or above the picture), at least 4 m from the net, reaching the other side in
+  0.15-0.7 s at 55 km/h or more on average. Speed = floor distance from the hitter to the
+  receiver at the next hit (or to the landing, for the rally's last shot) over the flight
+  time: the average over the flight, far below the speed off the racket (drag). Above
+  160 km/h the endpoint is wrong and the speed is "unknown". The match page lists the
+  smashes with a Replay button (`overlay_times.json` maps source time to the overlay
+  video), the overlay shows "SMASH N km/h" for 1.5 s, and `smashes.mp4` joins 2 s before
+  to 2 s after each. The labelling page marks smashes with S (`"shot": "smash"`).
+  - Against ShuttleSet 44 (13 labelled smashes and wrist smashes): recall 0.69, precision
+    0.82 (9 of 11). Misses: 3 point-winning smashes whose landing is not seen (no
+    endpoint to time), 1 wrist smash at 54 km/h. False: a drop and a passive drop at
+    62 km/h. ShuttleSet 13 (partial labels): the 3 labelled smashes were not found as
+    hits at all; 2 drops at 60-61 km/h called smashes. Amateur clips: 3 + 3, each checked
+    by eye (one, club 21.7 s, may be a fast drive).
+  - Tried and not used: the receiver's hit height ("goes down"; from a low camera the far
+    player's receives look above the head by perspective), the shuttle's image travel
+    after the hit and the receiver's distance from the net (neither separates drops
+    from smashes). The 4 m rule removed an overhead net shot and a net kill.
+  - Not separable yet: fast drops vs slow wrist smashes (both ~60 km/h on average), and
+    winning smashes with no landing seen.
+  - **Speed off the racket, 3D (decided with you: show it as an estimate):** the average
+    over the flight read 60-107 km/h for smashes that leave the racket at 150-400 km/h
+    (drag halves a shuttle's speed in ~35 ms at 300 km/h). `smashes.fit_launch` fits the
+    3D flight (gravity + quadratic drag, terminal speed 6.8 m/s) to the shuttle's image
+    points through the calibrated camera, with soft priors on the start (above the
+    hitter, ~2.6 m) and the end (receiver or landing). Simulated smashes through the four
+    example cameras (3 px noise, hit time within half a frame, early frames lost): no
+    bias, 90% within 20-30%, so "+/-25%" is shown. Gates (SmashParams.launch_*): 5+
+    points, first seen within 150 ms of the hit, fit within 1% of the width, start 1.5-
+    3.8 m high, 80-450 km/h; otherwise the page shows the average, marked "avg".
+    Results: ShuttleSet 139-398 km/h (7 of 11 measured), amateur clips 151-158 km/h and
+    one 336 (4 of 6). Not validated on real footage: a drop called a smash (ShuttleSet 13,
+    103.04 s, checked frame by frame) came out 305 km/h, its track holding false points
+    on both players; from a high camera behind the court a fast flat flight through them
+    fits the picture as well (3.3 px). Removing the end prior did not change it. Next:
+    measure a few smashes by hand on 240 fps phone slow motion to know the real error.
+- **Touch count jumps (Dec 1, user's report, ShuttleSet 13 rally 3):** two errors of one
+  kind: a wrong hit, then turn-taking inferred a hit by the other side on top of it.
+  (1) 154.76 s, the near player's net lift was given to the far player: the hit went to
+  the player whose box centre was closest in pixels, and the far player's small box wins
+  every overlap at the net. Now every player in reach is tried, closest first in that
+  player's own heights, and the hit goes to the first whose hit checks pass (on far
+  overheads in doubles a big near player in front also reaches; he fails the direction
+  check and the far player gets it). (2) 166.68 s, the tracker on the receiver's racket
+  head while he got ready made a false hit 0.56 s before his real one; "one hit seen
+  twice" is now 0.6 s (was 0.5; 0.7 was better on ShuttleSet 44 but can merge two real
+  flights of a drive exchange). On the 4 labelled clips: touch error 21 -> 15 over 16
+  rallies, right player 154/158 -> 156/160, ShuttleSet 44 recall/precision 0.88/0.88 ->
+  0.91/0.91, the other clips unchanged. The overlay panel now shows the source video's
+  time ("video 2:34.0"), since the overlay's own clock skips replays and pauses.
+- **Hidden serves, a stuck far track, far overheads from a low camera (Dec 1, user's
+  reports on matches #1 and #2):**
+  - Match #2 rally 3: a spectator walked in front of the camera as rally 4 started; the
+    far serve was hidden, the near return was taken as the serve, and rally 3 went to
+    near (far won it; labels corrected). The players stage now writes `view.parquet`: per
+    frame, the share of the court covered by people who are not players. A winner read
+    from the next serve becomes unknown ("view blocked at the next serve") when a quarter
+    of the court was hidden in the 2 s before that serve's first hit. Only that rally is
+    flagged on match #2; match #1 never goes above 12%. Tried and not usable for a hidden
+    serve: the first hit's height (serves and returns overlap) and where the shuttle came
+    down (seen in 6 of 21 rallies).
+  - Match #1: from 7.0 to 16 s the far track sat on a person standing 1.4 m behind the
+    far baseline (inside the 1.5 m margin), taken over while the far player jumped; all
+    far hits of the rally were lost. A slot outside the court lines while a free person on
+    its side stands inside the court for 0.5 s now switches to that person
+    (`PlayerParams.switch_s`). Far player found 80% -> 91%.
+  - The far player's overheads from a low camera were out of reach (the shuttle shows
+    1.1-1.4 of his heights above his head): reach above the head is 1.5 heights for him
+    when the camera is under 3 m (`reach_up_far_low`). Inferred hits are now timed on the
+    strongest shuttle turn within reach of that side between their neighbours, not
+    halfway (the overlay's touch count went up before the far player hit).
+  - On the 4 labelled clips: club recall 0.69 -> 0.82 (precision 0.96 -> 0.94, right
+    player 32/32, touch error 1), doubles recall 0.83 -> 0.87 (precision 0.89 -> 0.90),
+    broadcast unchanged; total touch error 15, right player 163/166.
+  - Smashes: a near receiver at head height or above means no smash (a smash comes down;
+    club 21.70 s was a flat shot, received at -0.09; labelled smashes on ShuttleSet 44
+    were received at 0.12-0.47). The far smash at club 20.30 s (checked by eye: received
+    with a low lunge) has no trustworthy speed: the far player's foot point while jumping
+    gives 13.4 m of floor distance, and the 3D fit is out of range.
+  - The overlay panel shows the match number only (the video time was removed again).

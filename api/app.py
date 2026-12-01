@@ -52,7 +52,8 @@ _cv_download = _cv_module("download")
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
-                "source.json", "labels.json", "roster.json", "roster.png"}
+                "source.json", "labels.json", "roster.json", "roster.png",
+                "overlay_times.json", "smashes.mp4"}
 
 
 # ---------------------------------------------------------------------------------------
@@ -192,6 +193,7 @@ def create_match(video: Annotated[UploadFile, File()]) -> dict:
         shutil.copyfileobj(video.file, f)
     (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": video.filename,
                                              "created": time.time()}))
+    number_matches()
     set_status(match_id, state="idle")
     # read the video; the court is found after the user sets the match window
     runner().submit(Job(match_id, "ingest", [["ingest", *cli_paths(d)]]))
@@ -213,6 +215,7 @@ def create_from_link(body: LinkIn) -> dict:
     d.mkdir(parents=True)
     (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": url, "url": url,
                                              "created": time.time()}))
+    number_matches()
     set_status(match_id, state="idle")
     out = str(d.resolve())
     # the video file name is known only after the download (its container varies)
@@ -221,10 +224,29 @@ def create_from_link(body: LinkIn) -> dict:
     return {"id": match_id}
 
 
+def number_matches() -> dict[str, int]:
+    """A short number per match (#1, #2 ... in upload order) to point at it ("match 3").
+    Given once and kept in meta.json, so deleting a match never renumbers the others;
+    matches made before numbering (or by `cli example-setup`) get theirs on first sight."""
+    metas = {}
+    for d in DATA.iterdir() if DATA.exists() else []:
+        f = d / "meta.json"
+        if f.exists():
+            metas[d.name] = (f, json.loads(f.read_text()))
+    top = max((m.get("number", 0) for _, m in metas.values()), default=0)
+    for _, (f, m) in sorted(metas.items(), key=lambda kv: kv[1][1].get("created", 0)):
+        if "number" not in m:
+            top += 1
+            m["number"] = top
+            f.write_text(json.dumps(m))
+    return {mid: m["number"] for mid, (_, m) in metas.items()}
+
+
 @app.get("/api/matches")
 def list_matches() -> list[dict]:
     if not DATA.exists():
         return []
+    number_matches()  # the numbers are in each meta.json read below
     out = []
     for d in sorted(DATA.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if (d / "meta.json").exists():
@@ -232,6 +254,7 @@ def list_matches() -> list[dict]:
             if (d / "source.json").exists():
                 meta["filename"] = json.loads((d / "source.json").read_text()).get("title")                     or meta["filename"]
             out.append({**meta, "status": get_status(d.name)})
+    out.sort(key=lambda m: -m.get("number", 0))  # newest first, in a fixed order
     return out
 
 
@@ -243,6 +266,7 @@ def get_match(match_id: str) -> dict:
         p = d / name
         return json.loads(p.read_text()) if p.exists() else None
 
+    number_matches()  # a match made before numbering gets its number here too
     meta = read("meta.json")
     src = read("source.json")
     if src and src.get("title"):  # downloaded: show the video's title
@@ -277,6 +301,7 @@ def source_video(match_id: str) -> FileResponse:
 class StrokeIn(BaseModel):
     t: float
     player: str  # near or far
+    shot: str | None = None  # "smash" or nothing
 
 
 class RallyIn(BaseModel):
@@ -302,11 +327,14 @@ def save_labels(match_id: str, body: LabelsIn) -> dict:
         if r.winner not in ("near", "far", None) or any(
                 st.player not in ("near", "far") for st in r.strokes):
             raise HTTPException(400, "players and winners are near or far")
+        if any(st.shot not in (None, "smash") for st in r.strokes):
+            raise HTTPException(400, "shot must be smash or empty")
         strokes = sorted(r.strokes, key=lambda st: st.t)
         rallies.append({
             "start_t": strokes[0].t, "end_t": strokes[-1].t, "server": strokes[0].player,
             "winner": r.winner, "over_t": r.over_t,
-            "strokes": [{"t": st.t, "ball_round": i + 1, "player": st.player}
+            "strokes": [{"t": st.t, "ball_round": i + 1, "player": st.player,
+                         **({"shot": "smash"} if st.shot else {})}
                         for i, st in enumerate(strokes)]})
     rallies.sort(key=lambda r: r["start_t"])
     (d / "labels.json").write_text(json.dumps(

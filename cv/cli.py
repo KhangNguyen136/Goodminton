@@ -314,6 +314,66 @@ def hits(
         typer.echo(f"  touches per rally, labelled: {e['touches_true']}  found: {e['touches_found']}")
 
 
+def _launch_reason(fit: dict | None) -> str:
+    """Why a smash has no launch speed: the first failed gate of smashes.SmashParams."""
+    from stages import smashes as sm
+
+    p = sm.SmashParams()
+    if fit is None:
+        return "no fit"
+    if fit["points"] < p.launch_min_points:
+        return f"few points: {fit['points']}"
+    if fit["first_ms"] > p.launch_max_first_s * 1000:
+        return f"first seen {fit['first_ms']:.0f} ms after the hit"
+    if fit["rms_frac"] > p.launch_max_rms:
+        return f"fit off by {fit['rms_px']:.0f} px"
+    if not p.launch_z[0] <= fit["start_z_m"] <= p.launch_z[1]:
+        return f"start height {fit['start_z_m']:.1f} m"
+    return f"out of range: {fit['kmh']:.0f} km/h"
+
+
+def _echo_smashes(r: dict) -> None:
+    """One line per smash of a stats.json dict."""
+    for x in r.get("smashes", []):
+        who = x.get("name") or x["slot"]
+        sp, launch = x["kmh_avg_est"], x.get("kmh_launch_est")
+        avg = f"avg ~{sp:.0f} km/h" if sp is not None else "avg unknown"
+        if launch is not None:
+            speed = f"~{launch:.0f} km/h off the racket (3D, +/-25%), {avg}"
+        else:
+            speed = f"launch not measured ({_launch_reason(x.get('launch_fit'))}), {avg}"
+        typer.echo(f"  smash {x['t']:7.2f}s  {who:<8} {speed}"
+                   f"{'  won the point' if x.get('won_point') else ''}")
+
+
+@app.command()
+def smashes(
+    video: VideoArg,
+    out: OutOpt = None,
+) -> None:
+    """Smashes with their average speed, and how they match smashes labelled in labels.json."""
+    from stages import smashes as sm
+    from stages import stats as st
+
+    out_dir = _out(video, out)
+    _echo_smashes(st.run(out_dir))
+    if (out_dir / "labels.json").exists():
+        e = sm.evaluate(out_dir)
+        if not e["labelled"]:
+            typer.echo("labels have no shot types")
+            return
+        f = lambda v: "-" if v is None else f"{v:.2f}"
+        typer.echo(f"vs labels: {e['smashes_true']} smashes labelled, found {f(e['recall'])} of "
+                   f"them; {f(e['precision'])} of {e['smashes_found']} detected are labelled "
+                   f"smashes")
+        for m in e["missed"]:
+            typer.echo(f"  missed {m['t']:7.2f}s  {m['shot']}  "
+                       f"({'hit found' if m['hit_found'] else 'no hit found'})")
+        for x in e["false"]:
+            typer.echo(f"  false  {x['t']:7.2f}s  ~{x['kmh_avg_est'] or 0:.0f} km/h  labelled "
+                       f"{x['labelled_shot'] or 'none'}")
+
+
 @app.command()
 def stats(
     video: VideoArg,
@@ -331,11 +391,14 @@ def stats(
                    f"winner {ra['winner'] or '?':<4} ({ra['winner_basis']})  "
                    f"score {sc['near']}-{sc['far']}"
                    f"{f'  winning smash ~{sp:.0f} km/h' if sp else ''}")
+    _echo_smashes(r)
     for s, v in r["players"].items():
         sp = v["fastest_winning_smash_kmh_est"]
         typer.echo(f"  {s:<6} moved {v['distance_m'] or 0:.0f} m, {v['winning_shots']} winning "
                    f"shots, {v['winning_smashes']} winning smashes"
-                   f"{f', fastest ~{sp:.0f} km/h (estimate)' if sp else ''}")
+                   f"{f', fastest ~{sp:.0f} km/h (estimate)' if sp else ''}"
+                   f"{f', {v['smashes']} smashes' if v['smashes'] else ''}"
+                   f"{f', fastest ~{v['fastest_smash_kmh_est']:.0f} km/h' if v['fastest_smash_kmh_est'] else ''}")
     lg = r["longest_rally"]
     typer.echo(f"score {r['score']['near']}-{r['score']['far']} (near-far, known winners); "
                f"{r['rallies_total']} rallies, {r['rallies_needing_confirmation']} need "

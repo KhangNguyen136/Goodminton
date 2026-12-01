@@ -83,7 +83,7 @@ def test_camera_cut_between_rallies_keeps_the_next_serve_rule(tmp_path):
 
 def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     """Far hits the last shot at t=1.0 from (3, 11) m; the shuttle is last seen landing at
-    (3, 2) m at t=1.6: 9 m in 0.6 s = 54 km/h. Near lost it (served next by far)."""
+    (3, 2) m at t=1.5: 9 m in 0.5 s = 64.8 km/h. Near lost it (served next by far)."""
     import geometry as geo
     import synthetic
 
@@ -91,16 +91,24 @@ def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
                _rally(0, 5.0, "far", [5.0, 6.0], ["far", "near"])]
     rallies[0]["hit_heights"] = [0.5, -0.3]  # far's last shot hit well above the head: a smash
+
+    def hit(t, who, height):
+        return {"t": t, "segment": 0, "player": who, "slot": who, "x": 0.0, "y": 0.0,
+                "height": height, "inferred": False, "above_frame": False}
     rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 5, 6] for s in ("near", "far")]
     _write(tmp_path, rallies, rows, reasons=("video_start",))
+    # smashes are found among the hits (stages/smashes.py), not from the rally summary
+    hits_list = [hit(0.0, "near", 0.5), hit(1.0, "far", -0.3), hit(5.0, "far", 0.5),
+                 hit(6.0, "near", 0.5)]
+    (tmp_path / "hits.json").write_text(json.dumps({"rallies": rallies, "hits": hits_list}))
     seg = json.loads((tmp_path / "segments.json").read_text())
     seg["shots"][0]["homography"] = H.tolist()
     seg["frame_width"], seg["frame_height"] = 960, 540
     (tmp_path / "segments.json").write_text(json.dumps(seg))
     (tmp_path / "shuttle.json").write_text(json.dumps({"frame_width": 960}))
-    # flight from (3, 11) to (3, 2) m in 0.6 s, then a slow slide on the floor
+    # flight from (3, 11) to (3, 2) m in 0.5 s, then a slow slide on the floor
     ts = np.round(np.arange(1.0 + 1 / 30, 2.0 + 1e-9, 1 / 30), 4)
-    yy = np.where(ts <= 1.6, np.interp(ts, [1.0, 1.6], [11.0, 2.0]), 2.0 - 0.5 * (ts - 1.6))
+    yy = np.where(ts <= 1.5, np.interp(ts, [1.0, 1.5], [11.0, 2.0]), 2.0 - 0.5 * (ts - 1.5))
     court = np.column_stack([np.full(len(ts), 3.0), yy])
     px = geo.project(H, court)
     pq.write_table(pa.table({"t": list(ts), "segment": [0] * len(ts), "x": list(px[:, 0]),
@@ -110,11 +118,12 @@ def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     first = r["rallies"][0]
     assert first["winner"] == "far" and first["winning_shot_by"] == "far"
     assert first["winning_smash"]
-    assert first["winning_shot_kmh_est"] == pytest.approx(54.0, abs=1.0)
+    assert first["winning_shot_kmh_est"] == pytest.approx(64.8, abs=1.0)
     assert r["players"]["far"]["fastest_winning_smash_kmh_est"] == first["winning_shot_kmh_est"]
     # the same winning shot played at waist height is not a smash: no speed
     hits = json.loads((tmp_path / "hits.json").read_text())
     hits["rallies"][0]["hit_heights"] = [0.5, 0.5]
+    hits["hits"][1]["height"] = 0.5
     (tmp_path / "hits.json").write_text(json.dumps(hits))
     r = stats.run(tmp_path)
     assert r["rallies"][0]["winning_shot_by"] == "far" and not r["rallies"][0]["winning_smash"]
@@ -162,3 +171,45 @@ def test_point_is_over_when_the_flight_after_the_last_hit_ends(tmp_path):
     ends = st.point_ends(tmp_path, [{"start_t": 5.0, "end_t": 10.0}, {"start_t": 30.0, "end_t": 35.0}])
     assert abs(ends[0] - 11.8) < 0.05  # not 10.0: the flight goes on
     assert ends[1] == 35.0  # nothing seen after: the last hit
+
+
+def _view(tmp_path, rows):
+    pq.write_table(pa.table({"t": [r[0] for r in rows], "segment": [r[1] for r in rows],
+                             "court_hidden": [r[2] for r in rows]}), tmp_path / "view.parquet")
+
+
+def _two_rallies(tmp_path):
+    rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+               _rally(0, 10.0, "near", [10.0, 11.0], ["near", "far"])]
+    rows = [(t, s, 3.0, 2.0) for t in [0, 1, 10, 11] for s in ("near", "far")]
+    _write(tmp_path, rallies, rows, reasons=("video_start",))
+
+
+def test_view_blocked_before_the_next_serve_leaves_the_winner_unknown(tmp_path):
+    _two_rallies(tmp_path)
+    _view(tmp_path, [(t, 0, 0.0) for t in (5.0, 8.0, 9.0)] + [(9.2, 0, 0.6), (9.8, 0, 0.6)])
+    r = stats.run(tmp_path)
+    first = r["rallies"][0]
+    assert first["winner"] is None and first["needs_confirmation"]
+    assert "view blocked" in first["winner_basis"] and "near" in first["winner_basis"]
+    assert first["view_blocked_max"] == 0.6
+    assert first["score_after"] == {"near": 0, "far": 0}
+    assert r["score"] == {"near": 0, "far": 0}
+
+
+def test_clear_view_keeps_the_winner_from_the_next_serve(tmp_path):
+    _two_rallies(tmp_path)
+    _view(tmp_path, [(9.2, 0, 0.1), (9.8, 0, 0.1), (3.0, 0, 0.9)])  # 0.9 is outside the window
+    r = stats.run(tmp_path)
+    assert r["rallies"][0]["winner"] == "near" and r["rallies"][0]["winner_basis"] == "served next"
+    assert r["rallies"][0]["view_blocked_max"] == 0.1
+    assert r["score"] == {"near": 1, "far": 0}
+
+
+def test_user_confirmation_beats_view_blocked(tmp_path):
+    import edits
+
+    _two_rallies(tmp_path)
+    _view(tmp_path, [(9.5, 0, 0.6)])
+    edits.set_rally_winner(tmp_path, 0.0, "far")
+    assert stats.run(tmp_path)["rallies"][0]["winner"] == "far"

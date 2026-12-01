@@ -59,6 +59,7 @@ uv run python -m cli examples            # saved test matches (samples/examples)
 uv run python -m cli example-setup NAME  # set one up here: video + court, window, players, labels
 ```
 
+uv run python -m cli smashes VIDEO       # every smash, average speed (vs labels if shot types)
 Run outputs go to `cv/runs/<video name>/` (git-ignored).
 
 ## Status
@@ -168,7 +169,8 @@ interface), `stages/players.py` (player tracking), `stages/feet_labels.py` (feet
 tool and player evaluation), `match_window.py` (user-set match start/end),
 `shuttle_trackers.py` (shuttle tracker interface, TrackNetV3 runner; model code in
 `third_party/tracknetv3`, weights in `cv/weights/`), `stages/shuttle.py`, `stages/hits.py`
-(hits and rallies), `stages/stats.py` (score and stats), `stages/overlay.py`,
+(hits and rallies), `stages/stats.py` (score and stats), `stages/smashes.py` (smashes
+and their speed), `stages/overlay.py`,
 `stages/court_detect.py` (automatic court corners), `edits.py` (user corrections),
 `download.py` (YouTube links, yt-dlp), `roster.py` (tagged players),
 `examples.py` (saved examples).

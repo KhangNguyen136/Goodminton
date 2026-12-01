@@ -93,6 +93,12 @@ class PlayerParams:
     # (jump_max_s) outside the court + margin: a player passing in front of a seated
     # spectator behind the baseline overlaps them, and the slot must not move onto them.
     follow_iou: float = 0.4
+    # A slot held by someone standing outside the court lines (in the margin band) while a
+    # person on that side whom no slot took stands inside the court: after switch_s the one
+    # inside is the player. Club video 7.0-16 s: the far player jumped, the slot moved onto
+    # a person standing 1.4 m behind the far baseline (inside margin_m) and stayed there,
+    # the real player too far away for the speed gate: every far hit of the rally was lost.
+    switch_s: float = 0.5
     # Tagged players (roster.json): a person whose colours are further than
     # max_look_dist from every tagged player is not a player (a spectator walking past,
     # an umpire). Same player 0.3-0.55, other people 0.8+ on the doubles clip.
@@ -120,6 +126,7 @@ class SlotTracker:
         self.last_t = -np.inf
         self.last_box: np.ndarray | None = None
         self.outside_since: float | None = None  # following outside court + margin since
+        self.rival_since: float | None = None  # outside the lines, a free player inside since
         self.track = 0  # increments each time the player is (re)acquired
 
     def on_my_side(self, xy: np.ndarray) -> np.ndarray:
@@ -202,6 +209,7 @@ class PlayersResult(BaseModel):
     params: dict
     frame_width: int | None = None  # size the boxes are in
     frame_height: int | None = None
+    view_blocked_frames: int = 0  # frames with court_hidden >= VIEW_BLOCKED (view.parquet)
 
 
 @dataclass
@@ -221,6 +229,38 @@ class _Row:
     filled: bool = False  # position filled across a gap, not seen
     look: list[float] | None = None  # roster.appearance of the box (when tagged players)
     pid: str = ""  # the tagged player this is (roster ids P1..P4), "" if unknown
+
+
+VIEW_BLOCKED = 0.25  # court_hidden at or above this counts as a blocked view
+
+
+def court_hidden_fraction(court_poly_px, boxes_xyxy, size: tuple[int, int],
+                          scale: int = 8) -> float:
+    """Fraction of the court's area in the picture that person boxes cover. Both are drawn on
+    a mask 1/scale of the frame (size = (width, height)); 0 if the court has no pixels there.
+    Used with the boxes that were not chosen as a player: a spectator or official walking in
+    front of the camera hides play that the tracker would otherwise never notice."""
+    w, h = max(size[0] // scale, 1), max(size[1] // scale, 1)
+    poly = np.asarray(court_poly_px, float).reshape(-1, 2)
+    if len(poly) < 3:
+        return 0.0
+    court = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(court, [np.round(poly / scale).astype(np.int32)], 1)
+    total = int(court.sum())
+    if total == 0:
+        return 0.0
+    cover = np.zeros((h, w), np.uint8)
+    for x0, y0, x1, y1 in np.asarray(boxes_xyxy, float).reshape(-1, 4):
+        cv2.rectangle(cover, (round(x0 / scale), round(y0 / scale)),
+                      (round(x1 / scale), round(y1 / scale)), 1, -1)
+    return float((court & cover).sum()) / total
+
+
+def _court_polygon_px(H: np.ndarray) -> np.ndarray:
+    """The court rectangle in the picture (cut in front of a low camera)."""
+    rect = [(0.0, 0.0), (cm.COURT_WIDTH, 0.0), (cm.COURT_WIDTH, cm.COURT_LENGTH),
+            (0.0, cm.COURT_LENGTH)]
+    return geo.project_floor_polygon(H, rect)
 
 
 def crop_box(H: np.ndarray, size: tuple[int, int], margin_m: float, head_room: float
@@ -388,6 +428,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     team = roster_mod.load(out_dir)  # tagged players, if the user tagged them
     slots = slots_for(match_type)
     rows: list[_Row] = []
+    view: list[tuple[float, int, float]] = []  # (t, segment, court_hidden) per frame
     frames_per_seg: list[int] = [0] * len(segments)
     writer = None
     trails: dict[str, list[tuple[float, float]]] = {s: [] for s in slots}
@@ -400,7 +441,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
         video_seconds += end - a
         trackers = {s: SlotTracker(s, p) for s in slots}
         trails = {s: [] for s in slots}
-        H = crop = size = None
+        H = crop = size = court_px = None
         # 0.9/fps: frame times are rounded, so exactly 1/fps would sometimes skip a frame
         for f in video_io.iter_frames(video, start_s=a, end_s=end, min_interval_s=0.9 / p.fps):
             img = f.image
@@ -408,6 +449,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
                 size = (img.shape[1], img.shape[0])
                 H = geo.scale_homography(H_seg, seg_size, size)
                 crop = crop_box(H, size, p.crop_margin_m, p.crop_head_room)
+                court_px = _court_polygon_px(H)
             x0, y0, x1, y1 = crop
             boxes = detector.detect(img[y0:y1, x0:x1]).offset(x0, y0)
             frames_per_seg[k] += 1
@@ -435,12 +477,33 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
                 if i is not None:
                     taken.add(i)
                     chosen[s] = i
-                    lk = looks[i] if i < len(looks) else None
-                    rows.append(_Row(f.t, k, s, trackers[s].track, float(xy[i, 0]),
-                                     float(xy[i, 1]), float(xy[i, 0]), float(xy[i, 1]),
-                                     float(kept.conf[i]), [float(v) for v in kept.xyxy[i]],
-                                     look=None if lk is None else lk.tolist()))
-                    trails[s].append((float(xy[i, 0]), float(xy[i, 1])))
+            # after every slot picked (a partner's detection is never taken): see switch_s
+            for s, i in list(chosen.items()):
+                tr = trackers[s]
+                free = [j for j in range(len(xy)) if j not in taken
+                        and tr.on_my_side(xy[j:j + 1])[0] and cm.in_court(*xy[j])]
+                if cm.in_court(*xy[i]) or not free:
+                    tr.rival_since = None
+                elif tr.rival_since is None:
+                    tr.rival_since = f.t
+                elif f.t - tr.rival_since >= p.switch_s:
+                    j = max(free, key=lambda j: kept.conf[j])
+                    taken.discard(i)
+                    taken.add(j)
+                    chosen[s] = j
+                    tr.last_xy, tr.last_box = xy[j], np.asarray(kept.xyxy[j], float)
+                    tr.outside_since = tr.rival_since = None
+                    tr.track += 1
+            for s, i in chosen.items():
+                lk = looks[i] if i < len(looks) else None
+                rows.append(_Row(f.t, k, s, trackers[s].track, float(xy[i, 0]),
+                                 float(xy[i, 1]), float(xy[i, 0]), float(xy[i, 1]),
+                                 float(kept.conf[i]), [float(v) for v in kept.xyxy[i]],
+                                 look=None if lk is None else lk.tolist()))
+                trails[s].append((float(xy[i, 0]), float(xy[i, 1])))
+            players_idx = set(np.nonzero(keep)[0][list(chosen.values())].tolist())
+            others = [b for j, b in enumerate(boxes.xyxy) if j not in players_idx]
+            view.append((f.t, k, court_hidden_fraction(court_px, others, size)))
             if debug:
                 vis = _draw_frame(img, H, boxes, kept, chosen, trails, crop, f.t, k)
                 if writer is None:
@@ -457,12 +520,15 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     if team is not None:
         assign_ids(rows, team, p)
     _write_rows(rows, out_dir)
+    pq.write_table(pa.table({"t": [v[0] for v in view], "segment": [v[1] for v in view],
+                             "court_hidden": [v[2] for v in view]}), out_dir / "view.parquet")
     result = PlayersResult(
         video=str(video), match_type=match_type, detector=detector.name, device=getattr(detector, "device", "n/a"),
         fps=p.fps, segments=len(segments), frames=sum(frames_per_seg), slots=summaries,
         process_seconds=round(elapsed, 1), video_seconds=round(video_seconds, 2),
         seconds_per_video_second=round(elapsed / video_seconds, 2) if video_seconds else 0.0,
         params=asdict(p), frame_width=frame_size[0], frame_height=frame_size[1],
+        view_blocked_frames=sum(1 for v in view if v[2] >= VIEW_BLOCKED),
     )
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return result

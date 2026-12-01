@@ -28,6 +28,8 @@
   #bar { position: relative; height: 34px; background: #eef0f3; border-radius: 6px; cursor: pointer; }
   #bar .m { position: absolute; top: 4px; width: 2px; height: 26px; }
   #bar .m.near { background: var(--near); } #bar .m.far { background: var(--far); }
+  #bar .m.smash { outline: 2px solid #dc2626; outline-offset: 1px; }
+  .tag { color: #dc2626; font-weight: 700; font-size: 12px; margin-left: 6px; }
   #bar .m.end { background: #111; width: 3px; top: 0; height: 34px; }
   #bar .ph { position: absolute; top: 0; width: 2px; height: 34px; background: var(--accent); }
   #list { max-height: 70vh; overflow: auto; font-size: 14px; }
@@ -64,6 +66,7 @@
       <kbd>J</kbd> point over, near won &nbsp; <kbd>K</kbd> point over, far won &nbsp;
       <kbd>Space</kbd> play/pause &nbsp; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp;
       <kbd>Shift</kbd>+arrows 0.5 s &nbsp; <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
+      <kbd>S</kbd> mark the hit at this moment as a smash (again to unmark) &nbsp;
       <kbd>T</kbd> move the selected mark to now &nbsp; <kbd>Del</kbd> delete the selected mark &nbsp;
       <kbd>Z</kbd> undo the last mark.
       <br>"Near" is the player on the half closer to the camera. A rally is every hit since the last
@@ -104,7 +107,7 @@ function render() {
   const dur = (win.end ?? v.duration) - win.start || 1;
   const x = (t) => `${((t - win.start) / dur * 100).toFixed(3)}%`;
   $("bar").innerHTML = marks.map((m) =>
-    `<div class="m ${m.kind === "hit" ? m.player : "end"}" style="left:${x(m.t)}"></div>`).join("") +
+    `<div class="m ${m.kind === "hit" ? m.player : "end"}${m.shot ? " smash" : ""}" style="left:${x(m.t)}"></div>`).join("") +
     `<div class="ph" id="ph" style="left:${x(v.currentTime)}"></div>`;
   const rs = rallies();
   $("count").textContent = `${marks.filter((m) => m.kind === "hit").length} hits, ${rs.length} rallies`;
@@ -113,7 +116,7 @@ function render() {
   rs.forEach((r, i) => {
     const w = r.winner ? `<span class="${r.winner}">${r.winner} won</span>` : `<span class="muted">not finished</span>`;
     html += `<div class="r">Rally ${i + 1}: ${r.strokes.length} touches, ${w}</div>`;
-    for (const h of r.strokes) html += row(h, `<span class="${h.player}">${h.player}</span>`);
+    for (const h of r.strokes) html += row(h, `<span><span class="${h.player}">${h.player}</span>${h.shot ? '<span class="tag">SMASH</span>' : ""}</span>`);
     if (r.end) html += row(r.end, `<b>point over</b>`);
   });
   for (const m of marks.filter((m) => m.kind === "end" && !rs.some((r) => r.end === m)))
@@ -140,6 +143,7 @@ function speed(s) {
 
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
+  if (e.metaKey || e.ctrlKey || e.altKey) return;  // browser shortcuts (Cmd+S, Ctrl+N ...), not labels
   const t = v.currentTime, k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
   else if (k === "arrowleft") { e.preventDefault(); step(e.shiftKey ? -0.5 : -1 / fps); }
@@ -148,7 +152,15 @@ document.addEventListener("keydown", (e) => {
   else if (k === "f") add({t, kind: "hit", player: "far"});
   else if (k === "j") add({t, kind: "end", winner: "near"});
   else if (k === "k") add({t, kind: "end", winner: "far"});
-  else if (k === "z") {
+  else if (k === "s") {
+    let best = null;
+    for (const m of marks) if (m.kind === "hit" && Math.abs(m.t - t) <= 0.4 &&
+        (!best || Math.abs(m.t - t) < Math.abs(best.t - t))) best = m;
+    if (!best) { flash("No hit near here: mark the hit with N or F first"); return; }
+    best.shot = best.shot ? undefined : "smash";
+    setDirty(true); render();
+    flash(best.shot ? `smash at ${fmt(best.t)}` : `smash removed at ${fmt(best.t)}`);
+  } else if (k === "z") {
     const m = undo.pop(); if (!m) return;
     marks = marks.filter((x) => x !== m); sel = null; setDirty(true); render(); flash("undone");
   } else if (k === "delete" || k === "backspace") {
@@ -178,7 +190,8 @@ v.ontimeupdate = () => {
 };
 $("save").onclick = async () => {
   const body = {rallies: rallies().map((r) => ({winner: r.winner, over_t: r.end ? r.end.t : null,
-    strokes: r.strokes.map((h) => ({t: +h.t.toFixed(4), player: h.player}))}))};
+    strokes: r.strokes.map((h) => ({t: +h.t.toFixed(4), player: h.player,
+      ...(h.shot ? {shot: "smash"} : {})}))}))};
   const r = await fetch(`/api/matches/${id}/labels`, {method: "POST",
     headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   if (!r.ok) { flash((await r.json()).detail || "save failed"); return; }
@@ -199,7 +212,7 @@ $("save").onclick = async () => {
     const lab = await r.json();
     if (lab.source === "hand") {
       for (const ra of lab.rallies) {
-        for (const st of ra.strokes) marks.push({t: st.t, kind: "hit", player: st.player});
+        for (const st of ra.strokes) marks.push({t: st.t, kind: "hit", player: st.player, shot: st.shot});
         if (ra.winner) marks.push({t: ra.over_t ?? ra.end_t + 0.3, kind: "end", winner: ra.winner});
       }
       flash(`loaded ${marks.length} saved marks`);

@@ -132,6 +132,19 @@ def test_delete_match(client, tmp_path):
     assert client.delete("/api/matches/..%2F..").status_code == 404
 
 
+def test_matches_keep_their_number_when_another_is_deleted(client, tmp_path):
+    def upload():
+        return client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path),
+                                                            "video/mp4")}).json()["id"]
+    a, b = upload(), upload()
+    assert client.get(f"/api/matches/{a}").json()["number"] == 1
+    assert client.get(f"/api/matches/{b}").json()["number"] == 2
+    api.set_status(a, state="done")
+    assert client.delete(f"/api/matches/{a}").status_code == 200
+    c = upload()
+    assert [(m["id"], m["number"]) for m in client.get("/api/matches").json()] == [(c, 3), (b, 2)]
+
+
 def test_match_from_youtube_link(client):
     for bad in ["https://evil.example/watch?v=x", "file:///etc/passwd", "not a link",
                 "http://youtube.com.evil.example/x"]:
@@ -163,6 +176,24 @@ def test_hand_labels_saved_for_the_evaluators(client, tmp_path):
     assert client.post(f"/api/matches/{mid}/labels", json=bad).status_code == 400
     assert client.get(f"/api/matches/{mid}/video").status_code == 200
     assert client.get(f"/label?match={mid}").status_code == 200
+
+
+def test_smash_labels_and_smash_files(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    body = {"rallies": [{"winner": None, "strokes": [
+        {"t": 1.0, "player": "near", "shot": "smash"}, {"t": 2.0, "player": "far"}]}]}
+    assert client.post(f"/api/matches/{mid}/labels", json=body).status_code == 200
+    first, second = client.get(f"/api/matches/{mid}/files/labels.json").json()["rallies"][0]["strokes"]
+    assert first["shot"] == "smash" and "shot" not in second
+    bad = {"rallies": [{"winner": None, "strokes": [{"t": 1, "player": "near", "shot": "drop"}]}]}
+    r = client.post(f"/api/matches/{mid}/labels", json=bad)
+    assert r.status_code == 400 and "smash" in r.json()["detail"]
+    (tmp_path / mid / "overlay_times.json").write_text('{"fps": 60.0, "spans": [[0, 1, 0]]}')
+    (tmp_path / mid / "smashes.mp4").write_bytes(b"x")
+    files = client.get(f"/api/matches/{mid}").json()["files"]
+    assert "overlay_times.json" in files and "smashes.mp4" in files
+    assert client.get(f"/api/matches/{mid}/files/smashes.mp4").status_code == 200
 
 
 def test_tag_players_queues_the_job(client, tmp_path):

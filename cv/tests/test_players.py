@@ -374,3 +374,12 @@ def test_doubles_two_trackers_per_half_keep_their_partner():
     # each slot keeps one person, both halves have two, nobody is taken twice
     assert all(len(set(v)) == 1 for v in got.values()) and len(got) == 4
     assert {st.side_of(s) for s, v in got.items() if v[0] in (0, 1)} == {"near"}
+
+
+def test_court_hidden_fraction():
+    court = [(100, 100), (500, 100), (500, 500), (100, 500)]
+    size = (640, 640)
+    assert st.court_hidden_fraction(court, [], size) == 0.0
+    half = st.court_hidden_fraction(court, [(0, 0, 640, 300)], size)  # covers y 100..300
+    assert half == pytest.approx(0.5, abs=0.05)
+    assert st.court_hidden_fraction(court, [(520, 0, 640, 640)], size) == 0.0
