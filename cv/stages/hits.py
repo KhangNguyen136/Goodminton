@@ -208,7 +208,17 @@ def parked_points(t: np.ndarray, xy: np.ndarray, filled: np.ndarray, width: int,
     shuttles on the floor and lights are such spots; the shuttle in play never stops in
     mid-air twice at the same place. (Doubles clip: the real shuttle invisible against a
     white board, the tracker jumped to a shuttle lying by the net post at 535.0 s, and
-    again at 537.5 s.)"""
+    again at 537.5 s.)
+
+    A run entered by an impossible jump goes on while each next point is within one
+    step of the tracker of the one before: TrackNetV3 works at 512 px wide, so a still
+    object's position jitters by width/512 (3.75 px on 1080p), and with 2 px only the
+    rest of the stay was kept (club video, 10.8 s: a bright spot in a room on the left,
+    taken when the shuttle left the top of the frame; the overlay drew a line across the
+    hall to it). The looser step is not used for the other tests: 60 fps uploads repeat
+    frames, and the real shuttle passing the same place twice then looked parked
+    (tried: recall 0.69 -> 0.64 on the club video)."""
+    step_r = 1.5 * width / 512
     seen = np.isfinite(xy[:, 0]) & ~filled
     idx = np.nonzero(seen)[0]
     runs: list[tuple[int, int]] = []  # [first, last] positions in idx of still runs
@@ -228,6 +238,11 @@ def parked_points(t: np.ndarray, xy: np.ndarray, filled: np.ndarray, width: int,
         # perfectly still: a static object, whatever happens elsewhere
         if a > 0 and t[idx[a]] - t[idx[a - 1]] <= 0.06 and                 np.linalg.norm(c - xy[idx[a - 1]]) > 0.2 * width:
             out[idx[a:b + 1]] = True
+            e = b
+            while (e + 1 < len(idx) and t[idx[e + 1]] - t[idx[e]] <= 0.06
+                   and np.linalg.norm(xy[idx[e + 1]] - xy[idx[e]]) <= step_r):
+                e += 1
+                out[idx[e]] = True
             continue
         visits = sum(1 for j, (a2, b2) in enumerate(runs) if j != i
                      and abs(t[idx[a2]] - t[idx[a]]) > 0.5

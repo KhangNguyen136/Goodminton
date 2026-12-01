@@ -57,8 +57,14 @@ class Flight:
         return np.column_stack([np.polyval(self.px, t - self.tm), np.polyval(self.py, t - self.tm)])
 
 
-def flights(sh: dict, hit_times: list[float], width: int, max_gap: float = 0.15) -> list[Flight]:
-    """Cut the cleaned track at hits and at gaps, fit each piece (at least 3 points)."""
+def flights(sh: dict, hit_times: list[float], width: int, max_gap: float = 0.15,
+            max_jump: float = 0.2) -> list[Flight]:
+    """Cut the cleaned track at hits, at gaps and at jumps (more than max_jump x width
+    between two points), fit each piece (at least 3 points). A jump is a false detection
+    the cleaning missed, or a hit not found: one curve across it draws a line through
+    the picture (club video: from the shuttle leaving the top to a spot in a side room,
+    or from a racket head to the shuttle above it). Cutting a real fast shot only leaves
+    a short gap in its trail. (The club video's five such jumps: 0.25 to 0.7 x width.)"""
     t = np.array(sh["t"]); x = np.array(sh["x"], float); y = np.array(sh["y"], float)
     seg = np.array(sh["segment"])
     ok = np.isfinite(x)
@@ -67,7 +73,8 @@ def flights(sh: dict, hit_times: list[float], width: int, max_gap: float = 0.15)
     t, x, y, seg = t[order], x[order], y[order], seg[order]
     hits = np.sort(np.asarray(hit_times, float))
     cut = np.zeros(len(t), bool)
-    cut[1:] = (np.diff(t) > max_gap) | (np.diff(seg) != 0)
+    cut[1:] = ((np.diff(t) > max_gap) | (np.diff(seg) != 0)
+               | (np.hypot(np.diff(x), np.diff(y)) > max_jump * width))
     cut[1:] |= np.searchsorted(hits, t[1:]) != np.searchsorted(hits, t[:-1])  # a hit between
     out = []
     for q in np.split(np.arange(len(t)), np.nonzero(cut)[0]):

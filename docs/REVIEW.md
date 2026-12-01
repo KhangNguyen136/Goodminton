@@ -358,3 +358,14 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   over at 495.6 s (landing ~495.5), rally 4 at 537.5 s; club rally 1 at 24.35 s
   (landing 24.4).
 
+- **Shuttle out of the picture (Dec 1, user's report):** on the club video, when the
+  shuttle left the top of the frame (10.75 s) the tracker jumped to a bright spot in a
+  room on the left, and the overlay fitted one curve through both: a line across the
+  hall. Two fixes: (1) a parked spot entered by an impossible jump is followed while it
+  jitters by one TrackNet step (width/512, 3.75 px at 1080p), not only while exactly
+  still; (2) the overlay never fits one flight across a jump over 0.2 x width between two
+  points (also caught: the tracker on the near player's racket head during overheads
+  while the shuttle is above it, 4 places, ~0.1 s each). Club video: 8 false points
+  removed, drawn flights with a jump 5 -> 0; doubles unchanged; hits unchanged on both.
+  A wider "still" tolerance for all spots was tried and dropped: 60 fps uploads repeat
+  frames, and real shots from the same place looked parked (recall 0.69 -> 0.64).

@@ -236,6 +236,34 @@ def test_trail_is_a_smooth_curve_per_flight_split_at_hits():
     assert len(ov.flights(sh, [0.5], 1920)) == 2
 
 
+def test_trail_is_never_one_curve_across_a_jump():
+    # the shuttle leaves the top of the frame and the tracker jumps to a spot across the
+    # picture (club video, 10.8 s): two pieces, no curve drawn between them
+    from stages import overlay as ov
+
+    t = np.arange(0.0, 0.5, 1 / 60)
+    x = 1060 + 700 * t; y = 460 - 800 * t
+    x[22:], y[22:] = 180, 615
+    sh = {"t": list(t), "x": list(x), "y": list(y), "segment": [0] * len(t)}
+    fl = ov.flights(sh, [], 1920)
+    assert len(fl) == 2 and fl[0].t1 < t[22] <= fl[1].t0
+
+
+def test_a_parked_spot_jittering_by_one_tracker_step_is_removed_whole():
+    # entered by an impossible jump, then still but for TrackNet's 3.75 px step (1080p):
+    # every point of the stay goes, not only the first exactly-still frames
+    t = np.arange(0.0, 0.5, 1 / 60)
+    x = 1060 + 700 * t; y = 460 - 800 * t
+    x[22:25], y[22:25] = 183.75, 611.25
+    x[25:28], y[25:28] = 180.0, 615.0
+    x[28:30], y[28:30] = 180.0, 618.75
+    keep = np.isfinite(x)
+    keep[30:] = False
+    xy = np.column_stack([np.where(keep, x, np.nan), np.where(keep, y, np.nan)])
+    parked = hs.parked_points(t, xy, np.zeros(len(t), bool), W)
+    assert parked[22:30].all() and not parked[:22].any()
+
+
 def test_toward_the_other_half_follows_the_camera_view():
     import geometry as geo
 
