@@ -69,12 +69,20 @@ def court() -> None:
 def download(
     url: Annotated[str, typer.Argument(help="YouTube link")],
     out: Annotated[Path, typer.Option("--out", help="Folder for video.<ext> and source.json")],
+    start: Annotated[float | None, typer.Option(help="Only from this time (s) of the YouTube video")] = None,
+    end: Annotated[float | None, typer.Option(help="Only up to this time (s); times then start at 0")] = None,
 ) -> None:
-    """Download a match video from YouTube (video only, up to 1080p)."""
+    """Download a match video from YouTube (with sound, up to 1080p), or only a part of it."""
     import download as dl
 
+    section = None
+    if start is not None or end is not None:
+        a, b = start or 0.0, end if end is not None else float("inf")
+        if b <= a:
+            raise typer.BadParameter("the end must be after the start")
+        section = (a, b)
     try:
-        path = dl.download(url, out)
+        path = dl.download(url, out, section)
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
     typer.echo(f"-> {path}")

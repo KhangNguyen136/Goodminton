@@ -209,6 +209,18 @@
   .toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; }
   .toast.bad { background: var(--bad); color: #fff; }
 
+  /* game preview */
+  dialog.big.prev { width: min(1000px, calc(100vw - 24px)); }
+  .pvtitle { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+  .pvhead { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+  #pv-video { display: block; width: 100%; max-height: 60vh; background: #000; border-radius: 8px; }
+  .pvbar { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  .pvbar input[type=range] { flex: 1 1 160px; min-width: 120px; }
+  .pvbtns { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .pvbtns .sp { flex: 1; }
+  img.pvthumb { cursor: pointer; }
+  .pvlink { font-size: 12px; padding: 1px 8px; margin-left: 4px; }
+
   /* routing, recordings, matches */
   .crumb { font-size: 14px; margin-bottom: 10px; color: var(--muted); overflow-wrap: anywhere; }
   .crumb a { text-decoration: none; }
@@ -274,6 +286,19 @@
   .endrow { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
   #cbbody p { margin: 6px 0; }
   .toast a { color: inherit; font-weight: 700; margin-left: 8px; }
+  /* video type: choice cards, session stepper, single-video panels */
+  .choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0; }
+  .ccard { position: relative; display: block; border: 2px solid var(--line); border-radius: 12px; padding: 14px; cursor: pointer; }
+  .ccard b { display: block; font-size: 16px; margin-bottom: 4px; }
+  .ccard:hover { border-color: var(--muted); }
+  .ccard:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+  .ccard:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .ccard input { position: absolute; opacity: 0; pointer-events: none; }
+  .stepper.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  @media (max-width: 800px) { .stepper.three { grid-template-columns: minmax(0, 1fr); } }
+  #newdlg, #typedlg { width: min(560px, calc(100vw - 32px)); }
+  .rmatch .row { margin: 6px 0 0; }
+  @media (max-width: 520px) { .choice { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 800px) { header { padding: 10px 16px; } .tabs button { padding: 9px 14px; } }
 </style>
 </head>
@@ -285,18 +310,40 @@
 
 <dialog id="newdlg">
   <div class="dlg">
-    <h2>New video</h2>
-    <div class="muted" style="margin-bottom:10px">A video of 20 minutes or less becomes one game. For a longer one you find the games yourself.</div>
-    <label class="drop" id="drop">
-      <input type="file" id="file" class="sr" accept="video/mp4,video/quicktime,video/x-matroska,video/webm">
-      <b>Choose a video</b> or drop it here<div class="muted" id="fname">mp4, mov, mkv or webm</div>
-    </label>
-    <div class="row"><button class="primary" id="upload">Upload video</button></div>
-    <div class="or">or</div>
-    <div class="row"><input type="url" id="link" placeholder="Paste a YouTube link" style="flex:1;min-width:200px">
-      <button class="primary" id="addlink">Add from YouTube</button></div>
+    <div id="nv-1">
+      <h2>New video</h2>
+      <div class="muted" style="margin-bottom:10px">Add a video from your computer or from YouTube. Next you say what is in it.</div>
+      <label class="drop" id="drop">
+        <input type="file" id="file" class="sr" accept="video/mp4,video/quicktime,video/x-matroska,video/webm">
+        <b>Choose a video</b> or drop it here<div class="muted" id="fname">mp4, mov, mkv or webm</div>
+      </label>
+      <div class="row"><button class="primary" id="upload">Next</button></div>
+      <div class="or">or</div>
+      <div class="row"><input type="url" id="link" placeholder="Paste a YouTube link" style="flex:1;min-width:200px">
+        <button class="primary" id="addlink">Next</button></div>
+      <details class="how" id="part"><summary>Only part of the video</summary>
+        <p>For a long stream, download just the part you need. Times as 1:50:00, 110:00 or seconds; leave a field empty for the start or the end.</p>
+        <div class="row"><label>From <input type="text" id="part-from" placeholder="0:00" size="9" autocomplete="off"></label>
+          <label>To <input type="text" id="part-to" placeholder="end" size="9" autocomplete="off"></label>
+          <span class="muted" id="part-len"></span></div>
+      </details>
+    </div>
+    <div id="nv-2" class="hidden">
+      <h2>What is in this video?</h2>
+      <div class="muted" id="nv-what" style="white-space:pre-line;overflow-wrap:anywhere"></div>
+      <div id="nv-choice"></div>
+      <div class="msg muted" id="nv-hint"></div>
+    </div>
     <div class="msg muted" id="upmsg" role="status"></div>
-    <div class="row" style="justify-content:flex-end"><button id="dlgclose">Close</button></div>
+    <div class="endrow"><button id="nv-back" class="hidden">Back</button><button class="primary hidden" id="nv-go">Go</button><button id="dlgclose">Close</button></div>
+  </div>
+</dialog>
+<dialog id="typedlg">
+  <div class="dlg">
+    <h2>Change video type</h2>
+    <div class="muted" id="ct-note"></div>
+    <div id="ct-choice"></div>
+    <div class="endrow"><button id="ct-cancel">Cancel</button><button class="primary" id="ct-ok">Change</button></div>
   </div>
 </dialog>
 
@@ -314,45 +361,64 @@
         <details class="menu" id="rmenu"><summary aria-label="More actions">&#8943;</summary>
           <div class="menu-pop">
             <a id="rlog" target="_blank">Open log</a>
+            <button id="rtype">Change video type&hellip;</button>
             <button id="rdel" class="danger">Delete recording</button>
           </div></details>
       </div>
       <div id="rbanner" class="banner hidden"></div>
       <div id="rlock" class="banner warn hidden" role="status"></div>
     </div>
-    <div class="tabs" role="tablist">
-      <button id="rtb-games" role="tab" onclick="setRTab('games')">Games</button>
-      <button id="rtb-matches" role="tab" onclick="setRTab('matches')">Matches</button>
+    <div id="r-reading" class="card hidden" style="margin-top:14px"></div>
+    <div class="tabs" role="tablist" id="rtabs">
+      <button id="rtb-setup" role="tab" onclick="setRTab('setup')">Set up</button>
+      <button id="rtb-results" role="tab" onclick="setRTab('results')">Results</button>
     </div>
-    <div id="rtab-games">
-      <div id="r-reading" class="card hidden"></div>
-      <div id="r-find"></div>
-      <div id="r-setups" class="section"></div>
-      <div id="r-timeline" class="section"></div>
-      <div id="r-games" class="section"></div>
-      <div id="r-short" class="hidden" style="margin-top:10px"></div>
-      <div class="card section" id="r-add">
-        <h3>Add a game</h3>
-        <div class="muted">For a game the search missed, or to cut a video by hand.</div>
-        <div class="formgrid" style="margin-top:8px">
-          <label>Start <input type="text" id="ag-start" placeholder="0:00:00" autocomplete="off"></label>
-          <label>End <input type="text" id="ag-end" placeholder="0:30:00" autocomplete="off"></label>
-          <label id="ag-setup-wrap" class="hidden">Camera setup <select id="ag-setup"></select></label>
-          <label>Type <select id="ag-type"><option value="singles">Singles</option><option value="doubles">Doubles</option></select></label>
+    <div id="rtab-setup">
+      <ol class="stepper three">
+        <li><button class="step" data-rstep="1"><span class="num">1</span><span class="sl">Camera setups</span></button></li>
+        <li><button class="step" data-rstep="2"><span class="num">2</span><span class="sl">Games</span></button></li>
+        <li><button class="step" data-rstep="3"><span class="num">3</span><span class="sl">Matches</span></button></li>
+      </ol>
+      <div class="card panel" id="rs-1">
+        <h2>Camera setups</h2>
+        <div class="muted">A session can have the camera in several places. The app finds them; you check the court of each once.</div>
+        <div id="r-find"></div>
+        <div id="r-setups" class="section"></div>
+        <div class="row hidden" id="r-skip"><button class="linkbtn" id="skipsetups">The camera never moved: use one setup for the whole video</button></div>
+      </div>
+      <div class="card panel hidden" id="rs-2">
+        <h2>Games</h2>
+        <div class="muted">Find the games in the camera setups, then include, edit, add or remove them.</div>
+        <div class="row"><button class="primary" id="btnsplit">Find games</button> <span class="muted" id="splithint"></span></div>
+        <div id="r-timeline" class="section"></div>
+        <div id="r-games" class="section"></div>
+        <div class="card section" id="r-add">
+          <h3>Add a game</h3>
+          <div class="muted">For a game the search missed, or to cut a video by hand.</div>
+          <div class="formgrid" style="margin-top:8px">
+            <label>Start <input type="text" id="ag-start" placeholder="0:00:00" autocomplete="off"></label>
+            <label>End <input type="text" id="ag-end" placeholder="0:30:00" autocomplete="off"></label>
+            <label id="ag-setup-wrap" class="hidden">Camera setup <select id="ag-setup"></select></label>
+            <label>Type <select id="ag-type"><option value="singles">Singles</option><option value="doubles">Doubles</option></select></label>
+          </div>
+          <div class="row"><button class="primary" id="ag-add">Add game</button> <span class="muted">Times as h:mm:ss, m:ss or seconds.</span></div>
         </div>
-        <div class="row"><button class="primary" id="ag-add">Add game</button> <span class="muted">Times as h:mm:ss, m:ss or seconds.</span></div>
+      </div>
+      <div class="card panel hidden" id="rs-3">
+        <h2>Matches</h2>
+        <div class="muted">A match is a group of games. Its video has a chapter per game, and its statistics add up the games.</div>
+        <div id="r-matches" class="mcards section"></div>
+        <div class="card section" id="r-newmatch">
+          <h3>New match</h3>
+          <div class="row"><label>Name <input type="text" id="nm-name" placeholder="Match name (optional)" autocomplete="off" style="min-width:220px"></label></div>
+          <div class="muted">Games to include</div>
+          <div class="pickgames" id="nm-games"></div>
+          <div class="row"><button class="primary" id="nm-create">Create match</button></div>
+        </div>
       </div>
     </div>
-    <div id="rtab-matches" class="hidden">
-      <div id="r-matches" class="mcards"></div>
-      <div class="card section" id="r-newmatch">
-        <h3>New match</h3>
-        <div class="muted">A match is a group of games. Its video has a chapter per game, and its statistics add up the games.</div>
-        <div class="row"><label>Name <input type="text" id="nm-name" placeholder="Match name (optional)" autocomplete="off" style="min-width:220px"></label></div>
-        <div class="muted">Games to include</div>
-        <div class="pickgames" id="nm-games"></div>
-        <div class="row"><button class="primary" id="nm-create">Create match</button></div>
-      </div>
+    <div id="rtab-results" class="hidden">
+      <div id="r-results" class="mcards"></div>
     </div>
   </section>
 
@@ -437,6 +503,7 @@
           <div class="menu-pop">
             <a id="log" target="_blank">Open log</a>
             <a id="labellink" target="_blank">Label hits by hand</a>
+            <button id="stype" class="hidden">Change video type&hellip;</button>
             <button id="del" class="danger">Delete match</button>
           </div></details>
       </div>
@@ -498,6 +565,7 @@
           </div>
         </div>
       </div>
+      <div id="single-out" class="hidden"></div>
     </div>
 
     <!-- SET UP -->
@@ -564,6 +632,19 @@
       </div>
 
       <div class="card panel hidden" id="sp-process">
+        <div id="proc-single" class="hidden">
+          <h2>Process the video</h2>
+          <div class="muted">Finds players, shuttle, hits, rallies and score, and makes the video with sound.</div>
+          <div class="muted need" id="sprocnote"></div>
+          <h3 style="font-size:15px;margin:12px 0 0">What to show in the video</h3>
+          <div class="statsel" id="sp-stats"></div>
+          <div class="row"><span class="muted">Keep</span> <input type="number" id="sp-tb" value="1" step="0.5" min="0" max="10" style="width:70px">
+            <span class="muted">s before and</span> <input type="number" id="sp-ta" value="1" step="0.5" min="0" max="10" style="width:70px">
+            <span class="muted">s after each rally (when the pauses are cut)</span></div>
+          <div class="muted">This changes what is drawn in the video, not how long processing takes.</div>
+          <div class="row"><button class="primary" id="sp-go">Process</button> <button id="sp-save">Save</button> <span class="muted" id="sp-msg"></span></div>
+        </div>
+        <div id="proc-game">
         <h2 id="proctitle">Process the match</h2>
         <div class="muted">Finds players, shuttle, hits, rallies and score, and makes the overlay video.</div>
         <details class="how"><summary>How to</summary>
@@ -571,6 +652,7 @@
             progress shows at the top of the match.</p></details>
         <div class="muted need" id="procnote"></div>
         <div class="row"><button class="primary" id="process">Process match</button></div>
+        </div>
       </div>
     </div>
 
@@ -600,6 +682,24 @@
     <div id="courthost"></div>
   </div>
 </dialog>
+<dialog id="prevdlg" class="big prev" aria-label="Game preview">
+  <div class="dlg">
+    <div class="pvhead"><div><h2 class="pvtitle" id="pv-title"></h2><div class="muted" id="pv-meta"></div></div>
+      <button id="pv-close">Close</button></div>
+    <video id="pv-video" preload="metadata" playsinline></video>
+    <div class="pvbar">
+      <button id="pv-play" aria-label="Play or pause">Play</button>
+      <input type="range" id="pv-seek" min="0" max="1" step="0.1" value="0" aria-label="Position in the game">
+      <span id="pv-time" class="muted"></span>
+    </div>
+    <div class="pvbtns">
+      <button id="pv-ss">Set start here</button><button id="pv-se">Set end here</button>
+      <span class="sp"></span>
+      <button id="pv-prev">Previous game</button><button id="pv-next">Next game</button>
+    </div>
+    <div class="muted" style="margin-top:8px;font-size:13px">Space: play or pause. Left and right arrows: 5 seconds. Esc: close.</div>
+  </div>
+</dialog>
 <div id="toasts" aria-live="polite"></div>
 <script>
 // ---------------------------------------------------------------- state and helpers
@@ -608,6 +708,8 @@ let COURT = null;
 let cur = null, pts = {}, active = null, timer = null, prefilled = null, drag = null, winLoaded = null;
 let tab = null, step = null, subtab = "rallies", lastM = null;
 let mode = null;        // what is on screen: "rec" | "match" | "game" | "old" | null
+let single = false;     // the game view is the whole recording (mode "single"): no games or matches shown
+let creatingMatch = false, skipSetups = false, rstep = null, prevDone = null, advanced = new Set();
 let rid = null, mid = null;  // the recording (rec, match, game modes) and the match (match mode)
 let recData = null, matchData = null, rtab = null, rt = 0, listTimer = null;
 let lastSetups = [];    // legacy Games tab: the camera setups of an old match
@@ -634,6 +736,9 @@ const api = async (path, opts = {}) => {
 const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"},
                                         body: JSON.stringify(body || {})});
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+// "part 1:50:00 – 1:55:06 of the YouTube video" (meta.section: [start, end or null])
+const sectionText = (sec) => !sec ? "" :
+  `, part ${hms(sec[0] || 0)} – ${sec[1] === null ? "end" : hms(sec[1])} of the YouTube video`;
 const hms = (t) => { t = Math.round(t); const p = (x) => String(x).padStart(2, "0");
   return `${Math.floor(t / 3600)}:${p(Math.floor(t % 3600 / 60))}:${p(t % 60)}`; };
 const wide = () => window.matchMedia("(min-width: 1100px)").matches;
@@ -731,7 +836,7 @@ function parseTime(str) {
 
 // ---------------------------------------------------------------- sidebar and routing
 const pillText = (st) => st === "idle" ? "new" : st;
-const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : w.endsWith("ch") ? "es" : "s"}`;
 async function refreshList() {
   const [recs, olds] = await Promise.all([api("/api/recordings").catch(() => null), api("/api/matches").catch(() => null)]);
   clearTimeout(listTimer);
@@ -749,8 +854,8 @@ async function refreshList() {
         d.innerHTML = `<span class="mtitle" title="${esc(r.filename)}"><b>#${r.number}</b> ${esc(r.filename)}</span>` +
           `<span class="mmeta"><span class="state ${esc(st)}">${esc(pillText(st))}</span>` +
           `<span class="muted">${r.duration_s ? hms(r.duration_s) : "reading..."}</span></span>` +
-          `<span class="muted rmeta">${plural(r.games, "game")} · ${plural(r.matches, "match")}</span>`;
-        d.onclick = () => { location.hash = `#/r/${r.id}`; };
+          `<span class="muted rmeta">${r.mode === "single" ? (r.match_type === "doubles" ? "Doubles" : "Singles") : plural(r.games, "game") + " · " + plural(r.matches, "match")}</span>`;
+        d.onclick = () => { if (!(mode === "rec" && rid === r.id)) location.hash = `#/r/${r.id}`; };
         el.appendChild(d);
       }
     }
@@ -779,12 +884,13 @@ async function refreshList() {
 
 // the URL hash is the route: #/r/<rid>  #/r/<rid>/m/<m>  #/g/<rid>.g<n>  #/old/<id>
 function route() {
-  const p = location.hash.replace(/^#\/?/, "").split("/");
+  const [path, qs] = location.hash.replace(/^#\/?/, "").split("?");
+  const p = path.split("/");
   const ok = (x) => /^[0-9a-z]+(\.g[0-9]+)?$/.test(x || "");
   rt++; clearTimeout(timer); pollFails = 0; uiLock = false;
-  closeCourt();
+  closeCourt(); closePreview();
   if (p[0] === "r" && ok(p[1]) && p[2] === "m" && /^m[0-9]+$/.test(p[3] || "")) openMatch(p[1], p[3]);
-  else if (p[0] === "r" && ok(p[1])) openRec(p[1]);
+  else if (p[0] === "r" && ok(p[1])) openRec(p[1], new URLSearchParams(qs || ""));
   else if (p[0] === "g" && ok(p[1]) && p[1].includes(".g")) openLegacy(p[1], "game");
   else if (p[0] === "old" && ok(p[1])) openLegacy(p[1], "old");
   else { mode = null; cur = null; showOnly(null); refreshList(); }
@@ -803,16 +909,24 @@ function refresh() {
   return mode === "rec" ? refreshRec() : mode === "match" ? refreshMatch() : mode ? refreshLegacy() : Promise.resolve();
 }
 const recTitle = (r) => r.filename || r.id;
-async function openLegacy(id, kind) {
-  mode = kind; cur = id; rid = kind === "game" ? id.split(".")[0] : null; mid = null; recData = null;
+async function openLegacy(id, kind, isSingle = false) {
+  mode = kind; cur = id; rid = kind === "game" ? id.split(".")[0] : null; mid = null; recData = null; matchData = null;
+  single = isSingle;
   resetCourt();
+  if (single) {  // the match's video, statistics and YouTube cards live in this view's Results
+    for (const k of ["moutput", "mstats", "myt"]) $("single-out").appendChild($(k));
+    $("mvideobox").dataset.key = ""; $("mvideobox").innerHTML = "";
+    for (const k of ["mstatsbody", "mchapters"]) { $(k).dataset.sig = ""; $(k).innerHTML = ""; }
+    $("yt-url").dataset.key = ""; $("yt-del").checked = false; $("yt-title").value = ""; $("yt-desc").value = ""; $("yt-title").dataset.k = "";
+    $("proc-single").dataset.key = ""; $("sp-msg").textContent = "";
+  }
   tab = null; step = null; nowIdx = -1; heatKey = null; spansKey = null; spans = null;
   $("wframe").src = ""; $("winmsg").textContent = "";
   showOnly("view");
   $("oldsec").open = $("oldsec").open || kind === "old";
   const tok = rt;
   if (kind === "game") {
-    $("crumb").classList.remove("hidden"); $("crumb").textContent = "Loading...";
+    $("crumb").classList.toggle("hidden", single); $("crumb").textContent = "Loading...";
     recData = await api(`/api/recordings/${rid}`).catch(() => null);
     if (tok !== rt) return;
   } else $("crumb").classList.add("hidden");
@@ -842,7 +956,7 @@ function showStep(name) {
   if (tab === "setup" && name === "court") drawPoints();
   if (tab === "setup" && name === "players") drawTags();
 }
-for (const b of document.querySelectorAll(".step")) b.onclick = () => showStep(b.dataset.step);
+for (const b of document.querySelectorAll(".step[data-step]")) b.onclick = () => showStep(b.dataset.step);
 
 function renderStepper(m, ready) {
   const done = {window: !!m.window, court: !!m.calibration, players: !!m.roster, process: !!m.stats};
@@ -875,6 +989,7 @@ const JOBS = {
   calibrate: ["Saving the court", "a few seconds"],
   window: ["Looking for the court", "about a minute"],
   "find-setups": ["Finding camera setups", "about 5 to 10 minutes per hour of video"],
+  "one-setup": ["Looking for the court", "a few seconds"],
   "split-games": ["Finding games", "about 5 to 10 minutes per hour of video"],
   "video options": ["Re-rendering the video", "a few minutes"],
   "tag players": ["Finding the players", "about a minute"],
@@ -884,9 +999,10 @@ const JOBS = {
   "match-render": ["Making the match video", "a few minutes"],
 };
 function jobInfo(m, job) {
+  if (single && /render/.test(job || "")) return ["Making the video", "a few minutes"];
   if (job === "process") {
     const len = windowSeconds(m);
-    return [mode === "game" ? "Processing the game" : "Processing the match",
+    return [single ? "Processing the video" : mode === "game" ? "Processing the game" : "Processing the match",
             len ? `roughly ${Math.max(1, Math.round(len * 15 / 60))} min on a CPU` : "this takes a while"];
   }
   return JOBS[job] || [job || "Working", "this takes a moment"];
@@ -916,7 +1032,6 @@ function fillBanner(el, st, id, [name, hint]) {
   } else el.className = "banner hidden";
 }
 const fmtElapsed = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
-function renderBanner(m, busy) { fillBanner($("jobbanner"), m.status, cur, jobInfo(m, m.status.job)); }
 
 function updateSetupBanner() {
   $("setupbanner").classList.toggle("hidden", !setupMode);
@@ -927,9 +1042,14 @@ function updateSetupBanner() {
 async function refreshLegacy() {
   if (!cur || (mode !== "old" && mode !== "game")) return;
   const id = cur, tok = rt;
-  let m;
-  try { m = await api(`/api/matches/${id}`); }
-  catch (e) {
+  let m, rec = null, md = null;
+  try {
+    if (single) {
+      [m, rec] = await Promise.all([api(`/api/matches/${id}`), api(`/api/recordings/${rid}`)]);
+      const me = rec.matches.find((x) => x.games.includes(m.n)) || rec.matches[0];
+      if (me) md = await api(`/api/recordings/${rid}/matches/${me.id}`);
+    } else m = await api(`/api/matches/${id}`);
+  } catch (e) {
     if (tok !== rt) return;
     if (e.status === 404) { toast(e.message, "bad"); location.hash = ""; }  // gone: home
     else pollError(e, tok, () => refreshLegacy());  // anything else: keep polling
@@ -939,24 +1059,34 @@ async function refreshLegacy() {
   pollFails = 0;
   lastM = m;
   const isGame = mode === "game";
-  const busy = busyState(m.status);
+  if (single) { recData = rec; matchData = md; mid = md ? md.id : null; }
+  const busy = single ? recLocked(rec) : busyState(m.status);
+  if (single) uiLock = busy;
   const gm = isGame && recData ? recData.games.find((g) => g.n === m.n) : null;
-  $("title").textContent = isGame ? `Game ${m.n}${gm && gm.label ? " - " + gm.label : ""}` : `#${m.number}  ${m.filename}`;
-  if (isGame) $("crumb").innerHTML = `&lsaquo; <a href="#/r/${esc(rid)}">${esc(recData ? recTitle(recData) : rid)}</a> / Game ${m.n}`;
-  $("del").classList.toggle("hidden", isGame);
+  $("title").textContent = single ? `#${rec.number}  ${recTitle(rec)}`
+    : isGame ? `Game ${m.n}${gm && gm.label ? " - " + gm.label : ""}` : `#${m.number}  ${m.filename}`;
+  if (isGame && !single) $("crumb").innerHTML = `&lsaquo; <a href="#/r/${esc(rid)}${retQuery(rid)}">${esc(recData ? recTitle(recData) : rid)}</a> / Game ${m.n}`;
+  $("del").classList.toggle("hidden", isGame && !single);
+  $("del").textContent = single ? "Delete video" : "Delete match";
+  $("stype").classList.toggle("hidden", !single);
+  $("proc-single").classList.toggle("hidden", !single); $("proc-game").classList.toggle("hidden", single);
   $("proctitle").textContent = isGame ? "Process this game" : "Process the match";
   $("process").textContent = isGame ? "Process this game" : "Process match";
   $("win").textContent = isGame && m.calibration ? "Save the window" : "Save and find the court";
-  $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
-  $("log").href = file("job.log");
+  // the progress to show: a job of the video's match (single) or of this match / game
+  let bst = m.status, bid = cur;
+  if (single && md && (busyState(md.status) || (!busyState(m.status) && ["failed", "cancelled"].includes(md.status.state) &&
+      (md.status.updated || 0) >= (m.status.updated || 0)))) { bst = md.status; bid = `${rid}.${md.id}`; }
+  $("state").textContent = bst.state; $("state").className = "state " + bst.state;
+  $("log").href = single && bid !== cur ? logUrl(bid) : file("job.log");
   $("labellink").href = `/label?match=${cur}`;
-  renderBanner(m, busy);
+  fillBanner($("jobbanner"), bst, bid, jobInfo(m, bst.job));
   $("vinfo").textContent = (m.video ? `${m.video.width}x${m.video.height}, ` +
       `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` +
-      (m.url ? ` - from ${m.url}` : "")
+      (m.url ? ` - from ${m.url}` : "") + sectionText(m.section)
     : m.status.state === "failed" ? "could not get the video (see the log)"
     : m.status.job === "download" ? "downloading from YouTube..." : "reading video...") +
-    (m.created ? ` · uploaded ${when(m.created)}` : "");
+    (single ? ` · uploaded ${when(rec.created)}` : m.created ? ` · uploaded ${when(m.created)}` : "");
   for (const b of ["win", "process", "undo"]) $(b).disabled = busy;
   $("calib").disabled = busy || !fitH();
   $("process").disabled = busy || !m.calibration;
@@ -982,8 +1112,7 @@ async function refreshLegacy() {
   } else if (m.window && busy && m.status.job === "window") {
     $("guessnote").textContent = "Looking for the court inside the match window...";
   } else if (g && !g.points) {
-    $("guessnote").innerHTML = "<b>The court was not found automatically.</b> Place at least 4 " +
-      "court points yourself below. The camera must not move or zoom during the match " +
+    $("guessnote").innerHTML = NOT_FOUND_HTML + " The camera must not move or zoom during the match " +
       "(a moving camera is not supported yet).";
   }
   // calibrated already and nothing placed: show the points it used
@@ -1037,6 +1166,7 @@ async function refreshLegacy() {
   showResults(m, busy);
   showGames(m, busy);
   renderStepper(m, ready);
+  if (single) renderSingle(m, rec, md, busy);
   updateSetupBanner();
   if (tab === null) tab = m.stats ? "results" : "setup";
   if (tab === "games" && !gamesAvail) tab = m.stats ? "results" : "setup";
@@ -1109,6 +1239,9 @@ async function showGames(m, busy) {
 // setup of the recording or old match `cur`: its frame, the proposed or saved court. Calibrate
 // then saves to the setup instead of the match.
 const courtHome = {parent: null, next: null};
+const NOT_FOUND_HTML = "<b>The court was not found automatically.</b> The automatic search needs the camera " +
+  "behind a baseline with the whole court in view; from a corner or with part of the court, place 4 or more " +
+  "points you can see (corners, line crossings, the ends of the centre line).";
 function checkSetup(x) {
   const sp = $("sp-court");
   if (!courtHome.parent) { courtHome.parent = sp.parentNode; courtHome.next = sp.nextSibling; }
@@ -1123,7 +1256,9 @@ function checkSetup(x) {
   $("frame").src = `/api/matches/${cur}/frame?t=${src.t}`;
   $("guessnote").innerHTML = `<b>Camera setup ${x.id}</b>: ` + (x.calibration ? "court as checked before. "
     : x.court_guess && x.court_guess.points ? `court found automatically (fit ${x.court_guess.court_fit.toFixed(2)}). `
-    : "place the court points yourself. ") + "Check them, then press Calibrate: it is saved for this setup.";
+    : x.court_guess ? "<br>" + NOT_FOUND_HTML + "<br>"
+    : uiLock ? "looking for the court&hellip; "
+    : "place the court points yourself. ") + " Check them, then press Calibrate: it is saved for this setup.";
   $("courthost").appendChild(sp);
   sp.classList.remove("hidden", "off");
   updateSetupBanner();
@@ -1675,11 +1810,11 @@ $("process").onclick = async () => {
 };
 $("del").onclick = async () => {
   $("menu").open = false;
-  if (!await confirmBox("Delete this match?", `<p><b>${esc($("title").textContent)}</b>: its uploaded video and all its ` +
+  if (!await confirmBox(single ? "Delete this video?" : "Delete this match?", `<p><b>${esc($("title").textContent)}</b>: its uploaded video and all its ` +
       `results are removed for good.</p>`, "Delete", {danger: true})) return;
-  try { await api(`/api/matches/${cur}`, {method: "DELETE"}); }
+  try { await api(`/api/matches/${single ? rid : cur}`, {method: "DELETE"}); }
   catch (e) { toast(e.message, "bad"); return; }
-  toast("Match deleted"); refreshList(); location.hash = "";
+  toast(single ? "Video deleted" : "Match deleted"); refreshList(); location.hash = "";
 };
 $("undo").onclick = async () => {
   try { await post(`/api/matches/${cur}/undo`); }
@@ -1703,6 +1838,123 @@ function gameChip(g) {
   if (!g.calibrated) return ["Court needed", "warn"];
   return ["Ready", ""];
 }
+// ---------------------------------------------------------------- game preview dialog
+// where "Set up game" came from: the crumb link goes back to the same step and card
+function retQuery(r) {
+  try { const v = JSON.parse(sessionStorage.getItem("ret:" + r) || "null");
+        if (v && v.step) return `?step=${+v.step}&game=${+v.game || 0}`; } catch (_) {}
+  return "";
+}
+const pvLink = (n) => `<button type="button" class="pvlink" data-pv="${n}">Preview</button>`;
+let pv = null;  // {rid, n} of the game on show
+let pvRaf = 0, pvDrag = false;
+const pvEl = () => $("pv-video");
+const pvGame = () => (pv && recData && recData.games.find((g) => g.n === pv.n)) || null;
+function openPreview(n) {
+  if (!recData || !rid || !recData.video) { toast("The video is not ready yet", "bad"); return; }
+  const g = recData.games.find((x) => x.n === n);
+  if (!g) return;
+  const v = pvEl();
+  pv = {rid, n};
+  const start = g.start_s;
+  v.onloadedmetadata = () => { v.currentTime = start; pvTick(); };
+  v.src = `/api/matches/${rid}/video`;
+  v.load();
+  pvSync();
+  if (!$("prevdlg").open) $("prevdlg").showModal();
+  $("pv-play").focus();
+}
+function closePreview() {
+  const d = $("prevdlg");
+  if (d.open) d.close(); else pvFree();
+}
+function pvFree() {
+  const v = pvEl();
+  v.pause(); v.onloadedmetadata = null; v.removeAttribute("src"); v.load();
+  pv = null; pvRaf = 0;
+}
+$("prevdlg").addEventListener("close", pvFree);
+// header, bounds, buttons: from the current data (called again after every refresh)
+function pvSync() {
+  if (!pv) return;
+  const g = pvGame();
+  if (!g) { closePreview(); return; }
+  const names = (g.roster || []).length ? ` · ${g.roster.join(", ")}` : "";
+  $("pv-title").textContent = `Game ${g.n}${g.label ? " - " + g.label : ""}`;
+  $("pv-meta").textContent = `${g.match_type === "doubles" ? "Doubles" : "Singles"} · ${g.include ? "included" : "excluded"} · ` +
+    `${hms(g.start_s)}-${hms(g.end_s)}${names}`;
+  const lock = uiLock || busyState(g.status);
+  $("pv-ss").disabled = lock; $("pv-se").disabled = lock;
+  $("pv-ss").title = $("pv-se").title = lock ? LOCK_TEXT : "";
+  const i = recData.games.findIndex((x) => x.n === g.n);
+  $("pv-prev").disabled = i <= 0; $("pv-next").disabled = i >= recData.games.length - 1;
+  $("pv-seek").max = Math.max(0.1, g.end_s - g.start_s).toFixed(1);
+  pvTick();
+}
+// keep the video inside the game, update the bar; while playing, check again every frame
+function pvTick() {
+  const g = pvGame(), v = pvEl();
+  if (!g || !v.getAttribute("src")) return;
+  if (v.readyState >= 1) {
+    if (!v.paused && v.currentTime >= g.end_s - 0.03) { v.pause(); v.currentTime = g.end_s; }
+    else if (v.currentTime < g.start_s - 0.5 && !v.seeking) v.currentTime = g.start_s;
+  }
+  const t = Math.min(Math.max(v.currentTime, g.start_s), g.end_s);
+  if (!pvDrag) $("pv-seek").value = (t - g.start_s).toFixed(1);
+  $("pv-time").textContent = `${hms(v.currentTime)} in the recording · game length ${hms(g.end_s - g.start_s)}`;
+  $("pv-play").textContent = v.paused ? "Play" : "Pause";
+  if (!v.paused && !pvRaf) pvRaf = requestAnimationFrame(() => { pvRaf = 0; pvTick(); });
+}
+function pvToggle() {
+  const g = pvGame(), v = pvEl();
+  if (!g) return;
+  if (v.paused) {
+    if (v.currentTime >= g.end_s - 0.1 || v.currentTime < g.start_s) v.currentTime = g.start_s;
+    v.play().catch(() => {});
+  } else v.pause();
+  pvTick();
+}
+function pvSeekBy(d) {
+  const g = pvGame(), v = pvEl();
+  if (!g) return;
+  v.currentTime = Math.min(Math.max(v.currentTime + d, g.start_s), g.end_s);
+  pvTick();
+}
+for (const ev of ["timeupdate", "play", "pause", "seeked", "ended"]) pvEl().addEventListener(ev, pvTick);
+$("pv-play").onclick = pvToggle;
+$("pv-video").onclick = pvToggle;
+$("pv-close").onclick = closePreview;
+$("pv-seek").addEventListener("input", () => {
+  const g = pvGame(); if (!g) return;
+  pvDrag = true; pvEl().currentTime = g.start_s + parseFloat($("pv-seek").value); pvTick();
+});
+$("pv-seek").addEventListener("change", () => { pvDrag = false; });
+function pvGo(d) {
+  if (!pv || !recData) return;
+  const i = recData.games.findIndex((x) => x.n === pv.n), g = recData.games[i + d];
+  if (g) openPreview(g.n);
+}
+$("pv-prev").onclick = () => pvGo(-1);
+$("pv-next").onclick = () => pvGo(1);
+async function pvSet(field) {
+  const g = pvGame(); if (!g) return;
+  const t = Math.round(pvEl().currentTime * 10) / 10;
+  try { await post(`/api/recordings/${rid}/games/${g.n}`, {[field]: t}); toast(`${field === "start_s" ? "Start" : "End"} of game ${g.n} set to ${hms(t)}`); }
+  catch (e) { toast(e.message, "bad"); return; }  // 409: a job is running
+  if (mode === "rec") await refreshRec(true); else if (mode === "match") await refreshMatch();
+  pvSync();
+}
+$("pv-ss").onclick = () => pvSet("start_s");
+$("pv-se").onclick = () => pvSet("end_s");
+$("prevdlg").addEventListener("keydown", (e) => {
+  if (e.key === " " && e.target.tagName !== "BUTTON") { e.preventDefault(); pvToggle(); }
+  else if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); pvSeekBy(e.key === "ArrowLeft" ? -5 : 5); }
+});
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("button[data-pv]");
+  if (b) { e.preventDefault(); openPreview(+b.dataset.pv); }
+});
+
 // Rebuild `el` when `sig` changed. Never while the user is typing in it (unless `force`): the
 // next refresh tries again, as the signature was not stored.
 function put(el, sig, build, force = false) {
@@ -1732,24 +1984,50 @@ function ytId(url) {
 // ---------------------------------------------------------------- recording view
 function setRTab(name) {
   rtab = name;
-  for (const t of ["games", "matches"]) {
+  for (const t of ["setup", "results"]) {
     $("rtab-" + t).classList.toggle("hidden", t !== name);
     $("rtb-" + t).classList.toggle("on", t === name);
     $("rtb-" + t).setAttribute("aria-selected", t === name);
   }
 }
 let newSel = null;  // the games ticked in the "New match" form (null: all included, until touched)
-async function openRec(r) {
-  mode = "rec"; rid = r; cur = r; mid = null; recData = null; matchData = null; rtab = null; newSel = null;
+async function openRec(r, q = new URLSearchParams()) {
+  const tok = rt;
+  let first;
+  try { first = await api(`/api/recordings/${r}`); }
+  catch (e) { if (tok !== rt) return; toast(e.message, "bad"); location.hash = ""; return; }
+  if (tok !== rt) return;
+  // one game or match: the game view is the whole video (no games or matches on screen)
+  if (first.mode === "single" && first.games.length) { openLegacy(`${r}.g${first.games[0].n}`, "game", true); return; }
+  mode = "rec"; rid = r; cur = r; mid = null; recData = null; matchData = null; rtab = null; newSel = null; single = false;
+  rstep = null; prevDone = null; advanced = new Set(); skipSetups = false;
+  const qs = +q.get("step"), qg = +q.get("game");
+  if (qs >= 1 && qs <= 3) { rstep = qs; advanced = new Set([0, 1]); }  // arrived on a step: no auto-advance
   resetCourt();
-  for (const k of ["r-find", "r-setups", "r-timeline", "r-games", "r-short", "r-matches", "nm-games"]) {
+  for (const k of ["r-find", "r-setups", "r-timeline", "r-games", "r-matches", "r-results", "nm-games"]) {
     $(k).dataset.sig = ""; $(k).innerHTML = "";
   }
   $("ag-start").value = ""; $("ag-end").value = ""; $("ag-setup").dataset.sig = ""; $("ag-setup").dataset.touched = "";
   $("nm-name").value = "";
   showOnly("rview");
   await refreshRec(true);
+  if (tok !== rt) return;
+  if (qs >= 1 && qs <= 3 && recData) {
+    setRTab("setup"); renderRecSteps(recData);
+    const c = qg ? $("gcard-" + qg) : null;
+    if (c && rstep === 2) {
+      c.scrollIntoView({block: "center"});
+      c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1400);
+    }
+  }
   refreshList();
+}
+// keep the selected step in the hash (no new history entry), so Back lands on the same step
+function syncRecHash() {
+  if (mode !== "rec" || !rid || !rstep || !location.hash.startsWith(`#/r/${rid}`)) return;
+  const q = new URLSearchParams((location.hash.split("?")[1] || ""));
+  if (+q.get("step") === rstep) return;
+  history.replaceState(null, "", `#/r/${rid}?step=${rstep}`);
 }
 async function refreshRec(force = false) {
   if (mode !== "rec") return;
@@ -1764,27 +2042,71 @@ async function refreshRec(force = false) {
   }
   if (tok !== rt) return;
   pollFails = 0;
+  // the video turned out to be one game (or the type was changed elsewhere): the other layout
+  if (r.mode === "single" && r.games.length) { route(); return; }
   recData = r;
   const busy = recLocked(r);
   uiLock = busy;
+  pvSync();
   $("rlock").classList.toggle("hidden", !busy); $("rlock").textContent = LOCK_TEXT;
   $("rtitle").textContent = `#${r.number}  ${recTitle(r)}`;
   $("rstate").textContent = r.status.state; $("rstate").className = "state " + r.status.state;
   $("rlog").href = logUrl(id);
   $("rinfo").textContent = (r.video ? `${r.video.width}x${r.video.height}, ${hms(r.video.duration_s)}, ` +
-      `${r.video.fps_measured.toFixed(1)} fps` + (r.url ? ` - from ${r.url}` : "")
+      `${r.video.fps_measured.toFixed(1)} fps` + (r.url ? ` - from ${r.url}` : "") + sectionText(r.section)
     : busyState(r.status) ? (r.status.job === "download" ? "downloading from YouTube..." : "reading the video...")
     : "no video yet") + ` · uploaded ${when(r.created)}`;
   fillBanner($("rbanner"), r.status, id, jobName(r.status.job));
   renderRecGames(r, force);
   renderRecMatches(r, force);
+  renderRecResults(r, force);
+  renderRecSteps(r);
   if (rtab === null) {
     const proc = new Set(r.games.filter((g) => g.processed).map((g) => g.n));
-    setRTab(r.matches.some((m) => m.games.some((n) => proc.has(n))) ? "matches" : "games");
+    setRTab(r.matches.some((m) => m.files.includes("match.mp4") || m.games.some((n) => proc.has(n))) ? "results" : "setup");
   }
   clearTimeout(timer);
   if (busy) timer = setTimeout(() => { refreshRec(); refreshList(); }, 3000);  // only while a job runs
 }
+
+// the 3-step set-up: camera setups, games, matches (done / current / locked, like the game stepper)
+function recStepDone(r) {
+  const setups = r.setups ? r.setups.setups : [];
+  const used = setups.filter((x) => r.games.some((g) => g.setup === x.id));
+  return [setups.length > 0 && (used.length ? used.every((x) => x.calibrated) : setups.some((x) => x.calibrated)),
+          r.games.length > 0 && r.games.some((g) => g.include),
+          r.matches.length > 0];
+}
+function renderRecSteps(r) {
+  const done = recStepDone(r);
+  const locked = [false, !(done[0] || r.games.length || skipSetups), !(done[1] || done[2])];
+  if (rstep === null) rstep = Math.min(3, (done.findIndex((d) => !d) + 1) || 3);
+  if (prevDone) for (let i = 0; i < 2; i++)  // a step became done while it was open: on to the next, once
+    if (!prevDone[i] && done[i] && rstep === i + 1 && !advanced.has(i) && !locked[i + 1]) { advanced.add(i); rstep = i + 2; }
+  prevDone = done;
+  if (locked[rstep - 1]) rstep = 1;
+  syncRecHash();
+  document.querySelectorAll(".step[data-rstep]").forEach((b, i) => {
+    b.classList.toggle("done", done[i]); b.classList.toggle("locked", locked[i]);
+    b.classList.toggle("cur", rstep === i + 1);
+    b.disabled = locked[i];
+    b.querySelector(".num").textContent = done[i] ? "✓" : String(i + 1);
+    $("rs-" + (i + 1)).classList.toggle("hidden", rstep !== i + 1);
+  });
+  $("r-skip").classList.toggle("hidden", !(rstep === 1 && !done[0] && !r.games.length && !skipSetups && !(r.setups && r.setups.setups.length)));
+}
+for (const b of document.querySelectorAll(".step[data-rstep]")) b.onclick = () => {
+  if (b.disabled) return;
+  rstep = +b.dataset.rstep; if (recData) renderRecSteps(recData);
+  if (rstep === 2 && mode === "rec") refreshRec();
+};
+$("skipsetups").onclick = async () => {
+  if (!rid) return;
+  $("skipsetups").disabled = true;
+  try { await post(`/api/recordings/${rid}/one-setup`); toast("One camera setup for the whole video"); refreshRec(true); }
+  catch (e) { toast(e.message, "bad"); }
+  $("skipsetups").disabled = false;
+};
 
 function renderRecGames(r, force) {
   const rbusy = recLocked(r), setups = r.setups ? r.setups.setups : [], dur = r.video ? r.video.duration_s : 0;
@@ -1799,30 +2121,24 @@ function renderRecGames(r, force) {
       ? `<b>The video could not be read.</b> <a href="${logUrl(rid)}" target="_blank">See the log</a>`
       : `<span class="spin"></span> <b>${dl ? "Downloading from YouTube…" : "Reading the video…"}</b> <span class="muted">usually under a minute</span>`;
   }
-  $("r-add").classList.toggle("hidden", !has);
-  for (const k of ["r-find", "r-setups", "r-timeline", "r-games", "r-short"]) $(k).classList.toggle("hidden", !has);
+  $("rtabs").classList.toggle("hidden", !has);
+  for (const k of ["rtab-setup", "rtab-results"]) if (!has) $(k).classList.add("hidden");
+  else if (rtab !== null) $(k).classList.toggle("hidden", k !== "rtab-" + rtab);
   if (!has) return;
 
-  // "Find the games in this video"
-  put($("r-find"), `${r.long}|${setups.length}|${rbusy}`, (el) => {
+  // step 1: find the camera setups (any length of video)
+  put($("r-find"), `${setups.length}|${rbusy}`, (el) => {
     el.innerHTML = "";
-    if (setups.length || !r.long) return;
-    el.innerHTML = `<div class="card"><h2 style="font-size:17px">Find the games in this video</h2>` +
-      `<div class="muted">This is a long video. The app looks through it for the places the camera stood, you check the court of ` +
-      `each place once, and it then finds the games in them.</div>` +
-      `<ol class="flow"><li>Find camera setups</li><li>Check each setup's court</li><li>Find games</li></ol>` +
-      `<div class="row"><button class="primary" id="btnfind"${rbusy ? " disabled" : ""}>Find camera setups</button></div></div>`;
+    if (setups.length) return;
+    el.innerHTML = `<ol class="flow"><li>Find camera setups</li><li>Check each setup's court</li><li>Find games</li></ol>` +
+      `<div class="row"><button class="primary" id="btnfind"${rbusy ? " disabled" : ""}>Find camera setups</button></div>`;
     $("btnfind").onclick = async () => { if (await findSetups(rid, dur)) refreshRec(true); };
   }, force);
-  // a short video: a small link to do the same
-  put($("r-short"), `${r.long}|${setups.length}|${rbusy}|${r.games.length}`, (el) => {
-    el.innerHTML = "";
-    const show = !r.long && !setups.length && !rbusy;
-    el.classList.toggle("hidden", !show);
-    if (!show) return;
-    el.innerHTML = `<button class="linkbtn" id="findlink">This video has several games? Find them</button>`;
-    $("findlink").onclick = async () => { if (await findSetups(rid, dur)) refreshRec(true); };
-  }, force);
+  // step 2: Find games needs a setup with its court checked
+  const anyCal = setups.some((x) => x.calibrated);
+  $("btnsplit").disabled = rbusy || !anyCal;
+  $("splithint").textContent = anyCal ? "Looks for the games in the setups whose court is checked."
+    : "Check the court of at least one camera setup first, or add a game by hand below.";
 
   renderSetups(r, setups, rbusy, force);
   const games = r.games;
@@ -1843,19 +2159,14 @@ function renderRecGames(r, force) {
            `aria-label="Game ${g.n}, ${hms(g.start_s)} to ${hms(g.end_s)}, ${g.include ? "included" : "excluded"}"></button>`;
     h += `</div><div class="tl-axis"><span>0:00:00</span><span>${hms(dur)}</span></div><div class="muted">Green: included games. Grey: excluded. Shaded: camera setups.</div>`;
     el.innerHTML = h;
-    for (const b of el.querySelectorAll(".tl-game")) b.onclick = () => {
-      const c = $("gcard-" + b.dataset.n);
-      if (!c) return;
-      c.scrollIntoView({behavior: "smooth", block: "center"});
-      c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1400);
-    };
+    for (const b of el.querySelectorAll(".tl-game")) b.onclick = () => openPreview(+b.dataset.n);
   }, force);
   // game cards
   const sig = JSON.stringify(games.map((g) => [g.n, g.start_s, g.end_s, g.match_type, g.include, g.label, g.setup, g.thumb,
     g.calibrated, g.processed, g.stale, g.roster, g.status.state, g.status.step, rbusy]));
   put($("r-games"), sig, (el) => {
     if (!games.length) {
-      el.innerHTML = `<div class="card muted">No games yet. ${r.long ? "Find the games above, or" : "You can"} add one by hand below.</div>`;
+      el.innerHTML = `<div class="card muted">No games yet. Press Find games, or add one by hand below.</div>`;
       return;
     }
     el.innerHTML = `<h3>Games</h3><div class="cards wide">${games.map((g) => gameCard(g, rbusy)).join("")}</div>`;
@@ -1876,7 +2187,7 @@ function renderSetups(r, setups, rbusy, force) {
   put($("r-setups"), sig, (el) => {
     el.innerHTML = "";
     if (!setups.length) return;
-    let h = `<h3>Camera setups</h3><div class="muted">Check the court of each setup once. Then find the games.</div><div class="cards">`;
+    let h = `<h3>Found ${plural(setups.length, "camera setup")}</h3><div class="muted">Check the court of each setup once.</div><div class="cards">`;
     for (const x of setups) {
       const spans = x.spans.slice(0, 3).map(([a, b]) => `${hms(a)}-${hms(b)}`).join(", ") +
         (x.spans.length > 3 ? ` and ${x.spans.length - 3} more` : "");
@@ -1886,26 +2197,24 @@ function renderSetups(r, setups, rbusy, force) {
         `<div class="muted">${hms(x.seconds)} in total: ${spans}</div></div>` +
         `<button data-setup="${x.id}"${rbusy ? " disabled" : ""}>${x.calibrated ? "Check again" : "Check court"}</button></div>`;
     }
-    h += `</div><div class="row"><button class="primary" id="btnsplit"${rbusy || !setups.some((x) => x.calibrated) ? " disabled" : ""}>Find games</button>` +
-      `<span class="muted">${setups.some((x) => x.calibrated) ? "Looks for the games in the setups whose court is checked." : "Check the court of at least one setup first."}</span></div>`;
-    el.innerHTML = h;
+    el.innerHTML = h + `</div>`;
     for (const b of el.querySelectorAll("[data-setup]")) b.onclick = () => {
       const x = recData.setups.setups.find((s) => String(s.id) === b.dataset.setup);
       if (x) checkSetup(x);
     };
-    $("btnsplit").onclick = async () => {
-      const cur_setups = recData.setups ? recData.setups.setups : [];
-      if (await findGames(rid, checkedSeconds(cur_setups), " Games you already processed or added by hand are kept; the other found games are replaced.")) refreshRec(true);
-    };
   }, force);
 }
+$("btnsplit").onclick = async () => {
+  const cur_setups = recData && recData.setups ? recData.setups.setups : [];
+  if (await findGames(rid, checkedSeconds(cur_setups), " Games you already processed or added by hand are kept; the other found games are replaced.")) refreshRec(true);
+};
 
 function gameCard(g, lock) {
   const [chip, cls] = gameChip(g);
   const names = (g.roster || []).length ? `<div class="muted">Players: ${g.roster.map(esc).join(", ")}</div>` : "";
   const dis = lock || busyState(g.status) ? " disabled" : "";
   return `<div class="gcard${g.include ? "" : " excluded"}" id="gcard-${g.n}" data-n="${g.n}">` +
-    (g.thumb ? `<img src="/api/matches/${rid}/games/${g.n}/thumb" alt="Game ${g.n}" loading="lazy">` : "") +
+    (g.thumb ? `<img class="pvthumb" src="/api/matches/${rid}/games/${g.n}/thumb" alt="Preview game ${g.n}" title="Preview game ${g.n}" loading="lazy">` : "") +
     `<div class="ghead"><b>Game ${g.n}</b><span class="state ${cls}" title="${esc(g.status.step || "")}">${esc(chip)}</span></div>` +
     `<input type="text" class="glabel" data-f="label" value="${esc(g.label || "")}" placeholder="Label (optional)" aria-label="Label of game ${g.n}" autocomplete="off"${dis}>` +
     `<div class="times"><input type="text" class="tin" data-f="start_s" value="${hms(g.start_s)}" title="${g.start_s.toFixed(1)} s" aria-label="Start of game ${g.n}" autocomplete="off"${dis}>` +
@@ -1915,7 +2224,7 @@ function gameCard(g, lock) {
     `<option value="doubles"${g.match_type === "doubles" ? " selected" : ""}>Doubles</option></select>` +
     `<label><input type="checkbox" data-f="include"${g.include ? " checked" : ""}${dis}> Include</label>` +
     (g.setup != null ? `<span class="muted">Setup ${g.setup}</span>` : "") + `</div>` + names +
-    `<div class="btns"><button data-act="open">Open</button><button data-act="remove"${dis}>Remove</button></div></div>`;
+    `<div class="btns"><button data-act="preview">Preview</button><button data-act="open">Set up game</button><button data-act="remove"${dis}>Remove</button></div></div>`;
 }
 // edits: only the changed field is sent
 async function editGame(n, body) {
@@ -1940,10 +2249,17 @@ $("r-games").addEventListener("change", (e) => {
 $("r-games").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") e.target.blur(); });
 $("r-games").addEventListener("focusout", () => { setTimeout(() => { if (mode === "rec") refreshRec(); }, 150); });  // apply a skipped refresh
 $("r-games").addEventListener("click", async (e) => {
+  const th = e.target.closest("img.pvthumb");
+  if (th) { openPreview(+th.closest(".gcard").dataset.n); return; }
   const b = e.target.closest("button[data-act]");
   if (!b) return;
   const n = +b.closest(".gcard").dataset.n;
-  if (b.dataset.act === "open") { location.hash = `#/g/${rid}.g${n}`; return; }
+  if (b.dataset.act === "preview") { openPreview(n); return; }
+  if (b.dataset.act === "open") {
+    try { sessionStorage.setItem("ret:" + rid, JSON.stringify({step: rstep || 2, game: n})); } catch (_) {}
+    history.replaceState(null, "", `#/r/${rid}?step=${rstep || 2}&game=${n}`);  // Back returns here
+    location.hash = `#/g/${rid}.g${n}`; return;
+  }
   const g = recData.games.find((x) => x.n === n);
   if (!await confirmBox(`Remove game ${n}?`, `<p>Game ${n} (${hms(g.start_s)}-${hms(g.end_s)}) leaves the list and any matches it is in. ` +
       `${g.processed ? "Its processed results are deleted. " : ""}The video itself is not touched.</p>`, "Remove game", {danger: true})) return;
@@ -2004,7 +2320,7 @@ function renderRecMatches(r, force) {
   else newSel = new Set([...newSel].filter((n) => inc.some((g) => g.n === n)));  // games since excluded or removed
   put($("nm-games"), JSON.stringify(inc.map((g) => g.n)), (el) => {
     el.innerHTML = inc.length ? inc.map((g) => `<label><input type="checkbox" value="${g.n}"${newSel && newSel.has(g.n) ? " checked" : ""}> ` +
-        `Game ${g.n} <span class="muted">${hms(g.start_s)}</span></label>`).join("")
+        `Game ${g.n} <span class="muted">${hms(g.start_s)}</span> ${pvLink(g.n)}</label>`).join("")
       : `<span class="muted">No included games yet.</span>`;
   }, force);
   nmUpdate();
@@ -2042,7 +2358,9 @@ const STAT_LABELS = [["score", "Score"], ["rally_length", "Rally length (touch c
   ["markers", "Player and shuttle markers"], ["trim_gaps", "Cut the pauses between rallies"]];
 let settingsSnap = "";
 async function openMatch(r, m) {
-  mode = "match"; rid = r; mid = m; cur = r; recData = null; matchData = null;
+  mode = "match"; rid = r; mid = m; cur = r; recData = null; matchData = null; single = false;
+  for (const k of ["moutput", "mstats", "myt"]) $("mview").appendChild($(k));  // back from a one-game view
+  $("mstats").classList.remove("hidden"); $("yt-title").dataset.k = "";
   resetCourt();
   $("msettings").dataset.key = ""; $("mvideobox").dataset.key = ""; $("mvideobox").innerHTML = "";
   for (const k of ["mstatsbody", "mchapters"]) { $(k).dataset.sig = ""; $(k).innerHTML = ""; }
@@ -2065,6 +2383,7 @@ async function refreshMatch() {
   if (tok !== rt) return;
   pollFails = 0;
   recData = rec; matchData = md;
+  pvSync();
   const id = `${r}.${m}`, st = md.status;
   const included = md.games.filter((g) => g.include);
   const busy = recLocked(rec);
@@ -2094,7 +2413,7 @@ function fillSettings(md, rec) {
   const inMatch = new Set(md.games.map((g) => g.n));
   $("ms-games").innerHTML = rec.games.map((g) =>
     `<label class="${g.include ? "" : "dis"}"><input type="checkbox" value="${g.n}"${inMatch.has(g.n) ? " checked" : ""}${g.include ? "" : " disabled"}> ` +
-    `Game ${g.n}${g.label ? " - " + esc(g.label) : ""} <span class="muted">${hms(g.start_s)}</span>` +
+    `Game ${g.n}${g.label ? " - " + esc(g.label) : ""} <span class="muted">${hms(g.start_s)}</span> ${pvLink(g.n)}` +
     `${g.include ? "" : ' <span class="muted">excluded in Games</span>'}</label>`).join("") || '<span class="muted">No games.</span>';
   $("ms-stats").innerHTML = STAT_LABELS.map(([k, lab]) =>
     `<label><input type="checkbox" data-stat="${k}"${md.stats[k] ? " checked" : ""}> ${esc(lab)}</label>`).join("");
@@ -2137,31 +2456,44 @@ function renderAction(md, included, busy) {
   $("mgohint").textContent = proc ? `Processes ${plural(todo.length, "game")} (${todo.map((g) => g.n).join(", ")}), then makes the match video.`
     : hasVideo ? "Draws the video again with the settings above." : "All games are processed: only the video is left to make.";
 }
+// Process the games of a match that are not processed (or stale), then make its video; or only
+// make the video. Confirmed with the estimate. `games`: game summaries; `beforePost` may veto.
+async function runMatch(m, games, beforePost, one = false) {
+  const included = games.filter((g) => g.include), proc = included.some((g) => !g.processed || g.stale);
+  let est;
+  try { est = await api(`/api/recordings/${rid}/matches/${m}/estimate`); } catch (e) { toast(e.message, "bad"); return false; }
+  const parts = [];
+  if (est.games_to_process.length) parts.push(one
+    ? `<p>Process the video - ${fmtDur(est.process_s)}.</p><p>Then make the video with sound - ${fmtDur(est.render_s)}.</p>` +
+      `<p class="est"><b>Total ${fmtDur(est.total_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`
+    : `<p>Games to process: <b>${est.games_to_process.join(", ")}</b> - ${fmtDur(est.process_s)}.</p>` +
+      `<p>Then the match video - ${fmtDur(est.render_s)}.</p><p class="est"><b>Total ${fmtDur(est.total_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
+  else parts.push(`<p>Make the ${one ? "video" : "match video"} - <b>${fmtDur(est.render_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
+  parts.push(`<p class="muted">You can leave this page: the progress shows at the top.</p>`);
+  const what = one ? "video" : "match";
+  if (!await confirmBox(proc ? `Process the ${what}?` : `Make the ${one ? "video" : "match video"}?`, parts.join(""),
+      proc ? (one ? "Process" : "Process match") : `Make the ${one ? "video" : "match video"}`)) return false;
+  if (beforePost && !await beforePost()) return false;
+  try { await post(`/api/recordings/${rid}/matches/${m}/${proc ? "process" : "render"}`); toast(proc ? `Processing the ${what}` : `Making the ${one ? "video" : "match video"}`); }
+  catch (e) { if (one) toast(e.message, "bad"); else jobError(e); return false; }
+  return true;
+}
 $("mgo").onclick = async () => {
   if (!matchData) return;
-  const included = matchData.games.filter((g) => g.include), proc = included.some((g) => !g.processed || g.stale);
-  let est;
-  try { est = await api(`/api/recordings/${rid}/matches/${mid}/estimate`); } catch (e) { toast(e.message, "bad"); return; }
-  const parts = [];
-  if (est.games_to_process.length) parts.push(`<p>Games to process: <b>${est.games_to_process.join(", ")}</b> - ${fmtDur(est.process_s)}.</p>` +
-      `<p>Then the match video - ${fmtDur(est.render_s)}.</p><p class="est"><b>Total ${fmtDur(est.total_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
-  else parts.push(`<p>Make the match video - <b>${fmtDur(est.render_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
-  parts.push(`<p class="muted">You can leave this page: the progress shows at the top of the match.</p>`);
-  if (!await confirmBox(proc ? "Process the match?" : "Make the match video?", parts.join(""), proc ? "Process match" : "Make the match video")) return;
-  if (JSON.stringify(readSettings()) !== settingsSnap && !await saveSettings()) return;  // use what is on screen
-  try { await post(`/api/recordings/${rid}/matches/${mid}/${proc ? "process" : "render"}`); toast(proc ? "Processing the match" : "Making the match video"); }
-  catch (e) { jobError(e); return; }
-  refreshMatch();
+  if (await runMatch(mid, matchData.games, async () => JSON.stringify(readSettings()) === settingsSnap || await saveSettings())) refreshMatch();
 };
 
 function renderOutput(md) {
   const box = $("mvideobox"), hasVideo = md.files.includes("match.mp4") && !md.local_deleted;
-  const key = `${rid}/${mid}/${hasVideo}/${md.local_deleted}/${md.youtube_url || ""}/${busyState(md.status) ? "busy" : md.status.updated}`;
+  $("moutput").querySelector("h3").textContent = single ? "Video with sound" : "Match video";
+  $("mchapters").classList.toggle("hidden", single);
+  const key = `${single}/${rid}/${mid}/${hasVideo}/${md.local_deleted}/${md.youtube_url || ""}/${busyState(md.status) ? "busy" : md.status.updated}`;
   if (box.dataset.key !== key) {
     box.dataset.key = key;
     const id = ytId(md.youtube_url);
     box.innerHTML = (hasVideo ? `<video id="mvideo" class="mvideo" controls preload="metadata" src="/api/recordings/${rid}/matches/${mid}/files/match.mp4?v=${md.status.updated || 0}"></video>`
       : md.local_deleted ? `<div class="muted">This app's copy of the video was deleted to save space. The statistics stay.</div>`
+      : single ? `<div class="muted">The video with sound has not been made yet. Process it in Set up.</div>`
       : `<div class="muted">The match video has not been made yet. Press Process match or Make the match video above.</div>`) +
       (md.youtube_url ? (id ? `<div class="muted" style="margin-top:10px">On YouTube: <a href="${esc(md.youtube_url)}" target="_blank" rel="noopener">${esc(md.youtube_url)}</a></div>` +
         `<iframe id="ytframe" class="ytframe" src="https://www.youtube-nocookie.com/embed/${id}" title="The match on YouTube" ` +
@@ -2184,6 +2516,20 @@ const hmsShort = (t) => { t = Math.round(t); const p = (x) => String(x).padStart
 
 function renderMatchStats(md) {
   const ms = md.match_stats;
+  if (single) {  // one game: the games table adds nothing; only named players' totals do
+    const pl = Object.entries((ms && ms.players) || {});
+    $("mstats").classList.toggle("hidden", !pl.length);
+    $("mstats").querySelector("h3").textContent = "Player statistics";
+    put($("mstatsbody"), "single" + JSON.stringify(pl) + rid, (el) => {
+      const num = (x, d = 0) => (typeof x === "number" ? x.toFixed(d) : "-");
+      el.innerHTML = `<div class="tablewrap"><table><tr><th>Player</th><th>Distance</th><th>Winning shots</th><th>Smashes</th><th>Fastest smash</th></tr>` +
+        pl.map(([name, p]) => `<tr><td>${esc(name)}</td><td>${num(p.distance_m)} m</td><td>${p.winning_shots ?? "-"}</td><td>${p.smashes ?? "-"}</td>` +
+          `<td>${p.fastest_smash_kmh_est != null ? "~" + num(p.fastest_smash_kmh_est) + " km/h" : "-"}</td></tr>`).join("") + `</table></div>`;
+    });
+    return;
+  }
+  $("mstats").classList.remove("hidden");
+  $("mstats").querySelector("h3").textContent = "Match statistics";
   put($("mstatsbody"), JSON.stringify(ms) + rid, (el) => {
     if (!ms) { el.innerHTML = `<div class="muted">No statistics yet. They appear after the match is processed and its video is made.</div>`; return; }
     const num = (x, d = 0) => (typeof x === "number" ? x.toFixed(d) : "-");
@@ -2210,6 +2556,8 @@ function renderMatchStats(md) {
 
 function renderYoutube(md) {
   const yt = md.youtube, hasVideo = md.files.includes("match.mp4") && !md.local_deleted;
+  $("ytgate").textContent = single ? "The video has not been made yet, so there is no title or description. Process the video first."
+    : "The match video has not been made yet, so there is no title or description. Make the match video first.";
   $("ytgate").classList.toggle("hidden", !!yt);
   $("ytbody").classList.toggle("hidden", !yt);
   if (!yt) return;
@@ -2234,7 +2582,7 @@ $("yt-save").onclick = async () => {
   const url = $("yt-url").value.trim(), del = $("yt-del").checked;
   if (!url) { toast("Paste the YouTube link first", "bad"); return; }
   if (del && !await confirmBox("Delete the app's copies?",
-      `<p>The match video and the overlay and smash videos of its games are deleted from this app. The statistics stay. ` +
+      `<p>${single ? "The video with sound and the overlay and smash videos are" : "The match video and the overlay and smash videos of its games are"} deleted from this app. The statistics stay. ` +
       `Make sure the video is on YouTube first: the video cannot be made again without processing.</p>`, "Delete the copies", {danger: true})) return;
   try {
     await post(`/api/recordings/${rid}/matches/${mid}/youtube`, {url, delete_local: del});
@@ -2242,7 +2590,7 @@ $("yt-save").onclick = async () => {
     $("yt-del").checked = false; $("yt-url").dataset.key = "";
   } catch (e) { toast(e.message, "bad"); return; }
   $("mvideobox").dataset.key = "";
-  refreshMatch();
+  refresh();
 };
 $("mdel").onclick = async () => {
   $("mmenu").open = false;
@@ -2253,9 +2601,127 @@ $("mdel").onclick = async () => {
   toast("Match deleted"); location.hash = `#/r/${rid}`;
 };
 
-// ---------------------------------------------------------------- New video dialog
+// ---------------------------------------------------------------- session results, one-video steps
+// Results of a session: every match with its status and the action that makes its video
+function renderRecResults(r, force) {
+  const byN = Object.fromEntries(r.games.map((g) => [g.n, g]));
+  put($("r-results"), JSON.stringify([r.matches.map((m) => [m.id, m.name, m.games, m.status.state, m.status.step, m.files, m.youtube_url, m.local_deleted]),
+      r.games.map((g) => [g.n, g.include, g.processed, g.stale, g.calibrated, g.status.state]), uiLock]), (el) => {
+    el.innerHTML = r.matches.length ? "" : `<div class="card muted" style="grid-column:1/-1">No matches yet. Make one in Set up &rsaquo; Matches.</div>`;
+    for (const m of r.matches) {
+      const st = m.status.state, hasVid = m.files.includes("match.mp4") && !m.local_deleted;
+      const inc = m.games.map((n) => byN[n]).filter((g) => g && g.include);
+      const proc = inc.some((g) => !g.processed || g.stale);
+      const nocourt = inc.filter((g) => !g.calibrated);
+      const label = proc ? "Process" : hasVid ? "Make video again" : "Make video";
+      const why = !inc.length ? "No included games" : nocourt.length ? `Court needed: game ${nocourt.map((g) => g.n).join(", ")}` : "";
+      const d = document.createElement("div");
+      d.className = "card rmatch";
+      d.innerHTML = `<div class="ghead" style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><b>${esc(m.name)}</b>` +
+        `<span class="state ${esc(st)}">${esc(pillText(st))}</span></div>` +
+        `<div class="muted">${plural(inc.length, "included game")} · ${hasVid ? "video ready" : m.local_deleted ? "video deleted from this app" : proc ? "not processed yet" : "no video yet"}` +
+        `${m.youtube_url ? ` · <a href="${esc(m.youtube_url)}" target="_blank" rel="noopener">on YouTube</a>` : ""}` +
+        `${busyState(m.status) && m.status.step ? ` · ${esc(m.status.step)}` : ""}</div>` +
+        (why ? `<div class="muted need">${esc(why)}</div>` : "") +
+        `<div class="row"><button class="primary" data-run="${esc(m.id)}"${uiLock || why ? " disabled" : ""}>${label}</button>` +
+        `<a href="#/r/${rid}/m/${esc(m.id)}"><button>Open</button></a></div>`;
+      el.appendChild(d);
+    }
+  }, force);
+}
+$("r-results").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-run]");
+  if (!b || !recData) return;
+  const m = recData.matches.find((x) => x.id === b.dataset.run);
+  if (!m) return;
+  if (await runMatch(m.id, m.games.map((n) => recData.games.find((g) => g.n === n)).filter(Boolean))) refreshRec(true);
+});
+
+// One game or match: the Process step is the match's step (what to show, then Process), and the
+// match's video, statistics and YouTube cards sit under the results.
+function singleStats() {
+  const stats = {};
+  for (const c of $("sp-stats").querySelectorAll("[data-stat]")) stats[c.dataset.stat] = c.checked;
+  stats.trim_before_s = parseFloat($("sp-tb").value) || 0; stats.trim_after_s = parseFloat($("sp-ta").value) || 0;
+  return stats;
+}
+let singleSnap = "";
+function fillSingleStats(md) {
+  $("sp-stats").innerHTML = STAT_LABELS.map(([k, lab]) =>
+    `<label><input type="checkbox" data-stat="${k}"${md.stats[k] ? " checked" : ""}> ${esc(k === "heatmap" ? "Heatmap (a card at the end)" : lab)}</label>`).join("");
+  $("sp-tb").value = md.stats.trim_before_s ?? 1; $("sp-ta").value = md.stats.trim_after_s ?? 1;
+  singleSnap = JSON.stringify(singleStats());
+  $("sp-msg").textContent = "";
+}
+async function saveSingleStats() {
+  try {
+    const md = await post(`/api/recordings/${rid}/matches/${mid}`, {stats: singleStats()});
+    matchData = md; fillSingleStats(md); $("sp-msg").textContent = "saved";
+    return true;
+  } catch (e) { $("sp-msg").textContent = e.message; toast(e.message, "bad"); return false; }
+}
+$("sp-save").onclick = async () => { if (await saveSingleStats()) { toast("Saved"); refresh(); } };
+$("sp-go").onclick = async () => {
+  if (!matchData) return;
+  if (!await runMatch(mid, matchData.games, async () => JSON.stringify(singleStats()) === singleSnap || await saveSingleStats(), true)) return;
+  setTab("results"); refresh();
+};
+async function renderSingle(m, rec, md, busy) {
+  if (!md) {  // the match was deleted: make it again with this game
+    if (!busy && !creatingMatch && rec.video) {
+      creatingMatch = true;
+      try { await post(`/api/recordings/${rid}/matches`, {games: [m.n]}); refresh(); }
+      catch (e) { toast(e.message, "bad"); }
+      creatingMatch = false;
+    }
+    $("single-out").classList.add("hidden");
+    $("sp-go").disabled = true; $("sp-save").disabled = true;
+    return;
+  }
+  const key = `${rid}/${md.id}`;
+  if ($("proc-single").dataset.key !== key) { $("proc-single").dataset.key = key; fillSingleStats(md); }
+  const g = md.games.find((x) => x.n === m.n) || md.games[0];
+  const hasVideo = md.files.includes("match.mp4");
+  const proc = !!g && (!g.processed || g.stale);
+  $("sp-go").textContent = proc ? "Process" : hasVideo ? "Make the video again" : "Make the video";
+  $("sp-go").disabled = busy || !g || !g.include || !m.calibration;
+  $("sp-save").disabled = busy;
+  $("sprocnote").textContent = !m.calibration ? "Check the court first." : "";
+  const show = !!m.stats || hasVideo || !!md.youtube;
+  $("single-out").classList.toggle("hidden", !show);
+  if (show) { renderOutput(md); renderMatchStats(md); renderYoutube(md); }
+  ytSaveUpdate();
+}
+
+// ---------------------------------------------------------------- New video dialog, video type
+const durText = (s) => {
+  if (s < 60) return `${Math.max(1, Math.round(s))} s`;
+  const tm = Math.round(s / 60), h = Math.floor(tm / 60), m = tm % 60;
+  return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+};
+// Two big choice cards and Singles / Doubles inside `el`; returns a function that reads them.
+function chooser(el, name, init) {
+  el.innerHTML = `<div class="choice" role="radiogroup" aria-label="What is in this video?">` +
+    `<label class="ccard"><input type="radio" name="${name}-mode" value="single"><b>One game or match</b><span class="muted">One game, or one match with a break between games.</span></label>` +
+    `<label class="ccard"><input type="radio" name="${name}-mode" value="session"><b>A session with several games</b><span class="muted">The camera may move. You find the setups and the games.</span></label></div>` +
+    `<div class="row"><span class="muted">Played as</span> <label><input type="radio" name="${name}-mt" value="singles"> Singles</label> ` +
+    `<label><input type="radio" name="${name}-mt" value="doubles"> Doubles</label></div>`;
+  for (const r of el.querySelectorAll("input")) r.checked = r.value === (r.name.endsWith("-mode") ? init.mode : init.match_type);
+  return () => ({mode: el.querySelector(`input[name=${name}-mode]:checked`).value,
+                 match_type: el.querySelector(`input[name=${name}-mt]:checked`).value});
+}
 const dlg = $("newdlg");
-$("newmatch").onclick = () => { $("upmsg").textContent = ""; $("upmsg").className = "msg muted"; dlg.showModal(); };
+let pend = null, readChoice = null, uploading = false;  // what step 2 will add: {file} or {url}
+function nvStep(n) {
+  $("nv-1").classList.toggle("hidden", n !== 1); $("nv-2").classList.toggle("hidden", n !== 2);
+  $("nv-back").classList.toggle("hidden", n !== 2); $("nv-go").classList.toggle("hidden", n !== 2);
+  $("dlgclose").textContent = n === 2 ? "Cancel" : "Close";
+}
+$("newmatch").onclick = () => {
+  dlgMsg("");
+  if (!uploading) { $("file").value = ""; picked(); pend = null; nvStep(1); }
+  dlg.showModal();
+};
 $("dlgclose").onclick = () => dlg.close();
 dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
 const dlgMsg = (txt, bad) => { $("upmsg").textContent = txt; $("upmsg").className = "msg " + (bad ? "bad" : "muted"); };
@@ -2268,29 +2734,122 @@ drop.ondrop = (e) => {
   e.preventDefault(); drop.classList.remove("over");
   if (e.dataTransfer.files.length) { $("file").files = e.dataTransfer.files; picked(); }
 };
+// the length of a local video, read in the browser (null when it cannot be read)
+function readDuration(f) {
+  return new Promise((resolve) => {
+    const v = document.createElement("video"), url = URL.createObjectURL(f);
+    const end = (d) => { URL.revokeObjectURL(url); v.removeAttribute("src"); resolve(d); };
+    v.preload = "metadata";
+    v.onloadedmetadata = () => end(isFinite(v.duration) && v.duration > 0 ? v.duration : null);
+    v.onerror = () => end(null);
+    setTimeout(() => end(null), 8000);
+    v.src = url;
+  });
+}
 $("link").onkeydown = (e) => { if (e.key === "Enter") $("addlink").click(); };
-$("addlink").onclick = async () => {
+// "Only part of the video": From / To as h:mm:ss, m:ss or seconds. Empty From = 0, empty To = the end.
+// -> {start_s, end_s} (each may be null), or {error}
+function readPart() {
+  const f = $("part-from").value.trim(), t = $("part-to").value.trim();
+  if (!f && !t) return {start_s: null, end_s: null};
+  const a = f ? parseTime(f) : 0, b = t ? parseTime(t) : null;
+  if (Number.isNaN(a)) return {error: "From is not a time: use 1:50:00, 110:00 or seconds"};
+  if (b !== null && Number.isNaN(b)) return {error: "To is not a time: use 1:55:06, 115:06 or seconds"};
+  if (b !== null && b <= a) return {error: "To must be after From"};
+  return {start_s: f ? a : null, end_s: b};
+}
+function partUpdate() {
+  const p = readPart();
+  $("part-len").className = "muted";
+  if (p.error) { $("part-len").textContent = ""; return; }
+  $("part-len").textContent = p.end_s === null ? (p.start_s ? "to the end of the video" : "") : `Length: ${lenText(p.end_s - (p.start_s || 0))}`;
+}
+// "5 min 6 s", "1 h 2 min 3 s"
+function lenText(s) {
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return [h && `${h} h`, m && `${m} min`, (x || !(h || m)) && `${x} s`].filter(Boolean).join(" ");
+}
+$("part-from").oninput = $("part-to").oninput = partUpdate;
+$("addlink").onclick = () => {
   const url = $("link").value.trim();
   if (!url) { dlgMsg("Paste a YouTube link first", true); return; }
-  dlgMsg("Adding the link...");
-  try {
-    const r = await post("/api/recordings/youtube", {url});
-    dlgMsg(""); $("link").value = ""; dlg.close(); location.hash = `#/r/${r.id}`;
-    toast("Video added: downloading it");
-  } catch (e) { dlgMsg(e.message, true); }
+  const part = readPart();
+  if (part.error) { $("part").open = true; dlgMsg(part.error, true); return; }
+  const chosen = part.start_s !== null || part.end_s !== null;
+  pend = {url, ...part};
+  $("nv-what").textContent = url + (chosen
+    ? `\nPart ${hms(part.start_s || 0)} – ${part.end_s === null ? "end" : hms(part.end_s)} of the YouTube video`
+    : "");
+  const short = part.end_s !== null && part.end_s - (part.start_s || 0) < 1200;
+  $("nv-hint").textContent = short ? ""
+    : chosen ? "The length of this part is not known until it is downloaded: pick the session if it is long."
+    : "The length of a link is not known until it is downloaded: pick the session if it is long.";
+  readChoice = chooser($("nv-choice"), "nv", {mode: "single", match_type: "singles"});
+  dlgMsg(""); nvStep(2);
 };
 $("upload").onclick = async () => {
   const f = $("file").files[0];
   if (!f) { dlgMsg("Choose a video first", true); return; }
-  dlgMsg("Uploading... keep this window open");
+  dlgMsg("Reading the video length...");
   $("upload").disabled = true;
-  const fd = new FormData(); fd.append("video", f);
-  try {
-    const r = await api("/api/recordings", {method: "POST", body: fd});
-    dlgMsg(""); $("file").value = ""; picked(); dlg.close(); location.hash = `#/r/${r.id}`;
-    toast("Video uploaded");
-  } catch (e) { dlgMsg(e.message, true); }
+  const dur = await readDuration(f);
   $("upload").disabled = false;
+  pend = {file: f};
+  $("nv-what").textContent = `${f.name}${dur ? ` · ${durText(dur)} video` : ""}`;
+  $("nv-hint").textContent = dur ? (dur > 1200 ? "A long video: it is probably a session." : "") : "The length could not be read here.";
+  readChoice = chooser($("nv-choice"), "nv", {mode: dur && dur > 1200 ? "session" : "single", match_type: "singles"});
+  dlgMsg(""); nvStep(2);
+};
+$("nv-back").onclick = () => { if (!uploading) { dlgMsg(""); nvStep(1); } };
+$("nv-go").onclick = async () => {
+  if (!pend || !readChoice || uploading) return;
+  const choice = readChoice();
+  uploading = true; $("nv-go").disabled = true; $("nv-back").disabled = true;
+  try {
+    let r;
+    if (pend.url) {
+      dlgMsg("Adding the link...");
+      r = await post("/api/recordings/youtube", {url: pend.url, ...choice,
+        ...(pend.start_s !== null ? {start_s: pend.start_s} : {}), ...(pend.end_s !== null ? {end_s: pend.end_s} : {})});
+      $("link").value = ""; $("part-from").value = $("part-to").value = ""; $("part").open = false; partUpdate();
+    } else {
+      dlgMsg("Uploading... keep this window open");
+      const fd = new FormData(); fd.append("video", pend.file);
+      fd.append("mode", choice.mode); fd.append("match_type", choice.match_type);
+      r = await api("/api/recordings", {method: "POST", body: fd});
+      $("file").value = ""; picked();
+    }
+    dlgMsg(""); pend = null; dlg.close(); nvStep(1); location.hash = `#/r/${r.id}`;
+    toast("Video added");
+  } catch (e) { dlgMsg(e.message, true); }
+  uploading = false; $("nv-go").disabled = false; $("nv-back").disabled = false;
+};
+
+// Change video type...
+const tdlg = $("typedlg");
+let readType = null;
+function openTypeDialog() {
+  for (const k of ["menu", "rmenu"]) $(k).open = false;
+  if (!recData) return;
+  readType = chooser($("ct-choice"), "ct", {mode: recData.mode === "single" ? "single" : "session", match_type: recData.match_type || "singles"});
+  const n = recData.games.length;
+  $("ct-note").textContent = "What is in this video? Your results stay." +
+    (recData.mode === "session" && n > 1 ? ` This video has ${n} games: "One game or match" shows only the first.` : "");
+  $("ct-ok").disabled = uiLock;
+  tdlg.showModal();
+}
+$("rtype").onclick = openTypeDialog; $("stype").onclick = openTypeDialog;
+$("ct-cancel").onclick = () => tdlg.close();
+tdlg.addEventListener("click", (e) => { if (e.target === tdlg) tdlg.close(); });
+$("ct-ok").onclick = async () => {
+  const c = readType();
+  try {
+    const r = await post(`/api/recordings/${rid}/mode`, c);
+    const g = recData.games[0];  // a one-game video: its game takes the new Singles / Doubles
+    if (r.mode === "single" && g && g.match_type !== c.match_type) await post(`/api/recordings/${rid}/games/${g.n}`, {match_type: c.match_type});
+  } catch (e) { toast(e.message, "bad"); return; }
+  tdlg.close(); toast("Video type changed"); refreshList(); route();
 };
 
 api("/api/court").then((c) => { COURT = c; active = nextActive(); drawPoints(); });

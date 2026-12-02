@@ -761,3 +761,200 @@ def test_current_target_is_cleared_when_a_step_ends(real, tmp_path):
     time.sleep(0.15)  # step 2 (no target) is running
     assert real.current_target is None
     _wait("x", {"done"})
+
+
+# -- video type chosen at upload ---------------------------------------------------------
+
+
+def _upload(client, tmp_path, **form):
+    r = client.post("/api/recordings", data=form,
+                    files={"video": ("club.mp4", _video(tmp_path), "video/mp4")})
+    assert r.status_code == 200, r.text
+    rid = r.json()["id"]
+    return rid, api.DATA / rid
+
+
+def _ingested(client, d, duration):
+    (d / "video.json").write_text(json.dumps({"width": 320, "height": 180,
+                                              "duration_s": duration}))
+    client.runner.jobs[-1].on_done()
+    return json.loads((d / "recording.json").read_text())
+
+
+def test_mode_and_match_type_are_stored_at_creation(client, tmp_path):
+    _rid, d = _upload(client, tmp_path)
+    rec = json.loads((d / "recording.json").read_text())
+    assert rec["mode"] is None and rec["match_type"] == "singles"  # automatic
+    _rid, d = _upload(client, tmp_path, mode="session", match_type="doubles")
+    rec = json.loads((d / "recording.json").read_text())
+    assert (rec["mode"], rec["match_type"]) == ("session", "doubles")
+    _rid, d = _upload(client, tmp_path, mode="", match_type="")
+    assert json.loads((d / "recording.json").read_text())["mode"] is None
+    assert client.post("/api/recordings", data={"mode": "x"},
+                       files={"video": ("a.mp4", b"x", "video/mp4")}).status_code == 400
+    assert client.post("/api/recordings", data={"match_type": "trios"},
+                       files={"video": ("a.mp4", b"x", "video/mp4")}).status_code == 400
+
+
+def test_mode_and_match_type_for_a_link(client):
+    url = "https://youtu.be/dJsE8rE8cbo"
+    r = client.post("/api/recordings/youtube",
+                    json={"url": url, "mode": "single", "match_type": "doubles"})
+    rec = json.loads((api.DATA / r.json()["id"] / "recording.json").read_text())
+    assert (rec["mode"], rec["match_type"]) == ("single", "doubles")
+    r = client.post("/api/recordings/youtube", json={"url": url})
+    rec = json.loads((api.DATA / r.json()["id"] / "recording.json").read_text())
+    assert (rec["mode"], rec["match_type"]) == (None, "singles")
+    assert client.post("/api/recordings/youtube", json={"url": url, "mode": "many"}
+                       ).status_code == 400
+
+
+def test_ingest_follows_the_mode(client, tmp_path):
+    # single: a long video is still one game, with the recording's match type
+    rid, d = _upload(client, tmp_path, mode="single", match_type="doubles")
+    rec = _ingested(client, d, 7000.0)
+    g, = rec["games"]
+    assert (g["source"], g["end_s"], g["match_type"]) == ("whole", 7000.0, "doubles")
+    assert [m["id"] for m in rec["matches"]] == ["m1"] and rec["mode"] == "single"
+    # session: a short video gets nothing
+    rid, d = _upload(client, tmp_path, mode="session")
+    rec = _ingested(client, d, 300.0)
+    assert rec["games"] == [] and rec["matches"] == [] and rec["mode"] == "session"
+    # automatic: by length, and the decision is saved
+    rid, d = _upload(client, tmp_path)
+    rec = _ingested(client, d, 300.0)
+    assert len(rec["games"]) == 1 and rec["mode"] == "single"
+    rid, d = _upload(client, tmp_path)
+    rec = _ingested(client, d, 3000.0)
+    assert rec["games"] == [] and rec["mode"] == "session"
+    got = client.get(f"/api/recordings/{rid}").json()
+    assert (got["mode"], got["match_type"]) == ("session", "singles")
+    assert {r["id"]: r["mode"] for r in client.get("/api/recordings").json()}[rid] == "session"
+
+
+def test_split_games_take_the_recording_match_type(client, tmp_path):
+    for chosen, expect in (("singles", "singles"), (None, "doubles")):
+        rid, d = _upload(client, tmp_path, mode="session", match_type="singles")
+        _ingested(client, d, 3000.0)
+        if chosen is None:  # an old recording without a match type: the guess is used
+            rec = json.loads((d / "recording.json").read_text())
+            rec.pop("match_type")
+            (d / "recording.json").write_text(json.dumps(rec))
+        (d / "games.json").write_text(json.dumps({"games": [
+            {"n": 1, "match": 1, "start_s": 10, "end_s": 300, "people": 2, "setup": None,
+             "match_type_guess": "doubles"}], "skipped": []}))
+        api._after_split(rid)
+        rec = json.loads((d / "recording.json").read_text())
+        assert rec["games"][0]["match_type"] == expect
+
+
+def test_mode_endpoint_both_directions_and_busy(client, tmp_path):
+    rid, d = _upload(client, tmp_path, mode="session")
+    _ingested(client, d, 3000.0)
+    url = f"/api/recordings/{rid}/mode"
+    r = client.post(url, json={"mode": "single", "match_type": "doubles"})
+    assert r.status_code == 200 and r.json() == {"mode": "single", "match_type": "doubles"}
+    rec = json.loads((d / "recording.json").read_text())
+    g, = rec["games"]
+    assert (g["source"], g["end_s"], g["match_type"]) == ("whole", 3000.0, "doubles")
+    assert len(rec["matches"]) == 1
+    # again: games exist, nothing new
+    client.post(url, json={"mode": "single"})
+    assert len(json.loads((d / "recording.json").read_text())["games"]) == 1
+    # single -> session only sets the mode
+    r = client.post(url, json={"mode": "session"})
+    assert r.json()["mode"] == "session" and r.json()["match_type"] == "doubles"
+    assert len(json.loads((d / "recording.json").read_text())["games"]) == 1
+    assert client.post(url, json={"mode": "nope"}).status_code == 400
+    assert client.post(url, json={"mode": "single", "match_type": "x"}).status_code == 400
+    api.set_status(rid, state="running")
+    r = client.post(url, json={"mode": "single"})
+    assert r.status_code == 409 and r.json()["detail"] == api.BUSY_MSG
+    assert client.post("/api/recordings/nope/mode", json={"mode": "single"}).status_code == 404
+
+
+def test_old_recordings_without_mode_read_as_single_or_session(client, tmp_path):
+    rid, d = _recording(client, tmp_path, duration=300.0)
+    rec = json.loads((d / "recording.json").read_text())
+    rec.pop("mode"), rec.pop("match_type")
+    (d / "recording.json").write_text(json.dumps(rec))
+    got = client.get(f"/api/recordings/{rid}").json()
+    assert (got["mode"], got["match_type"]) == ("single", "singles")
+    rec["games"][0]["source"] = "manual"
+    (d / "recording.json").write_text(json.dumps(rec))
+    assert client.get(f"/api/recordings/{rid}").json()["mode"] == "session"
+    rec["games"] = []
+    (d / "recording.json").write_text(json.dumps(rec))
+    assert client.get("/api/recordings").json()[0]["mode"] == "session"
+
+
+# -- YouTube part, one camera setup --------------------------------------------------------
+
+
+@pytest.mark.parametrize("url", ["/api/recordings/youtube", "/api/matches/youtube"])
+def test_youtube_part_is_validated_passed_to_download_and_stored(client, url):
+    link = "https://youtu.be/dJsE8rE8cbo"
+    for bad in ({"start_s": -1}, {"end_s": -5}, {"start_s": 10, "end_s": 10},
+                {"start_s": 20, "end_s": 5}, {"end_s": 0}):
+        before = len(client.runner.jobs)
+        assert client.post(url, json={"url": link, **bad}).status_code == 400, bad
+        assert len(client.runner.jobs) == before
+    r = client.post(url, json={"url": link, "start_s": 6600, "end_s": 6906.5})
+    assert r.status_code == 200
+    download = _steps(client.runner.jobs[-1])[0]
+    assert download[0] == "download" and download[-2:] == ["--start=6600.0", "--end=6906.5"]
+    meta = json.loads((api.DATA / r.json()["id"] / "meta.json").read_text())
+    assert meta["section"] == [6600, 6906.5]
+    # only a start: no --end; none: the whole video, nothing stored
+    r = client.post(url, json={"url": link, "start_s": 30})
+    assert _steps(client.runner.jobs[-1])[0][-1] == "--start=30.0"
+    assert json.loads((api.DATA / r.json()["id"] / "meta.json").read_text())["section"] == [30, None]
+    r = client.post(url, json={"url": link})
+    assert not any(a.startswith("--") and a[2:7] in ("start", "end=")
+                   for a in _steps(client.runner.jobs[-1])[0])
+    assert "section" not in json.loads((api.DATA / r.json()["id"] / "meta.json").read_text())
+
+
+def test_one_setup_writes_setups_thumb_and_queues_the_court_search(client, tmp_path):
+    rid, d = _recording(client, tmp_path, duration=3000.0)
+    before = len(client.runner.jobs)
+    r = client.post(f"/api/recordings/{rid}/one-setup")
+    assert r.status_code == 200, r.text
+    data = json.loads((d / "setups.json").read_text())
+    (s,) = data["setups"]
+    assert data["moving"] == [] and s["id"] == 1 and s["spans"] == [[0.0, 3000.0]]
+    assert s["seconds"] == 3000.0 and s["thumb"] == "setup_1.jpg" and s["calibrated"] is False
+    img = cv2.imread(str(d / "setup_1.jpg"))
+    assert img is not None and img.shape[1] <= 480
+    assert client.get(f"/api/matches/{rid}/setups/1/thumb").status_code == 200
+    assert len(client.runner.jobs) == before + 1
+    job = client.runner.jobs[-1]
+    assert job.name == "one-setup" and job.match_id == rid
+    args = _steps(job)[0]
+    assert args[0] == "detect-court" and args[2] == "--out"
+    assert args[3] == str((d / "setups" / "1").resolve())
+    view = client.get(f"/api/recordings/{rid}").json()["setups"]["setups"][0]
+    assert view["calibrated"] is False and view["court_guess"] is None
+    # split-games stays refused until the court is checked
+    assert client.post(f"/api/matches/{rid}/split-games").status_code == 409
+    (d / "setups" / "1" / "calibration.json").write_text("{}")
+    assert client.post(f"/api/matches/{rid}/split-games").status_code == 200
+
+
+def test_one_setup_refusals(client, tmp_path):
+    rid, d = _recording(client, tmp_path)
+    assert client.post("/api/recordings/nope/one-setup").status_code == 404
+    api.set_status(rid, state="running")
+    r = client.post(f"/api/recordings/{rid}/one-setup")
+    assert r.status_code == 409 and "job is running" in r.json()["detail"]
+    api.set_status(rid, state="done")
+    assert not (d / "setups.json").exists()
+    (d / "setups.json").write_text(json.dumps({"setups": [], "moving": []}))
+    r = client.post(f"/api/recordings/{rid}/one-setup")
+    assert r.status_code == 409 and r.json()["detail"] == "camera setups already found"
+    # not ingested yet
+    rid2, d2 = _upload(client, tmp_path)
+    (d2 / "video.json").unlink(missing_ok=True)  # the fake runner ingests at once
+    r = client.post(f"/api/recordings/{rid2}/one-setup")
+    assert r.status_code == 409 and "not ingested" in r.json()["detail"]
+    assert not (d2 / "setups.json").exists()

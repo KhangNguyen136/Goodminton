@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Annotated, Protocol
 
 import cv2
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, Response
 from pydantic import BaseModel
 
@@ -427,6 +427,23 @@ def create_match(video: Annotated[UploadFile, File()]) -> dict:
 
 class LinkIn(BaseModel):
     url: str
+    start_s: float | None = None
+    end_s: float | None = None
+
+
+def _section(start_s: float | None, end_s: float | None) -> tuple[list[str], list[float] | None]:
+    """The part of a YouTube video asked for: (download args, the [start, end] to keep in
+    meta.json; None for the whole video). 400 on negative times or an end before the start."""
+    if start_s is None and end_s is None:
+        return [], None
+    for v in (start_s, end_s):
+        if v is not None and not (v >= 0 and v < float("inf")):
+            raise HTTPException(400, "the part of the video: times must be 0 or more")
+    a = start_s or 0.0
+    if end_s is not None and end_s <= a:
+        raise HTTPException(400, "the part of the video: the end must be after the start")
+    args = [f"--start={a}"] + ([f"--end={end_s}"] if end_s is not None else [])
+    return args, [a, end_s]
 
 
 @app.post("/api/matches/youtube")
@@ -435,16 +452,19 @@ def create_from_link(body: LinkIn) -> dict:
     url = body.url.strip()
     if not _cv_download.is_youtube(url):  # the same host check the CLI uses
         raise HTTPException(400, "paste a YouTube link (youtube.com or youtu.be)")
+    part_args, section = _section(body.start_s, body.end_s)
     match_id = uuid.uuid4().hex[:12]
     d = DATA / match_id
     d.mkdir(parents=True)
-    (d / "meta.json").write_text(json.dumps({"id": match_id, "filename": url, "url": url,
-                                             "created": time.time()}))
+    meta = {"id": match_id, "filename": url, "url": url, "created": time.time()}
+    if section:
+        meta["section"] = section
+    (d / "meta.json").write_text(json.dumps(meta))
     number_matches()
     set_status(match_id, state="idle")
     out = str(d.resolve())
     # the video file name is known only after the download (its container varies)
-    runner().submit(Job(match_id, "download", [["download", url, "--out", out],
+    runner().submit(Job(match_id, "download", [["download", url, "--out", out, *part_args],
                                                ["ingest", "{video}", "--out", out]]))
     return {"id": match_id}
 
@@ -657,6 +677,56 @@ def find_setups(match_id: str) -> dict:
     runner().submit(Job(match_id, "find-setups", [["split-games", *cli_paths(d), "--setups"]],
                         video_s=_duration(d)))
     return {"queued": "find-setups"}
+
+
+def _middle_frame_jpg(video: Path, t: float, width: int = 480) -> bytes | None:
+    """A JPEG of the frame at t (480 px wide like the cv setup thumbnails), or None."""
+    cap = cv2.VideoCapture(str(video))
+    cap.set(cv2.CAP_PROP_POS_MSEC, max(t, 0.0) * 1000)
+    ok, img = cap.read()
+    if not ok:  # a seek past the last decodable frame: the first one
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+        ok, img = cap.read()
+    cap.release()
+    if not ok:
+        return None
+    h, w = img.shape[:2]
+    if w > width:
+        img = cv2.resize(img, (width, round(h * width / w)), interpolation=cv2.INTER_AREA)
+    ok, jpg = cv2.imencode(".jpg", img)
+    return jpg.tobytes() if ok else None
+
+
+@app.post("/api/recordings/{rid}/one-setup")
+def one_setup(rid: str) -> dict:
+    """The camera never moved: one setup covering the whole video, without the scan of
+    "Find camera setups". Its court is proposed (court_guess.json) for the user to check."""
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        if (d / "setups.json").exists():
+            raise HTTPException(409, "camera setups already found")
+        dur = _duration(d)
+        if dur <= 0:
+            raise HTTPException(409, "video not ingested yet")
+        video = video_of(d)
+        mid = round(dur / 2, 2)
+        thumb = None
+        jpg = _middle_frame_jpg(video, mid)
+        if jpg is not None:
+            (d / "setup_1.jpg").write_bytes(jpg)
+            thumb = "setup_1.jpg"
+        sd = _setup_dir(d, 1)
+        sd.mkdir(parents=True, exist_ok=True)
+        # the shape `split-games --setups` writes (games.py _write_setups)
+        _write_atomic(d / "setups.json", json.dumps(
+            {"video": str(video.resolve()), "step_s": 2.0, "samples": 0,
+             "setups": [{"id": 1, "spans": [[0.0, dur]], "seconds": dur, "guess_t": mid,
+                         "thumb": thumb, "calibrated": False}],
+             "moving": [], "params": {}, "source": "one-setup"}, indent=1))
+        runner().submit(Job(rid, "one-setup", [["detect-court", str(video.resolve()),
+                                                "--out", str(sd.resolve())]]))
+    return {"queued": "one-setup"}
 
 
 def _setup_dir(d: Path, k: int) -> Path:
@@ -986,26 +1056,52 @@ def _recording(rid: str) -> Path:
     return d
 
 
-def _new_recording(filename: str, url: str | None = None) -> tuple[str, Path]:
+def _check_mode(mode: str | None, match_type: str | None) -> tuple[str | None, str]:
+    """The video type chosen at upload: mode "single", "session" or None (automatic)."""
+    mode = (mode or "").strip().lower() or None
+    match_type = (match_type or "").strip().lower() or "singles"
+    if mode not in (None, "single", "session"):
+        raise HTTPException(400, "mode is single or session (or empty for automatic)")
+    if match_type not in ("singles", "doubles"):
+        raise HTTPException(400, "match_type is singles or doubles")
+    return mode, match_type
+
+
+def _new_recording(filename: str, url: str | None = None, mode: str | None = None,
+                   match_type: str = "singles",
+                   section: list[float] | None = None) -> tuple[str, Path]:
     rid = uuid.uuid4().hex[:12]
     d = DATA / rid
     d.mkdir(parents=True)
     meta = {"id": rid, "kind": "recording", "filename": filename, "created": time.time()}
     if url:
         meta["url"] = url
+    if section:
+        meta["section"] = section
     (d / "meta.json").write_text(json.dumps(meta))
-    _save_rec(d, _rec(d))
+    _save_rec(d, {**_rec(d), "mode": mode, "match_type": match_type})
     number_matches()
     set_status(rid, state="idle")
     return rid, d
 
 
+class RecordingLinkIn(BaseModel):
+    url: str
+    mode: str | None = None
+    match_type: str | None = None
+    start_s: float | None = None
+    end_s: float | None = None
+
+
 @app.post("/api/recordings")
-def create_recording(video: Annotated[UploadFile, File()]) -> dict:
+def create_recording(video: Annotated[UploadFile, File()],
+                     mode: Annotated[str | None, Form()] = None,
+                     match_type: Annotated[str | None, Form()] = None) -> dict:
+    mode, match_type = _check_mode(mode, match_type)
     ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
     if ext not in VIDEO_EXTS:
         raise HTTPException(400, "upload an .mp4, .mov or .mkv video")
-    rid, d = _new_recording(video.filename or f"video{ext}")
+    rid, d = _new_recording(video.filename or f"video{ext}", None, mode, match_type)
     with open(d / f"video{ext}", "wb") as f:
         shutil.copyfileobj(video.file, f)
     runner().submit(Job(rid, "ingest", [["ingest", *cli_paths(d)]],
@@ -1014,29 +1110,69 @@ def create_recording(video: Annotated[UploadFile, File()]) -> dict:
 
 
 @app.post("/api/recordings/youtube")
-def create_recording_from_link(body: LinkIn) -> dict:
+def create_recording_from_link(body: RecordingLinkIn) -> dict:
+    mode, match_type = _check_mode(body.mode, body.match_type)
     url = body.url.strip()
     if not _cv_download.is_youtube(url):
         raise HTTPException(400, "paste a YouTube link (youtube.com or youtu.be)")
-    rid, d = _new_recording(url, url)
+    part_args, section = _section(body.start_s, body.end_s)
+    rid, d = _new_recording(url, url, mode, match_type, section)
     out = str(d.resolve())
-    runner().submit(Job(rid, "download", [["download", url, "--out", out],
+    runner().submit(Job(rid, "download", [["download", url, "--out", out, *part_args],
                                           ["ingest", "{video}", "--out", out]],
                         on_done=lambda: _after_ingest(rid)))
     return {"id": rid}
 
 
+def _make_whole_game(d: Path, rec: dict) -> None:
+    """Game 1 covering the whole video, and the match that holds it (caller holds
+    _REC_LOCK and saves rec)."""
+    game = _add_game(d, rec, 0.0, _duration(d), None, rec.get("match_type") or "singles",
+                     "whole")
+    _add_match(d, rec, None, [game["n"]], None, auto=True)
+
+
 def _after_ingest(rid: str) -> None:
-    """A short video is one game and one match; a long one waits for "Find the games"."""
+    """Single mode (or automatic on a short video) is one game and one match; session mode
+    (or automatic on a long video) waits for "Find the games". The mode decided is saved."""
     d = DATA / rid
     dur = _duration(d)
     with _REC_LOCK:
         rec = _rec(d)
-        if rec["games"] or not 0 < dur <= LONG_S:
-            return
-        game = _add_game(d, rec, 0.0, dur, None, "singles", "whole")
-        _add_match(d, rec, None, [game["n"]], None, auto=True)
+        mode = rec.get("mode") or ("single" if 0 < dur <= LONG_S else "session")
+        rec["mode"] = mode
+        if mode == "single" and not rec["games"] and dur > 0:
+            _make_whole_game(d, rec)
         _save_rec(d, rec)
+
+
+def _mode_of(rec: dict) -> str:
+    """The recording's mode; old recordings (no mode) with exactly one whole game are single."""
+    if rec.get("mode") in ("single", "session"):
+        return rec["mode"]
+    gs = rec["games"]
+    return "single" if len(gs) == 1 and gs[0].get("source") == "whole" else "session"
+
+
+class ModeIn(BaseModel):
+    mode: str
+    match_type: str | None = None
+
+
+@app.post("/api/recordings/{rid}/mode")
+def set_recording_mode(rid: str, body: ModeIn) -> dict:
+    d = _recording(rid)
+    if body.mode not in ("single", "session"):
+        raise HTTPException(400, "mode is single or session")
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        _, match_type = _check_mode(body.mode, body.match_type or rec.get("match_type"))
+        rec["mode"], rec["match_type"] = body.mode, match_type
+        if body.mode == "single" and not rec["games"] and _duration(d) > 0:
+            _make_whole_game(d, rec)
+        _save_rec(d, rec)
+        return {"mode": rec["mode"], "match_type": rec["match_type"]}
 
 
 # -- games ------------------------------------------------------------------------------
@@ -1162,7 +1298,8 @@ def _after_split(rid: str) -> None:
                    for k in kept):
                 continue
             g = _add_game(d, rec, p["start_s"], p["end_s"], p.get("setup"),
-                          p.get("match_type_guess", "singles"), "split",
+                          rec.get("match_type") or p.get("match_type_guess", "singles"),
+                          "split",
                           people=p.get("people"), suggested_match=p.get("match"),
                           same_players_as_previous=p.get("same_players_as_previous", False),
                           proposal=p["n"])
@@ -1543,6 +1680,7 @@ def list_recordings() -> list[dict]:
         out.append({**meta, "filename": (_read_json(d / "source.json") or {}).get("title")
                     or meta["filename"], "status": get_status(d.name),
                     "duration_s": dur or None, "long": dur > LONG_S,
+                    "mode": _mode_of(rec), "match_type": rec.get("match_type") or "singles",
                     "games": len(rec["games"]), "matches": len(rec["matches"])})
     out.sort(key=lambda r: -r.get("number", 0))
     return out
@@ -1558,6 +1696,7 @@ def get_recording(rid: str) -> dict:
     dur = _duration(d)
     return {**meta, "meta": meta, "status": get_status(rid), "video": _read_json(d / "video.json"),
             "long": dur > LONG_S, "setups": _setups_view(d),
+            "mode": _mode_of(rec), "match_type": rec.get("match_type") or "singles",
             "games": [_game_view(d, g) for g in rec["games"]],
             "skipped": (_read_json(d / "games.json") or {}).get("skipped", []),
             "matches": [_match_summary(d, e) for e in rec["matches"]]}
