@@ -383,3 +383,76 @@ def test_court_hidden_fraction():
     half = st.court_hidden_fraction(court, [(0, 0, 640, 300)], size)  # covers y 100..300
     assert half == pytest.approx(0.5, abs=0.05)
     assert st.court_hidden_fraction(court, [(520, 0, 640, 640)], size) == 0.0
+
+
+def test_tracker_never_acquires_someone_outside_the_lines():
+    tr = st.SlotTracker("far_1", st.PlayerParams())
+    umpire = np.array([(-1.2, 8.6)])  # 1.2 m beside the court, inside margin_m
+    assert tr.update(0.0, umpire, np.array([0.9]), set()) is None
+    assert tr.update(0.1, np.array([(-0.3, 8.6)]), np.array([0.9]), set()) == 0  # edge of the lines
+
+
+def test_tracker_lets_go_of_someone_who_stays_outside_the_lines():
+    p = st.PlayerParams()
+    tr = st.SlotTracker("far_1", p)
+    assert tr.update(0.0, np.array([(0.3, 9.0)]), np.array([0.9]), set()) == 0
+    out = np.array([(-0.8, 9.0)])  # chasing a shuttle to the side, then standing there
+    got = [tr.update((1 + k) / 15, out, np.array([0.9]), set()) for k in range(60)]
+    assert got[0] == 0 and got[20] == 0  # a short trip outside is followed
+    assert got[-1] is None  # over away_max_s: a bystander
+    assert tr.update(5.0, out, np.array([0.9]), set()) is None  # and not taken again
+
+
+def test_fill_gaps_bridges_a_long_gap_when_allowed():
+    t_all = np.round(np.arange(0, 6, 0.1), 4)
+    t = t_all[(t_all < 1.0) | (t_all >= 3.0)]  # a 2 s gap
+    xy = np.column_stack([t, np.zeros_like(t)])
+    assert len(st.fill_gaps(t_all, t, xy, 1.5)[0]) == 0
+    assert len(st.fill_gaps(t_all, t, xy, 1.5, 5.0, lambda a, b: False)[0]) == 0
+    tf, _ = st.fill_gaps(t_all, t, xy, 1.5, 5.0, lambda a, b: (a, b) == (0.9, 3.0))
+    assert len(tf) == 20 and tf[0] == 1.0
+
+
+def test_covered_by_and_partner():
+    a = np.array([0.0, 0.0, 10.0, 10.0])
+    assert st.covered_by(a, [np.array([5.0, 0.0, 20.0, 10.0])]) == 0.5
+    assert st.covered_by(a, [np.array([20.0, 0.0, 30.0, 10.0])]) == 0.0
+    assert st.partner_of("far_1") == "far_2" and st.partner_of("near_2") == "near_1"
+    assert st.partner_of("near") is None
+
+
+def test_tracker_does_not_jump_onto_a_bystander_after_a_gap():
+    p = st.PlayerParams(fps=15)
+    tr = st.SlotTracker("far_1", p)
+    assert tr.update(0.0, np.array([(2.0, 10.0)]), np.array([0.9]), set()) == 0
+    umpire = np.array([(-1.1, 8.6)])  # 3.2 m away: inside the speed gate after 0.4 s
+    assert tr.update(0.4, umpire, np.array([0.9]), set()) is None
+    # the same person next frame after continuous tracking outside is allowed (a lunge)
+    tr2 = st.SlotTracker("far_1", p)
+    assert tr2.update(0.0, np.array([(0.2, 10.0)]), np.array([0.9]), set()) == 0
+    assert tr2.update(1 / 15, np.array([(-0.6, 10.0)]), np.array([0.9]), set()) == 0
+
+
+def test_height_gate_skips_boxes_cut_off_at_the_frame_bottom():
+    h = np.array([0.5, 0.5, 3.0, 1.7])  # implied heights
+    boxes = np.array([[0, 0, 10, 700], [0, 0, 10, 1079], [0, 0, 10, 1079.5], [0, 0, 10, 500]])
+    bad = st.height_gate_bad(h, boxes, 1080, (0.9, 2.6))
+    assert bad.tolist() == [True, False, False, False]  # touching the bottom: not judged
+
+def test_implied_height_of_a_standing_player():
+    eye = np.array([3.05, -6.0, 6.0])
+    fwd = np.array([3.05, 6.7, 0.0]) - eye
+    fwd /= np.linalg.norm(fwd)
+    right = np.cross(fwd, [0, 0, 1.0])
+    right /= np.linalg.norm(right)
+    R = np.array([right, np.cross(fwd, right), fwd])
+    cam = geo.Camera(np.array([[1500.0, 0, 960], [0, 1500.0, 540], [0, 0, 1]]), R, -R @ eye,
+                     (1920, 1080))
+    xy = np.array([[3.0, 3.0], [3.0, 11.0]])
+    boxes = []
+    for (x, y), h in zip(xy, (1.8, 1.2), strict=True):
+        feet, head = cam.project3d([[x, y, 0.0], [x, y, h]])
+        boxes.append([feet[0] - 20, head[1], feet[0] + 20, feet[1]])
+    out = st.implied_height(cam, xy, boxes)
+    assert out == pytest.approx([1.8, 1.2], rel=0.03)  # perspective: a pole is not a box
+    assert np.isnan(st.implied_height(cam, [[3.0, -20.0]], [[0, 0, 10, 10]])[0])

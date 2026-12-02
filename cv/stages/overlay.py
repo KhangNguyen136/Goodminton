@@ -25,7 +25,7 @@ import pyarrow.parquet as pq
 import geometry as geo
 import video_io
 from stages.calibrate import Calibration, draw_label
-from stages.players import _SLOT_COLOR, _load_segments, minimap
+from stages.players import _SLOT_COLOR, SLOT_TAG, _load_segments, minimap
 
 OUT_W = 1280
 MARK_R = 0.45  # m: player marker, a circle on the floor around the foot point
@@ -108,8 +108,8 @@ def player_at_time(rows: dict, t: float, max_gap: float = 0.15):
 
 
 # tagged players P1..P4: one colour each (BGR, not yellow: the shuttle)
-PID_COLOR = {"P1": (0, 140, 255), "P2": (60, 60, 235), "P3": (255, 170, 40),
-             "P4": (220, 90, 200), "P5": (80, 200, 80), "P6": (200, 200, 200)}
+PID_COLOR = {"P1": (0, 140, 255), "P2": (230, 220, 0), "P3": (220, 60, 220),
+             "P4": (255, 90, 20), "P5": (80, 200, 80), "P6": (200, 200, 200)}
 
 
 def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float,
@@ -147,8 +147,9 @@ def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float,
         outlines.append((ring, color, 2, True))
         c = geo.project(H, [(x, y)])[0]
         cv2.circle(img, (int(c[0]), int(c[1])), 3, color, -1, cv2.LINE_AA)
-        if pid and names:  # the tagged player's name under the circle
-            text = names.get(pid, pid)
+        # who it is under the circle: the tagged player's name, else the slot (N1, F2 ...)
+        text = names.get(pid, pid) if pid and names else SLOT_TAG.get(slot, "")
+        if text:
             (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
             tx = int(np.clip(c[0] - tw / 2, 2, img.shape[1] - tw - 2))
             ty = int(np.clip(ring[:, 1].max() + th + 8, th + 2, img.shape[0] - 4))
@@ -184,6 +185,113 @@ def keep_spans(out_dir: Path, window) -> list[tuple[float, float]]:
     return out
 
 
+OPTION_KEYS = ("score", "rally_length", "winning_shots", "smash_speed", "movement",
+               "heatmap", "markers")
+MOVE_STEP_S = 0.2  # as stats.distance_by_pid: a longer step is a gap and breaks the path
+
+
+def effective_options(out_dir: Path) -> dict:
+    """What the overlay draws: render.json (written by the API from a match's statistics
+    selection) over the defaults. A missing file or key means on; trim_* default to
+    match.json, and render.json overrides them."""
+    import match_window
+
+    w = match_window.load(out_dir)
+    opts: dict = {k: True for k in OPTION_KEYS}
+    opts.update(trim_gaps=bool(w.trim_gaps), trim_before_s=float(w.trim_before_s),
+                trim_after_s=float(w.trim_after_s))
+    path = out_dir / "render.json"
+    if path.exists():
+        try:
+            d = json.loads(path.read_text())
+        except ValueError:
+            d = {}
+        for k in OPTION_KEYS:
+            if k in d:
+                opts[k] = bool(d[k])
+        if "trim_gaps" in d:
+            opts["trim_gaps"] = bool(d["trim_gaps"])
+        for k in ("trim_before_s", "trim_after_s"):
+            if d.get(k) is not None:
+                opts[k] = float(d[k])
+    return opts
+
+
+def cumulative_distance(players: dict, names: dict | None = None,
+                        max_step_s: float = MOVE_STEP_S) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Metres moved so far per player: label -> (times, running total). The same rule as
+    stats.distance_by_pid (smoothed positions in time order, steps longer than max_step_s
+    break the path), kept as a running sum. A tagged row counts for its player (by name),
+    an untagged one for its slot (N, F, N1 ...)."""
+    names = names or {}
+    pids = players.get("pid") or [""] * len(players["t"])
+    rows = []
+    for t, x, y, sl, pid in zip(players["t"], players["x"], players["y"], players["slot"],
+                                pids, strict=True):
+        if not np.isfinite(x):
+            continue
+        key = names.get(pid, pid) if pid and names else SLOT_TAG.get(sl, sl)
+        rows.append((key, t, x, y))
+    rows.sort()
+    out: dict[str, tuple[list, list]] = {}
+    prev = None
+    for key, t, x, y in rows:
+        ts, cs = out.setdefault(key, ([], []))
+        step = 0.0
+        if prev is not None and prev[0] == key and 0 < t - prev[1] <= max_step_s:
+            step = float(np.hypot(x - prev[2], y - prev[3]))
+        ts.append(t)
+        cs.append((cs[-1] if cs else 0.0) + step)
+        prev = (key, t, x, y)
+    return {k: (np.array(ts), np.array(cs)) for k, (ts, cs) in sorted(out.items())}
+
+
+def moved_at(cum: dict[str, tuple[np.ndarray, np.ndarray]], t: float) -> dict[str, float]:
+    out = {}
+    for key, (ts, cs) in cum.items():
+        i = int(np.searchsorted(ts, t, side="right")) - 1
+        out[key] = float(cs[i]) if i >= 0 else 0.0
+    return out
+
+
+def panel_lines(t: float, k: int, rallies: list[dict], opts: dict, tag: str = "",
+                smash_lines: list[str] | None = None, moved: dict[str, float] | None = None,
+                names: dict | None = None, winner_s: float = 3.0) -> list[str]:
+    """The text lines of the panel at time t in segment k. tag ("#3") is always the start
+    of the first line. Each option switches its own lines; with none left besides the
+    tag, the result is just the tag (or empty with no tag)."""
+    done = [r for r in rallies if r.get("point_end_t", r["end_t"]) < t]  # point over
+    cur = next((i for i, r in enumerate(rallies)
+                if r["segment"] == k and r["start_t"] <= t <= r.get("point_end_t", r["end_t"]) + 1.0),
+               None)
+    last = done[-1] if done else None
+    lines: list[str] = []
+    if opts.get("score", True):
+        score = last["score_after"] if last else {"near": 0, "far": 0}  # from 0-0
+        lines.append(f"{tag}  Score (near-far): {score['near']}-{score['far']}".strip())
+    elif tag:
+        lines.append(tag)
+    if opts.get("rally_length", True) and cur is not None:
+        touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t)
+        lines.append(f"Rally {cur + 1}   touches {touches}")
+    if (opts.get("winning_shots", True) and last and last.get("winner")
+            and t - last.get("point_end_t", last["end_t"]) <= winner_s):
+        line = f"Point: {last['winner']}"
+        pid, slot = last.get("winning_shot_pid"), last.get("winning_shot_slot")
+        who = (names or {}).get(pid) if pid else None
+        who = who or (SLOT_TAG.get(slot, slot) if slot else None)
+        if who:
+            line += f" - winning shot {who}"
+            if opts.get("smash_speed", True) and last.get("winning_shot_kmh_est"):
+                line += f" smash {last['winning_shot_kmh_est']:.0f} km/h"
+        lines.append(line)
+    if opts.get("movement", True) and moved:
+        lines.append("Moved: " + "  ".join(f"{n} {v:.0f} m" for n, v in moved.items()))
+    if opts.get("smash_speed", True):
+        lines += smash_lines or []
+    return lines
+
+
 def overlay_time(spans: list, t: float) -> float | None:
     """Source time -> overlay time, from overlay_times.json's spans [src_t0, src_t1, out_t0].
     None if t falls in no span (a pause that was cut, or outside the match window)."""
@@ -200,10 +308,26 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     import match_window
     from stages.hits import clean_shuttle
 
-    keep = keep_spans(out_dir, match_window.load(out_dir))
+    opts = effective_options(out_dir)
+    stats_json = out_dir / "stats.json"
+    stats_mtime = stats_json.stat().st_mtime
+    import dataclasses
+    keep = keep_spans(out_dir, dataclasses.replace(
+        match_window.load(out_dir), trim_gaps=opts["trim_gaps"],
+        trim_before_s=opts["trim_before_s"], trim_after_s=opts["trim_after_s"]))
 
     width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
-    sh = clean_shuttle(pq.read_table(out_dir / "shuttle.parquet").to_pydict(), width)
+    sh_raw = pq.read_table(out_dir / "shuttle.parquet").to_pydict()
+    sh = clean_shuttle(sh_raw, width)
+    s3 = out_dir / "shuttle3d.parquet"
+    if s3.exists():  # 3D check: not in our rallies, or off the fitted flight: not drawn
+        d3 = pq.read_table(s3).to_pydict()
+        inl = np.array(d3["inlier"], bool)
+        if len(inl) != len(sh["t"]):  # match by rounded t instead
+            ok = {round(t, 4) for t, i in zip(d3["t"], inl, strict=True) if i}
+            inl = np.array([round(t, 4) in ok for t in sh["t"]], bool)
+        for c in ("x", "y"):
+            sh[c] = np.where(inl, np.asarray(sh[c], float), np.nan)
     hits_all = json.loads((out_dir / "hits.json").read_text())["hits"]
     curves = flights(sh, [h["t"] for h in hits_all if not h.get("inferred")], width)
     pl = pq.read_table(out_dir / "players.parquet").to_pydict()
@@ -226,10 +350,11 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     stats = json.loads((out_dir / "stats.json").read_text())
     rallies = stats["rallies"]
     smashes = stats.get("smashes", [])
+    cum = cumulative_distance(pl, names) if opts["movement"] else {}
     # the web app's match number (api/app.py number_matches), so a screenshot names its match
     meta = out_dir / "meta.json"
     number = json.loads(meta.read_text()).get("number") if meta.exists() else None
-    tag = f"#{number}  " if number else ""
+    tag = f"#{number}" if number else ""
     writer = reel = None
     path = out_dir / "overlay.mp4"
     reel_path = out_dir / "smashes.mp4"
@@ -253,15 +378,16 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                 continue  # a pause between rallies, cut (match.json trim_gaps)
             img = f.image
             s = OUT_W / img.shape[1]
-            img = cv2.resize(img, (OUT_W, round(img.shape[0] * s)), interpolation=cv2.INTER_AREA)
+            img = cv2.resize(img, (OUT_W, 2 * round(img.shape[0] * s / 2)),
+                             interpolation=cv2.INTER_AREA)
             # players: a circle on the floor where each one stands
-            if H_seg is not None:
+            if opts["markers"] and H_seg is not None:
                 if H_out is None:
                     H_out = geo.scale_homography(np.asarray(H_seg), seg_size,
                                                  (img.shape[1], img.shape[0]))
                 draw_player_markers(img, H_out, seg_rows, t, names)
             # shuttle trail: the fitted flight curves over the last trail_s
-            for fl in curves:
+            for fl in (curves if opts["markers"] else []):
                 a_, b_ = max(fl.t0, t - trail_s), min(fl.t1, t)
                 if b_ <= a_:
                     continue
@@ -273,7 +399,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
                     cv2.circle(img, tuple(int(v) for v in pts[-1]), 6, (0, 255, 255), -1,
                                cv2.LINE_AA)
             # hit flash
-            for h in hits:
+            for h in (hits if opts["markers"] else []):
                 if h.get("inferred") or not np.isfinite(h["x"]):
                     continue  # a missed hit counted from the turn-taking: no position
                 if h["segment"] == k and 0 <= t - h["t"] < flash_s:
@@ -285,53 +411,40 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             for sm_ in smashes:
                 if sm_["segment"] != k or not 0 <= t - sm_["t"] < smash_s:
                     continue
-                who = sm_.get("name") or sm_["slot"]
-                launch, avg = sm_.get("kmh_launch_est"), sm_.get("kmh_avg_est")
-                # no "~" in video text: the font draws it like a minus sign
-                if launch is not None:
-                    smash_lines.append(f"Smash ({who}): {launch:.0f} km/h (est. +/-25%)")
-                elif avg is not None:
-                    smash_lines.append(f"Smash ({who}): avg {avg:.0f} km/h")
-                else:
-                    smash_lines.append(f"Smash ({who}): speed unknown")
-                speed = f" {launch:.0f} km/h" if launch is not None else ""
+                who = sm_.get("name") or SLOT_TAG.get(sm_["slot"], sm_["slot"])
+                launch = sm_.get("kmh_launch_est")
+                if launch is None:
+                    continue  # no trusted speed: nothing shown
+                # only the speed (no "~" in video text: the font draws it like a minus sign)
+                smash_lines.append(f"{who}: {launch:.0f} km/h (est.)")
                 hh = next((h for h in hits if h["segment"] == k and abs(h["t"] - sm_["t"]) < 1e-6
                            and not h.get("inferred")), None)
-                if hh is not None and np.isfinite(hh["x"]) and np.isfinite(hh["y"]):
+                if opts["smash_speed"] and hh is not None and np.isfinite(hh["x"]) and np.isfinite(hh["y"]):
                     # kept inside the picture (an overhead above the frame has y near 0)
-                    lx = min(max(int(hh["x"] * s) - 80, 8), img.shape[1] - 260)
-                    draw_label(img, f"SMASH{speed}",
+                    lx = min(max(int(hh["x"] * s) - 60, 8), img.shape[1] - 200)
+                    draw_label(img, f"{launch:.0f} km/h",
                                (lx, max(int(hh["y"] * s) - 30, 40)), 0.9)
             # players on the minimap
-            j = np.nonzero(np.abs(p_t - t) < 0.04)[0]
-            for jj in j:
-                x, y = pl["x"][jj], pl["y"][jj]
-                if np.isfinite(x):
-                    trails[pl["slot"][jj]].append((x, y))
-            mm = minimap(trails, scale=16.0, trail=20)
-            img[8 : 8 + mm.shape[0], img.shape[1] - mm.shape[1] - 8 : img.shape[1] - 8] = mm
+            if opts["markers"]:
+                j = np.nonzero(np.abs(p_t - t) < 0.04)[0]
+                for jj in j:
+                    x, y = pl["x"][jj], pl["y"][jj]
+                    if np.isfinite(x):
+                        trails[pl["slot"][jj]].append((x, y))
+                mm = minimap(trails, scale=16.0, trail=20)
+                img[8 : 8 + mm.shape[0], img.shape[1] - mm.shape[1] - 8 : img.shape[1] - 8] = mm
             # panel
-            done = [r for r in rallies if r.get("point_end_t", r["end_t"]) < t]  # point over
-            cur = next((i for i, r in enumerate(rallies)
-                        if r["segment"] == k and r["start_t"] <= t <= r.get("point_end_t", r["end_t"]) + 1.0), None)
-            # score from 0-0, counting the rallies whose winner is known
-            score = done[-1]["score_after"] if done else {"near": 0, "far": 0}
-            lines = [f"{tag}Score (near-far): {score['near']}-{score['far']}"]
-            if cur is not None:
-                touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t)
-                lines.append(f"Rally {cur + 1}   touches {touches}")
-            # the winning shot's speed, for a few seconds after the rally
-            last = done[-1] if done else None
-            if last and last.get("winning_shot_kmh_est") and t - last.get("point_end_t", last["end_t"]) <= winner_s:
-                lines.append(f"Winning smash ({last['winning_shot_by']}): "
-                             f"{last['winning_shot_kmh_est']:.0f} km/h (estimate)")
-            lines += smash_lines
-            panel_h = 14 + 30 * len(lines)
-            panel_w = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1)[0][0]
-                          for line in lines) + 30  # as wide as its longest line
-            cv2.rectangle(img, (8, 8), (max(520, panel_w), 8 + panel_h), (30, 30, 30), -1)
-            for n, line in enumerate(lines):
-                draw_label(img, line, (18, 36 + 30 * n), 0.7)
+            lines = panel_lines(t, k, rallies, opts, tag, smash_lines,
+                                moved_at(cum, t) if cum else None, names, winner_s)
+            if lines:
+                panel_h = 14 + 30 * len(lines)
+                panel_w = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1)[0][0]
+                              for line in lines) + 30  # as wide as its longest line
+                only_tag = len(lines) == 1 and lines[0] == tag
+                cv2.rectangle(img, (8, 8), (panel_w if only_tag else max(520, panel_w), 8 + panel_h),
+                              (30, 30, 30), -1)
+                for n, line in enumerate(lines):
+                    draw_label(img, line, (18, 36 + 30 * n), 0.7)
             if writer is None:
                 writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps,
                                          (img.shape[1], img.shape[0]))
@@ -358,6 +471,8 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     (out_dir / "overlay_times.json").write_text(json.dumps({
         "fps": fps, "spans": [[round(a, 4), round(b, 4), round(n / fps, 4)]
                               for a, b, n in spans]}))
+    (out_dir / "overlay.json").write_text(json.dumps({"options": opts,
+                                                      "stats_mtime": stats_mtime}))
     return path
 
 

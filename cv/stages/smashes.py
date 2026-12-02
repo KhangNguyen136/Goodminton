@@ -7,12 +7,18 @@ fast. Two speeds:
   the receiver's feet at the next hit (or to the landing, when the smash ends the rally),
   over the flight time. A low estimate, far below the speed off the racket: drag slows a
   shuttle from ~300 to ~100 km/h within metres. It stays as the fallback.
-- kmh_launch_est, the speed off the racket: fit_launch fits a 3D flight (gravity and
-  quadratic drag, terminal speed VT) to the shuttle's image points through the calibrated
-  camera, with priors on the start (at the hitter, overhead) and the end (receiver or
-  landing). On simulated smashes through four cameras the median error was within 5-10%
-  and 90% of smashes within 20-30%, with no bias: about +/-25% for one smash. Fits that
-  fail the quality gates in SmashParams give None (find keeps the fit for debugging).
+- kmh_launch_est, the speed off the racket, from physics: with quadratic drag (terminal
+  speed VT) a shuttle that covers L metres in T seconds left the racket at
+  v0 = VT^2 / (g T) * (exp(g L / VT^2) - 1) (gravity is small over a smash's flight).
+  L runs from racket to racket: the feet-to-feet distance less CONTACT_M (the contact
+  points are ahead of both players), with the drop from the hit height to the receive.
+  It uses only floor positions and hit times, so it is the same for both sides of the
+  court. Very sensitive to L (+0.5 m is about +12%): long or very short flights give None.
+- kmh_launch_3d: fit_launch's 3D fit of the image points (gravity, drag, camera). Kept for
+  comparison only: on real video it disagreed with the physics speed by 50-100% with a
+  bias that depends on the side and the camera (a smash flying straight away from or
+  towards the camera barely moves in the picture, so its depth and speed are loose):
+  match 6 far smashes 3D 149-169 vs 263-440, ShuttleSet far smashes 3D 324-398 vs 212-216.
 
 The flight time, not the receiver's hit height, tells a smash from an attacking clear.
 From a low camera behind the court the far player's receive looks above his head by
@@ -42,6 +48,24 @@ from court_model import NET_Y
 SMASH_SHOTS = {"smash", "wrist_smash"}
 G = 9.81  # m/s^2
 VT = 6.8  # m/s, terminal speed of a feather shuttle (6.7-6.9)
+
+
+CONTACT_M = 0.8  # hitter's contact ~0.3 m ahead of the feet, the receive ~0.5 m
+HIT_Z, RECEIVE_Z = 2.6, 1.0  # metres: overhead contact, receive height
+
+
+def drag_launch_kmh(dist_m: float, flight_s: float, end: str, max_l: float = 12.0,
+                    min_t: float = 0.25, kmh_range=(80.0, 450.0)) -> float | None:
+    """Speed off the racket from the distance and time of a smash's flight (see the module
+    docstring), None when the flight is too long or short to trust or the result is out of
+    range."""
+    dz = HIT_Z - (RECEIVE_Z if end == "receiver" else 0.0)
+    L = float(np.hypot(max(dist_m - CONTACT_M, 1.0), dz))
+    if flight_s < min_t or L > max_l:
+        return None
+    k = VT * VT / G
+    kmh = k / flight_s * (np.exp(L / k) - 1.0) * 3.6
+    return round(float(kmh)) if kmh_range[0] <= kmh <= kmh_range[1] else None
 
 
 @dataclass
@@ -85,32 +109,52 @@ class SmashParams:
 def fly(p0, v0, ts) -> np.ndarray:
     """Positions (N, 3) at times ts (seconds after the hit, increasing) of a shuttle leaving
     p0 with velocity v0: dv/dt = (0, 0, -g) - (g / VT^2) |v| v, RK4 with a 1/600 s step."""
-    out, p, v, t, dt = [], np.array(p0, float), np.array(v0, float), 0.0, 1 / 600
+    # plain floats: this runs thousands of times inside least_squares, and tiny numpy
+    # arrays are ~10x slower than scalars here
+    px, py, pz = (float(a) for a in p0)
+    vx, vy, vz = (float(a) for a in v0)
+    out, t, dt, k = [], 0.0, 1 / 600, G / VT**2
 
-    def acc(u):
-        return np.array([0.0, 0.0, -G]) - (G / VT**2) * np.linalg.norm(u) * u
+    def acc(ux, uy, uz):
+        c = k * (ux * ux + uy * uy + uz * uz) ** 0.5
+        return -c * ux, -c * uy, -G - c * uz
 
     for T in ts:
         while t < T - 1e-9:
             h = min(dt, T - t)
-            k1v = acc(v)
-            k2v = acc(v + h / 2 * k1v)
-            k3v = acc(v + h / 2 * k2v)
-            k4v = acc(v + h * k3v)
-            p = p + h / 6 * (v + 2 * (v + h / 2 * k1v) + 2 * (v + h / 2 * k2v)
-                            + (v + h * k3v))
-            v = v + h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v)
+            a1 = acc(vx, vy, vz)
+            v2 = (vx + h / 2 * a1[0], vy + h / 2 * a1[1], vz + h / 2 * a1[2])
+            a2 = acc(*v2)
+            v3 = (vx + h / 2 * a2[0], vy + h / 2 * a2[1], vz + h / 2 * a2[2])
+            a3 = acc(*v3)
+            v4 = (vx + h * a3[0], vy + h * a3[1], vz + h * a3[2])
+            a4 = acc(*v4)
+            px += h / 6 * (vx + 2 * v2[0] + 2 * v3[0] + v4[0])
+            py += h / 6 * (vy + 2 * v2[1] + 2 * v3[1] + v4[1])
+            pz += h / 6 * (vz + 2 * v2[2] + 2 * v3[2] + v4[2])
+            vx += h / 6 * (a1[0] + 2 * a2[0] + 2 * a3[0] + a4[0])
+            vy += h / 6 * (a1[1] + 2 * a2[1] + 2 * a3[1] + a4[1])
+            vz += h / 6 * (a1[2] + 2 * a2[2] + 2 * a3[2] + a4[2])
             t += h
-        out.append(p.copy())
+        out.append((px, py, pz))
     return np.array(out)
 
 
 def fit_launch(cam, ts, uv, start_xy, end, t_end, width) -> dict | None:
+    """fit_flight's summary without the fitted path (see there)."""
+    f = fit_flight(cam, ts, uv, start_xy, end, t_end, width)
+    if f is None:
+        return None
+    return {k: v for k, v in f.items() if k not in ("p0", "v0", "resid_px")}
+
+
+def fit_flight(cam, ts, uv, start_xy, end, t_end, width) -> dict | None:
     """Fit the 3D flight to the shuttle's image points. ts: seconds after the hit; uv: (N, 2)
     pixels; start_xy: hitter's floor position; end: ("receiver", (x, y)) or
     ("landing", (x, y)) at t_end seconds after the hit. Unknowns: start position and
     velocity. The image points (4 px noise) carry the speed; the priors only fix the
-    depth ambiguity along the viewing rays. None if the fit fails or has under 3 points."""
+    depth ambiguity along the viewing rays. None if the fit fails or has under 3 points.
+    Besides the summary, "p0", "v0" (the fitted start) and "resid_px" (per point)."""
     ts = np.asarray(ts, float)
     uv = np.asarray(uv, float).reshape(-1, 2)
     if len(ts) < 3:
@@ -144,7 +188,9 @@ def fit_launch(cam, ts, uv, start_xy, end, t_end, width) -> dict | None:
                 "rms_frac": round(rms / width, 5),
                 "start_z_m": round(float(p0[2]), 2),
                 "angle_down_deg": round(float(np.degrees(
-                    np.arctan2(-v0[2], np.hypot(v0[0], v0[1])))), 1)}
+                    np.arctan2(-v0[2], np.hypot(v0[0], v0[1])))), 1),
+                "p0": [float(a) for a in p0], "v0": [float(a) for a in v0],
+                "resid_px": [float(a) for a in np.linalg.norm(proj - uv, axis=1)]}
     except Exception:  # noqa: BLE001 - a failed fit just means no launch speed
         return None
 
@@ -222,8 +268,10 @@ def find(hits: list[dict], rallies: list[dict], position, landing,
                     "player": h["player"], "slot": slot,
                     "kmh_avg_est": round(kmh, 1) if kmh <= p.max_kmh else None,
                     "distance_m": round(dist, 2), "flight_s": round(flight, 3), "end": end,
-                    "kmh_launch_est": (round(fit["kmh"]) if fit and not launch_gate(fit, p)
-                                       else None),
+                    "kmh_launch_est": drag_launch_kmh(dist, flight, end,
+                                                      kmh_range=p.launch_kmh),
+                    "kmh_launch_3d": (round(fit["kmh"]) if fit and not launch_gate(fit, p)
+                                      else None),
                     "launch_fit": fit})
     return out
 

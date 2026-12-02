@@ -6,226 +6,971 @@
 <title>Shuttle Stats</title>
 <style>
   :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
-          --accent: #1f7a4d; --warn: #b35c00; --bad: #b3261e; }
+          --accent: #1f7a4d; --warn: #b35c00; --bad: #b3261e;
+          --on-accent: #fff; --hover: #eef0f3; --field: #fff;
+          --accent-soft: #e3f1e9; --warn-soft: #fff1d6; --bad-soft: #fbe0de;
+          --focus: #2a6df4; --shadow: 0 6px 24px rgba(20, 30, 45, .18); }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161b; --card: #1b2128; --ink: #e6e9ed; --muted: #9aa4b0; --line: #2f3843;
+            --accent: #4cc38a; --warn: #f0a346; --bad: #ff8a80;
+            --on-accent: #07210f; --hover: #262e38; --field: #12161b;
+            --accent-soft: #1d3a2b; --warn-soft: #3a2c12; --bad-soft: #3d1f1d;
+            --focus: #7aa7ff; --shadow: 0 6px 24px rgba(0, 0, 0, .6); }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  html { color-scheme: light dark; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
          background: var(--bg); color: var(--ink); }
-  header { padding: 14px 20px; background: var(--card); border-bottom: 1px solid var(--line);
-           display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
-  header h1 { font-size: 18px; margin: 0 12px 0 0; }
-  main { display: grid; grid-template-columns: 260px 1fr; gap: 16px; padding: 16px 20px; }
-  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
-          padding: 14px 16px; margin-bottom: 16px; }
-  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  h1, h2, h3 { margin: 0; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .hidden { display: none !important; }
   .muted { color: var(--muted); font-size: 13px; }
-  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
-           background: #fff; cursor: pointer; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .need { color: var(--warn); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* buttons and fields */
+  button { font: inherit; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px;
+           background: var(--card); color: var(--ink); cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.08); }
   button:disabled { opacity: .5; cursor: default; }
-  input[type=number] { width: 90px; font: inherit; padding: 4px 6px; }
-  #scrub { width: 100%; }
-  #wframe { max-width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); }
+  button.small { padding: 3px 10px; font-size: 13px; }
+  input[type=number], input[type=url], input[type=text], input:not([type]), select, textarea { font: inherit; padding: 6px 8px;
+         border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: var(--ink); max-width: 100%; }
+  textarea { width: 100%; resize: vertical; }
+  input[type=number] { width: 90px; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+  label { cursor: pointer; }
+
+  /* header */
+  header { padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 16px; align-items: center; justify-content: space-between; }
+  header h1 { font-size: 18px; }
+  main { display: grid; grid-template-columns: 270px minmax(0, 1fr); gap: 20px; padding: 20px;
+         align-items: start; }
+  @media (max-width: 800px) { main { grid-template-columns: minmax(0, 1fr); padding: 14px 16px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+
+  /* sidebar */
+  #side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding: 12px; }
+  #side h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 2px 6px 8px; }
+  @media (max-width: 800px) { #side { position: static; max-height: 240px; } }
+  .mrow { display: block; width: 100%; text-align: left; border: 1px solid transparent; background: none;
+          padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; }
+  .mrow:hover:not(:disabled) { background: var(--hover); }
+  .mrow.sel { background: var(--accent-soft); border-color: var(--accent); }
+  .mtitle { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical;
+            overflow: hidden; overflow-wrap: anywhere; line-height: 1.3; }
+  .mmeta { display: flex; gap: 8px; align-items: center; margin-top: 4px; white-space: nowrap; overflow: hidden; }
+  .state { font-size: 12px; padding: 1px 8px; border-radius: 10px; background: var(--hover); color: var(--muted); }
+  .state.running, .state.queued { background: var(--warn-soft); color: var(--warn); }
+  .state.failed { background: var(--bad-soft); color: var(--bad); }
+  .state.done, .state.ok { background: var(--accent-soft); color: var(--accent); }
+  .state.warn { background: var(--warn-soft); color: var(--warn); }
+  .state.cancelled { background: var(--hover); color: var(--muted); }
+
+  /* match header */
+  .mhead { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; }
+  .mhead .tt { min-width: 0; }
+  .ttl { font-size: 19px; overflow-wrap: anywhere; display: inline; }
+  #vinfo { margin-top: 4px; overflow-wrap: anywhere; }
+  .menu { position: relative; flex: none; }
+  .menu summary { list-style: none; cursor: pointer; padding: 3px 12px; border: 1px solid var(--line);
+                  border-radius: 8px; font-size: 18px; line-height: 1.3; background: var(--card); }
+  .menu summary::-webkit-details-marker { display: none; }
+  .menu summary:hover { background: var(--hover); }
+  .menu-pop { position: absolute; right: 0; top: calc(100% + 4px); z-index: 20; min-width: 210px; padding: 6px;
+              background: var(--card); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+  .menu-pop a, .menu-pop button { display: block; width: 100%; text-align: left; border: 0; background: none;
+              padding: 8px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; cursor: pointer; }
+  .menu-pop a:hover, .menu-pop button:hover { background: var(--hover); }
+  .menu-pop .danger { color: var(--bad); }
+
+  .banner { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 10px; margin-top: 14px;
+            border: 1px solid var(--line); }
+  .banner.busy { background: var(--warn-soft); border-color: var(--warn); }
+  .banner.fail { background: var(--bad-soft); border-color: var(--bad); }
+  .banner.warn { background: var(--warn-soft); border-color: var(--warn); margin: 12px 0 0; }
+  .banner .muted { color: inherit; opacity: .85; }
+  .banner.neutral { background: var(--hover); }
+  .banner > div { flex: 1; min-width: 0; }
+  .banner button { flex: none; }
+  .spin { flex: none; width: 18px; height: 18px; border: 3px solid var(--warn); border-right-color: transparent;
+          border-radius: 50%; animation: spin 0.9s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* tabs */
+  #backgames { display: none; }
+  .tabs { display: flex; gap: 4px; margin: 18px 0 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+  .tabs button { border: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; background: none;
+                 padding: 9px 18px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  .tabs button.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .tabs button:hover:not(:disabled) { background: var(--hover); }
+  .subtabs { display: flex; gap: 6px; margin: 16px 0 12px; }
+  .subtabs button { border-radius: 999px; padding: 5px 16px; }
+  .subtabs button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+
+  /* stepper */
+  .stepper { list-style: none; padding: 0; margin: 0 0 18px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+  .step { width: 100%; display: flex; gap: 8px; align-items: center; text-align: left; padding: 10px 12px; }
+  .step .num { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center;
+               font-size: 13px; font-weight: 700; background: var(--hover); color: var(--muted); }
+  .step .sl { min-width: 0; font-weight: 600; line-height: 1.2; }
+  .step .sl small { display: block; font-weight: 400; color: var(--muted); font-size: 12px; }
+  .step.done .num { background: var(--accent); color: var(--on-accent); }
+  .step.cur { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: var(--accent-soft); }
+  .step.cur .num { background: var(--accent); color: var(--on-accent); }
+  .step.locked { opacity: .5; }
+  @media (max-width: 800px) { .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .off { opacity: .45; pointer-events: none; }
-  #matches div { padding: 8px; border-radius: 6px; cursor: pointer; }
-  #matches div:hover, #matches div.sel { background: #e8f2ec; }
-  .state { font-size: 12px; padding: 1px 6px; border-radius: 10px; background: #eee; }
-  .state.running, .state.queued { background: #fff1d6; color: var(--warn); }
-  .state.failed { background: #fbe0de; color: var(--bad); }
-  .state.done { background: #dcefe4; color: var(--accent); }
-  #frameWrap { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; }
-  #frame { max-width: 100%; display: block; }
-  #pts { position: absolute; inset: 0; pointer-events: none; }
-  #picknote { display: block; min-height: 2.9em; }  /* two lines: no jump while placing */
-  .pick { display: flex; gap: 14px; align-items: flex-start; }
+  .panel h2 { font-size: 17px; margin-bottom: 4px; }
+  details.how { margin: 8px 0 12px; }
+  details.how summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+  details.how p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+
+  #scrub { width: 100%; }
+  #wframe { max-width: 100%; display: block; border-radius: 6px; border: 1px solid var(--line); margin-top: 8px; }
+  .pick { display: flex; gap: 16px; align-items: flex-start; }
   @media (max-width: 800px) { .pick { flex-direction: column; } }
   #diagram { flex: none; background: #2f7d5b; border-radius: 6px; }
   #diagram circle { cursor: pointer; }
+  #frameWrap, #tWrap { position: relative; display: block; flex: 1; min-width: 0; width: 100%; cursor: crosshair; }
+  #frame, #tframe { display: block; width: 100%; height: auto; border-radius: 6px; }
+  #pts, #tpts { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
+  #picknote { display: block; min-height: 2.9em; }  /* two lines: no jump while placing */
   img.result, video { max-width: 100%; border-radius: 6px; border: 1px solid var(--line); }
+  .chip { white-space: nowrap; margin-right: 6px; }
+  .chip i { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: 4px; vertical-align: -.05em; }
+  a.tlink { cursor: pointer; text-decoration: underline; }
+
+  /* results */
+  .res-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; align-items: start; }
+  @media (min-width: 1100px) {
+    .res-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+    .res-grid.noleft { grid-template-columns: minmax(0, 1fr); }
+    .res-left { position: sticky; top: 12px; max-height: calc(100vh - 24px); overflow: auto; }
+  }
+  .res-grid.noleft .res-left { display: none; }
+  .res-left video { width: 100%; display: block; background: #000; }
+  .res-left .row { margin: 10px 0 0; }
+  details.vopts { margin-top: 10px; }
+  details.vopts summary { cursor: pointer; color: var(--accent); font-size: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .stat { text-align: left; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--card); font: inherit; color: var(--ink); }
+  .stat .lab { font-size: 12px; color: var(--muted); }
+  .stat .val { font-size: 24px; font-weight: 700; line-height: 1.2; }
+  .stat.score { grid-column: span 2; }
+  .stat.score .val { font-size: 34px; }
+  .stat.warn { border-color: var(--warn); background: var(--warn-soft); }
+  .stat.warn .val { color: var(--warn); }
+  button.stat:disabled { opacity: 1; cursor: default; }
+  button.stat.warn { cursor: pointer; }
+  .prow { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+  .prow:last-child { border-bottom: 0; }
+  .prow .who { min-width: 90px; }
+  .tablewrap { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 14px; }
-  th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); }
-  td button { padding: 2px 8px; font-size: 13px; }
-  .need { color: var(--warn); }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
-  .hidden { display: none; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  #rallies td, #smashes td { white-space: nowrap; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr.need-row td { background: var(--warn-soft); }
+  tr.now td { background: var(--accent-soft); }
+  tr.now td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
+  .seg { display: inline-flex; white-space: nowrap; }
+  td.nowrap { white-space: nowrap; }
+  .seg button { padding: 2px 9px; font-size: 13px; border-radius: 0; margin-left: -1px; }
+  .seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  .seg button:last-child { border-radius: 0 6px 6px 0; }
+  .seg button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); position: relative; }
+  .toolbar { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  #heatmap { max-width: 100%; border-radius: 6px; }
+
+  /* games */
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin: 10px 0 18px; }
+  .gcard { border: 1px solid var(--line); border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: var(--card); }
+  .gcard img { width: 100%; border-radius: 6px; display: block; }
+  .gcard .grow { flex: 1; font-size: 14px; }
+  #setups h3, #games h3 { font-size: 15px; margin-top: 16px; }
+
+  /* dialog and toasts */
+  dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink);
+           padding: 0; width: min(480px, calc(100vw - 32px)); box-shadow: var(--shadow); }
+  dialog::backdrop { background: rgba(0, 0, 0, .5); }
+  .dlg { padding: 20px 22px; }
+  .dlg h2 { font-size: 18px; margin-bottom: 14px; }
+  .drop { display: block; text-align: center; padding: 26px 14px; border: 2px dashed var(--line); border-radius: 12px; cursor: pointer; }
+  .drop:hover, .drop.over, .drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+  .or { text-align: center; color: var(--muted); font-size: 13px; margin: 14px 0; }
+  .msg.bad { color: var(--bad); }
+  #toasts { position: fixed; right: 16px; bottom: 16px; z-index: 100; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 32px); }
+  .toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: 10px; box-shadow: var(--shadow); font-size: 14px; }
+  .toast.bad { background: var(--bad); color: #fff; }
+
+  /* routing, recordings, matches */
+  .crumb { font-size: 14px; margin-bottom: 10px; color: var(--muted); overflow-wrap: anywhere; }
+  .crumb a { text-decoration: none; }
+  .crumb a:hover { text-decoration: underline; }
+  .linkbtn { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; font-size: 13px; }
+  .linkbtn:hover:not(:disabled) { background: none; filter: brightness(1.2); }
+  button.primary.bad { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .old { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .old > summary { cursor: pointer; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+                   margin: 2px 6px 6px; }
+  .rmeta { display: block; margin-top: 2px; }
+  .section { margin-top: 14px; }
+  .section > h3 { font-size: 15px; margin: 0 0 6px; }
+  .flow { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; padding: 0; list-style: none; counter-reset: flow; }
+  .flow li { counter-increment: flow; font-size: 13px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); }
+  .flow li::before { content: counter(flow) ". "; font-weight: 700; }
+  .est { font-size: 16px; }
+  .cards.wide { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+  .gcard.excluded { opacity: .72; background: var(--hover); }
+  .gcard.flash { box-shadow: 0 0 0 3px var(--focus); }
+  .gcard .ghead { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+  .gcard .times { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .tin { width: 88px; text-align: center; font-variant-numeric: tabular-nums; }
+  .gcard .btns { display: flex; gap: 8px; margin-top: auto; }
+  .gcard .glabel { width: 100%; }
+  .timeline { position: relative; height: 46px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); overflow: hidden; }
+  .tl-setup { position: absolute; top: 0; bottom: 0; background: rgba(120, 130, 150, .2); }
+  .tl-setup.alt { background: rgba(120, 130, 150, .09); }
+  .tl-setup span { position: absolute; left: 3px; top: 1px; font-size: 10px; color: var(--muted); pointer-events: none; }
+  button.tl-game { position: absolute; top: 14px; bottom: 5px; min-width: 4px; padding: 0; border-radius: 4px;
+                   background: var(--accent); border: 1px solid var(--accent); }
+  button.tl-game:hover:not(:disabled) { background: var(--accent); filter: brightness(1.2); }
+  button.tl-game.off { background: var(--line); border-color: var(--muted); }
+  .tl-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+  .pickgames { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0; }
+  .pickgames label { white-space: nowrap; }
+  .pickgames .dis { color: var(--muted); }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 14px; align-items: end; }
+  .formgrid label { display: block; font-size: 13px; color: var(--muted); }
+  .formgrid input, .formgrid select { width: 100%; margin-top: 2px; }
+  .mcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .statsel { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; margin: 10px 0; }
+  .statsel label { display: flex; gap: 8px; align-items: baseline; }
+  .mvideo { width: 100%; max-height: 72vh; background: #000; display: block; }
+  .ytframe { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 8px; margin-top: 10px; }
+  .chapters { display: flex; flex-direction: column; margin-top: 8px; }
+  .chapters button { text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; padding: 6px 4px; }
+  .chapters button b { display: inline-block; min-width: 54px; color: var(--accent); font-variant-numeric: tabular-nums; }
+  ol.ytsteps { margin: 8px 0 12px; padding-left: 20px; }
+  ol.ytsteps li { margin: 2px 0; }
+  a.btn { display: inline-block; padding: 7px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--card);
+          color: var(--ink); text-decoration: none; }
+  a.btn:hover { background: var(--hover); }
+  .copyrow { display: flex; gap: 8px; align-items: center; }
+  .copyrow input { flex: 1; min-width: 0; }
+  .copyrow.top { align-items: flex-start; }
+  dialog.big { width: min(1100px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  dialog.big .dlg { padding: 14px 16px; }
+  dialog.big .card { border: 0; padding: 0; }
+  .dlghead { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 8px; }
+  .dlghead h2 { margin: 0; }
+  .endrow { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; flex-wrap: wrap; }
+  #cbbody p { margin: 6px 0; }
+  .toast a { color: inherit; font-weight: 700; margin-left: 8px; }
+  @media (max-width: 800px) { header { padding: 10px 16px; } .tabs button { padding: 9px 14px; } }
 </style>
 </head>
 <body>
 <header>
   <h1>Shuttle Stats</h1>
-  <input type="file" id="file" accept="video/mp4,video/quicktime,video/x-matroska,video/webm">
-  <button class="primary" id="upload">Upload video</button>
-  <span class="muted">or</span>
-  <input type="url" id="link" placeholder="YouTube link" style="width:280px;font:inherit;padding:5px 6px">
-  <button class="primary" id="addlink">Add from YouTube</button>
-  <span class="muted" id="upmsg"></span>
+  <button class="primary" id="newmatch">New video</button>
 </header>
+
+<dialog id="newdlg">
+  <div class="dlg">
+    <h2>New video</h2>
+    <div class="muted" style="margin-bottom:10px">A video of 20 minutes or less becomes one game. For a longer one you find the games yourself.</div>
+    <label class="drop" id="drop">
+      <input type="file" id="file" class="sr" accept="video/mp4,video/quicktime,video/x-matroska,video/webm">
+      <b>Choose a video</b> or drop it here<div class="muted" id="fname">mp4, mov, mkv or webm</div>
+    </label>
+    <div class="row"><button class="primary" id="upload">Upload video</button></div>
+    <div class="or">or</div>
+    <div class="row"><input type="url" id="link" placeholder="Paste a YouTube link" style="flex:1;min-width:200px">
+      <button class="primary" id="addlink">Add from YouTube</button></div>
+    <div class="msg muted" id="upmsg" role="status"></div>
+    <div class="row" style="justify-content:flex-end"><button id="dlgclose">Close</button></div>
+  </div>
+</dialog>
+
 <main>
-  <section>
-    <div class="card"><h2>Matches</h2><div id="matches" class="muted">none yet</div></div>
+  <aside class="card" id="side"><h2>Recordings</h2><div id="recs" class="muted">none yet</div>
+    <details class="old" id="oldsec"><summary id="oldsum">Older matches</summary><div id="matches" class="muted">none</div></details></aside>
+  <div>
+  <div id="empty" class="card muted">Pick a recording from the list, or press <b>New video</b> to add one.</div>
+  <!-- RECORDING VIEW -->
+  <section id="rview" class="hidden">
+    <div class="card">
+      <div class="mhead">
+        <div class="tt"><h2 id="rtitle" class="ttl"></h2> <span id="rstate" class="state"></span>
+          <div class="muted" id="rinfo"></div></div>
+        <details class="menu" id="rmenu"><summary aria-label="More actions">&#8943;</summary>
+          <div class="menu-pop">
+            <a id="rlog" target="_blank">Open log</a>
+            <button id="rdel" class="danger">Delete recording</button>
+          </div></details>
+      </div>
+      <div id="rbanner" class="banner hidden"></div>
+      <div id="rlock" class="banner warn hidden" role="status"></div>
+    </div>
+    <div class="tabs" role="tablist">
+      <button id="rtb-games" role="tab" onclick="setRTab('games')">Games</button>
+      <button id="rtb-matches" role="tab" onclick="setRTab('matches')">Matches</button>
+    </div>
+    <div id="rtab-games">
+      <div id="r-reading" class="card hidden"></div>
+      <div id="r-find"></div>
+      <div id="r-setups" class="section"></div>
+      <div id="r-timeline" class="section"></div>
+      <div id="r-games" class="section"></div>
+      <div id="r-short" class="hidden" style="margin-top:10px"></div>
+      <div class="card section" id="r-add">
+        <h3>Add a game</h3>
+        <div class="muted">For a game the search missed, or to cut a video by hand.</div>
+        <div class="formgrid" style="margin-top:8px">
+          <label>Start <input type="text" id="ag-start" placeholder="0:00:00" autocomplete="off"></label>
+          <label>End <input type="text" id="ag-end" placeholder="0:30:00" autocomplete="off"></label>
+          <label id="ag-setup-wrap" class="hidden">Camera setup <select id="ag-setup"></select></label>
+          <label>Type <select id="ag-type"><option value="singles">Singles</option><option value="doubles">Doubles</option></select></label>
+        </div>
+        <div class="row"><button class="primary" id="ag-add">Add game</button> <span class="muted">Times as h:mm:ss, m:ss or seconds.</span></div>
+      </div>
+    </div>
+    <div id="rtab-matches" class="hidden">
+      <div id="r-matches" class="mcards"></div>
+      <div class="card section" id="r-newmatch">
+        <h3>New match</h3>
+        <div class="muted">A match is a group of games. Its video has a chapter per game, and its statistics add up the games.</div>
+        <div class="row"><label>Name <input type="text" id="nm-name" placeholder="Match name (optional)" autocomplete="off" style="min-width:220px"></label></div>
+        <div class="muted">Games to include</div>
+        <div class="pickgames" id="nm-games"></div>
+        <div class="row"><button class="primary" id="nm-create">Create match</button></div>
+      </div>
+    </div>
   </section>
+
+  <!-- MATCH VIEW (a match of a recording) -->
+  <section id="mview" class="hidden">
+    <div class="crumb" id="mcrumb"></div>
+    <div id="mlock" class="banner warn hidden" role="status" style="margin:0 0 12px"></div>
+    <div class="card">
+      <div class="mhead">
+        <div class="tt"><h2 id="mtitle" class="ttl"></h2> <span id="mstate" class="state"></span>
+          <div class="muted" id="minfo"></div></div>
+        <details class="menu" id="mmenu"><summary aria-label="More actions">&#8943;</summary>
+          <div class="menu-pop">
+            <a id="mlog" target="_blank">Open log</a>
+            <button id="mdel" class="danger">Delete match</button>
+          </div></details>
+      </div>
+    </div>
+
+    <details class="card section" id="msettings" open>
+      <summary style="cursor:pointer;font-size:17px;font-weight:700">Settings</summary>
+      <div class="row"><label>Name <input type="text" id="ms-name" autocomplete="off" style="min-width:240px"></label></div>
+      <div class="muted">Games in this match</div>
+      <div class="pickgames" id="ms-games"></div>
+      <div class="muted">Statistics to show</div>
+      <div class="statsel" id="ms-stats"></div>
+      <div class="row"><span class="muted">Keep</span> <input type="number" id="ms-tb" value="1" step="0.5" min="0" max="10" style="width:70px">
+        <span class="muted">s before and</span> <input type="number" id="ms-ta" value="1" step="0.5" min="0" max="10" style="width:70px">
+        <span class="muted">s after each rally (when the pauses are cut)</span></div>
+      <div class="muted">This changes what is shown in the video and the statistics, not how long processing takes.</div>
+      <div class="row"><button class="primary" id="ms-save">Save</button> <span class="muted" id="ms-msg"></span></div>
+    </details>
+
+    <div class="card section" id="maction">
+      <div id="mbanner" class="banner hidden" style="margin:0 0 12px"></div>
+      <h3 style="font-size:17px;margin:0 0 6px">Make the match</h3>
+      <div id="mgames" class="chips"></div>
+      <div class="muted need" id="mnote" style="margin:6px 0"></div>
+      <div class="row"><button class="primary" id="mgo">Process match</button> <span class="muted" id="mgohint"></span></div>
+    </div>
+
+    <div class="card section" id="moutput">
+      <h3>Match video</h3>
+      <div id="mvideobox"></div>
+      <div id="mchapters" class="chapters"></div>
+    </div>
+
+    <div class="card section" id="mstats">
+      <h3>Match statistics</h3>
+      <div id="mstatsbody"></div>
+    </div>
+
+    <div class="card section" id="myt">
+      <h3>YouTube</h3>
+      <div id="ytgate" class="muted hidden">The match video has not been made yet, so there is no title or description. Make the match video first.</div>
+      <div id="ytbody">
+        <ol class="ytsteps">
+          <li>Download the video.</li>
+          <li>Upload it in YouTube Studio with this title and description.</li>
+          <li>Paste the YouTube link below.</li>
+        </ol>
+        <div class="muted">Title</div>
+        <div class="copyrow"><input type="text" id="yt-title" readonly><button id="yt-copy-title" class="small">Copy</button></div>
+        <div class="muted" style="margin-top:8px">Description</div>
+        <div class="copyrow top"><textarea id="yt-desc" rows="8" readonly></textarea><button id="yt-copy-desc" class="small">Copy</button></div>
+        <div class="row"><a id="yt-dl" class="btn hidden" download>Download video</a>
+          <span class="muted">YouTube shows chapters when there are 3 or more.</span></div>
+        <div class="muted" style="margin-top:8px">YouTube link</div>
+        <div class="copyrow"><input type="url" id="yt-url" placeholder="https://youtu.be/..." autocomplete="off"><button id="yt-save" class="primary">Save link</button></div>
+        <div class="row"><label><input type="checkbox" id="yt-del"> Delete this app's copies of the video to save space (the statistics stay)</label></div>
+      </div>
+    </div>
+  </section>
+
   <section id="view" class="hidden">
+    <div class="crumb hidden" id="crumb"></div>
     <div class="card">
-      <h2 id="title"></h2>
-      <div class="row"><span>Job: <b id="job"></b></span> <span id="state" class="state"></span>
-        <a id="log" target="_blank">log</a></div>
-      <div class="muted" id="vinfo"></div>
-      <div class="row"><button id="del">Delete this match</button>
-        <span class="muted">removes the uploaded copy and its results</span></div>
+      <div class="mhead">
+        <div class="tt"><h2 id="title" class="ttl"></h2> <span id="state" class="state"></span>
+          <div class="muted" id="vinfo"></div></div>
+        <details class="menu" id="menu"><summary aria-label="More actions">&#8943;</summary>
+          <div class="menu-pop">
+            <a id="log" target="_blank">Open log</a>
+            <a id="labellink" target="_blank">Label hits by hand</a>
+            <button id="del" class="danger">Delete match</button>
+          </div></details>
+      </div>
+      <div id="jobbanner" class="banner hidden"></div>
     </div>
 
-    <div class="card">
-      <h2>1. When does the match start and end?</h2>
-      <div class="muted">Skip the warm-up and anything after the last point. Drag the slider to
-        look through the video, then set the start and end there (or type the times).
-        Default: the whole clip.</div>
-      <input type="range" id="scrub" min="0" max="1" step="0.5" value="0">
-      <div class="row"><span>At <b id="scrubt">0.0</b> s</span>
-        <button id="setstart">Start here</button> <button id="setend">End here</button></div>
-      <img id="wframe" alt="">
-      <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
-        End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
-        <label><input type="radio" name="mt" value="singles" checked> Singles</label>
-        <label><input type="radio" name="mt" value="doubles"> Doubles</label>
-        <button class="primary" id="win">Save and find the court</button>
-        <span class="muted" id="winmsg"></span></div>
+    <div class="tabs" role="tablist">
+      <button id="tb-results" role="tab" onclick="setTab('results')">Results</button>
+      <button id="tb-setup" role="tab" onclick="setTab('setup')">Set up</button>
+      <button id="tb-games" role="tab" class="hidden" onclick="setTab('games')">Games</button>
     </div>
 
-    <div class="card" id="courtcard">
-      <h2>2. Check the court</h2>
-      <div class="muted" id="guessnote"></div>
-      <div class="muted">Pick a court point on the diagram (near = the half closer to the
-        camera), then click where it is in the picture. Any 4 or more visible points work:
-        corners, line crossings, the ends of the centre line. Spread them out, and 4 of them
-        must not be on one line. Drag a point to move it, right-click it to remove it. The
-        whole court (blue) is drawn from them, also where it is outside the picture: check
-        that it lies on the lines you can see.</div>
-      <div class="row">Time (s) <input type="number" id="t" value="5" step="0.5" min="0">
-        <button id="load">Show frame</button> <button id="clear">Clear points</button>
-        <button class="primary" id="calib" disabled>Calibrate</button></div>
-      <div class="row"><span id="picknote" class="muted"></span></div>
-      <div class="pick"><svg id="diagram"></svg>
-        <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div></div>
-      <div id="calres" class="row"></div>
+    <!-- RESULTS -->
+    <div id="tab-results">
+      <div id="nores" class="card hidden">
+        <h2>Not processed yet</h2>
+        <div class="muted" id="noresmsg">Set up the match window and the court, then process it.</div>
+        <div class="row"><button class="primary" onclick="setTab('setup')">Go to Set up</button></div>
+      </div>
+      <div id="resgrid" class="res-grid">
+        <div class="res-left card">
+          <video id="overlay" controls class="hidden"></video>
+          <div id="legend" class="row hidden"></div>
+          <div class="row"><a id="smashlink" class="hidden" target="_blank">Smash highlights video</a></div>
+          <details class="vopts"><summary>Video options</summary>
+            <div class="row"><label><input type="checkbox" id="trim"> Cut the pauses between rallies</label></div>
+            <div class="row"><span class="muted">Keep</span> <input type="number" id="trimb" value="1" step="0.5" min="0" max="10" style="width:64px">
+              <span class="muted">s before and</span> <input type="number" id="trima" value="1" step="0.5" min="0" max="10" style="width:64px">
+              <span class="muted">s after each rally</span></div>
+            <div class="row"><button id="trimsave">Apply</button> <span class="muted" id="trimmsg"></span></div>
+          </details>
+        </div>
+        <div class="res-right">
+          <div class="card">
+            <div id="summary"></div>
+          </div>
+          <div class="subtabs" role="tablist">
+            <button id="st-rallies" onclick="setSub('rallies')">Rallies</button>
+            <button id="st-smashes" onclick="setSub('smashes')">Smashes</button>
+            <button id="st-heat" onclick="setSub('heat')">Heatmap</button>
+          </div>
+          <div class="card">
+            <div id="sub-rallies">
+              <div class="toolbar"><label><input type="checkbox" id="onlyconf"> Only rallies to confirm</label>
+                <button id="undo" class="small">Undo last correction</button>
+                <span class="muted">The winner comes from who serves next. Confirm the unknown ones.</span></div>
+              <div class="tablewrap"><table id="rallies"></table></div>
+            </div>
+            <div id="sub-smashes" class="hidden">
+              <div class="muted">Every smash found. Replay jumps the video to 1.5 s before the hit.</div>
+              <div class="muted">Speed off the racket, estimated from the flight distance and time with air drag (about &plusmn;25%).</div>
+              <div class="tablewrap"><table id="smashes"></table></div>
+            </div>
+            <div id="sub-heat" class="hidden">
+              <div class="muted" style="margin-bottom:8px">Where each player played (rallies only).</div>
+              <img id="heatmap" alt="Heatmap of where each player played">
+              <div id="heatnone" class="muted hidden">No heatmap yet.</div>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
 
-    <div class="card" id="tagcard">
-      <h2>3. Tag the players</h2>
-      <div class="muted">Pick a moment where every player is visible, then click on each
-        player (P1, P2, ... in turn) and type a name if you like. The players are then
-        recognized by their clothes: people walking past are ignored and each player keeps
-        their own stats. Optional for singles, recommended for doubles.</div>
-      <div class="row">Time (s) <input type="number" id="tt" value="0" step="0.5" min="0">
-        <button id="tload">Show frame</button> <button id="tclear">Clear</button>
-        <button class="primary" id="tsave" disabled>Save players</button>
-        <span class="muted" id="tmsg"></span></div>
-      <div class="row" id="tnames"></div>
-      <div id="tWrap" style="position:relative;display:inline-block;max-width:100%;cursor:crosshair">
-        <img id="tframe" alt="" style="max-width:100%;display:block">
-        <svg id="tpts" style="position:absolute;inset:0;pointer-events:none"></svg></div>
-      <div id="tres"></div>
+    <!-- SET UP -->
+    <div id="tab-setup" class="hidden">
+      <ol class="stepper">
+        <li><button class="step" data-step="window"><span class="num">1</span><span class="sl">Match window</span></button></li>
+        <li><button class="step" data-step="court"><span class="num">2</span><span class="sl">Court</span></button></li>
+        <li><button class="step" data-step="players"><span class="num">3</span><span class="sl">Players<small>optional</small></span></button></li>
+        <li><button class="step" data-step="process"><span class="num">4</span><span class="sl">Process</span></button></li>
+      </ol>
+
+      <div class="card panel" id="sp-window">
+        <h2>When does the match start and end?</h2>
+        <div class="muted">Drag the slider, then press Start here and End here to skip the warm-up.</div>
+        <details class="how"><summary>How to</summary>
+          <p>Skip the warm-up and anything after the last point. Drag the slider to look through
+            the video, then set the start and end there (or type the times). Default: the whole clip.</p></details>
+        <input type="range" id="scrub" min="0" max="1" step="0.5" value="0">
+        <div class="row"><span>At <b id="scrubt">0.0</b> s</span>
+          <button id="setstart">Start here</button> <button id="setend">End here</button></div>
+        <img id="wframe" alt="">
+        <div class="row">Start (s) <input type="number" id="ws" value="0" step="1" min="0">
+          End (s) <input type="number" id="we" step="1" min="0" placeholder="end">
+          <label><input type="radio" name="mt" value="singles" checked> Singles</label>
+          <label><input type="radio" name="mt" value="doubles"> Doubles</label></div>
+        <div class="row"><button class="primary" id="win">Save and find the court</button>
+          <span class="muted" id="winmsg"></span></div>
+      </div>
+
+      <div class="card panel hidden" id="sp-court">
+        <div id="setupbanner" class="banner warn hidden" style="margin:0 0 12px">
+          <div style="flex:1" id="setuptext"></div><button id="backgames">Close</button></div>
+        <h2>Check the court</h2>
+        <div class="muted">Pick a court point on the diagram, then click where it is in the picture (4 or more).</div>
+        <details class="how"><summary>How to</summary>
+          <p>Near = the half closer to the camera. Any 4 or more visible points work: corners, line
+            crossings, the ends of the centre line. Spread them out, and 4 of them must not be on one
+            line. Drag a point to move it, right-click it to remove it. The whole court (blue) is drawn
+            from them, also where it is outside the picture: check that it lies on the lines you can see.</p></details>
+        <div class="muted" id="guessnote"></div>
+        <div class="row">Time (s) <input type="number" id="t" value="5" step="0.5" min="0">
+          <button id="load">Show frame</button> <button id="clear">Clear points</button>
+          <button class="primary" id="calib" disabled>Calibrate</button></div>
+        <div class="row"><span id="picknote" class="muted"></span></div>
+        <div class="pick"><svg id="diagram"></svg>
+          <div id="frameWrap"><img id="frame" alt=""><svg id="pts"></svg></div></div>
+        <div id="calres" class="row"></div>
+      </div>
+
+      <div class="card panel hidden" id="sp-players">
+        <h2>Tag the players <span class="muted">(optional)</span></h2>
+        <div class="muted">Click each player once so every player keeps their own stats. Recommended for doubles.</div>
+        <details class="how"><summary>How to</summary>
+          <p>Pick a moment where every player is visible, then click on each player (P1, P2, ... in
+            turn) and type a name if you like. The players are then recognized by their clothes: people
+            walking past are ignored and each player keeps their own stats.</p></details>
+        <div class="row">Time (s) <input type="number" id="tt" value="0" step="0.5" min="0">
+          <button id="tload">Show frame</button> <button id="tclear">Clear</button>
+          <button class="primary" id="tsave" disabled>Save players</button>
+          <span class="muted" id="tmsg"></span></div>
+        <div class="row" id="tnames"></div>
+        <div id="tWrap"><img id="tframe" alt=""><svg id="tpts"></svg></div>
+        <div id="tres"></div>
+      </div>
+
+      <div class="card panel hidden" id="sp-process">
+        <h2 id="proctitle">Process the match</h2>
+        <div class="muted">Finds players, shuttle, hits, rallies and score, and makes the overlay video.</div>
+        <details class="how"><summary>How to</summary>
+          <p>Takes a while on a CPU (about 15 s per second of video). You can leave this page; the
+            progress shows at the top of the match.</p></details>
+        <div class="muted need" id="procnote"></div>
+        <div class="row"><button class="primary" id="process">Process match</button></div>
+      </div>
     </div>
 
-    <div class="card">
-      <h2>4. Process</h2>
-      <div class="muted">Players, shuttle, hits, rallies, score and the overlay video. Takes a
-        while on a CPU (about 15 s per second of video).</div>
-      <div class="row"><button class="primary" id="process">Process match</button></div>
-    </div>
-
-    <div class="card" id="results">
-      <h2>Results</h2>
-      <div id="summary" class="muted">Not processed yet.</div>
-      <div class="row"><a id="labellink" target="_blank">Label hits by hand</a>
-        <span class="muted">(ground truth: every hit and who won each point, to measure accuracy)</span></div>
-      <div class="row"><label><input type="checkbox" id="trim"> Cut the pauses between rallies</label>
-        <span class="muted">keep</span> <input type="number" id="trimb" value="1" step="0.5" min="0" max="10" style="width:60px">
-        <span class="muted">s before and</span> <input type="number" id="trima" value="1" step="0.5" min="0" max="10" style="width:60px">
-        <span class="muted">s after each rally</span> <button id="trimsave">Apply</button>
-        <span class="muted" id="trimmsg"></span></div>
-      <video id="overlay" controls class="hidden"></video>
-      <h2 style="margin-top:14px">Smashes</h2>
-      <div class="muted">Every smash found. Replay jumps the video above
-        to 1.5 s before the hit.</div>
-      <div class="muted">Speed: off the racket, from a 3D fit of the shuttle's flight (gravity
-        and air drag) through the calibrated camera, about \u00b125% for one smash. When the flight
-        is not seen well enough, only its average over the flight is shown (much lower: drag
-        slows a shuttle fast).</div>
-      <div class="row"><a id="smashlink" class="hidden" target="_blank">Smash highlights video</a></div>
-      <table id="smashes"></table>
-      <h2 style="margin-top:14px">Rallies</h2>
-      <div class="muted">The winner comes from who serves next. Where that is unknown, please
-        confirm it. <button id="undo">Undo last correction</button></div>
-      <table id="rallies"></table>
+    <!-- GAMES -->
+    <div id="tab-games" class="card hidden">
+      <h2>Games in this video</h2>
+      <div class="muted">For a long recording of many games. Find the camera setups, check the court of
+        each once, then find the games. A scan takes about 5 to 10 minutes per hour of video.</div>
+      <div class="row"><button id="findsetups" disabled>1. Find camera setups</button>
+        <button id="findgames" disabled>2. Find games</button></div>
+      <div id="setups"></div>
+      <div id="games"></div>
     </div>
   </section>
+  </div>
 </main>
+<dialog id="confirmdlg">
+  <div class="dlg">
+    <h2 id="cbtitle"></h2>
+    <div id="cbbody"></div>
+    <div class="endrow"><button id="cbcancel">Cancel</button><button class="primary" id="cbok">OK</button></div>
+  </div>
+</dialog>
+<dialog id="courtdlg" class="big" aria-label="Check the court">
+  <div class="dlg">
+    <div class="dlghead"><h2>Camera setup court</h2><button id="courtclose">Close</button></div>
+    <div id="courthost"></div>
+  </div>
+</dialog>
+<div id="toasts" aria-live="polite"></div>
 <script>
+// ---------------------------------------------------------------- state and helpers
 // court model (meters) from the API: keypoints, painted lines, outer corners
 let COURT = null;
 let cur = null, pts = {}, active = null, timer = null, prefilled = null, drag = null, winLoaded = null;
+let tab = null, step = null, subtab = "rallies", lastM = null;
+let mode = null;        // what is on screen: "rec" | "match" | "game" | "old" | null
+let rid = null, mid = null;  // the recording (rec, match, game modes) and the match (match mode)
+let recData = null, matchData = null, rtab = null, rt = 0, listTimer = null;
+let lastSetups = [];    // legacy Games tab: the camera setups of an old match
+let setupMode = null;  // the camera setup whose court the Court step is checking, if any
+let colors = {};  // stats.player_colors of the current result: key -> {hex, tag}
+let cur_stats = null, spans = null, spansKey = null, tags = [];
+let nowIdx = -1, lastUser = 0, heatKey = null;
+const STEPS = ["window", "court", "players", "process"];
+let uiLock = false;     // a job is queued or running for the recording on screen: changes are locked
+let pollFails = 0;      // refresh errors in a row (backoff, and one toast per series)
+const LOCK_TEXT = "A job is running: changes are locked until it ends (or cancel it).";
 const $ = (id) => document.getElementById(id);
 const when = (ts) => new Date(ts * 1000).toLocaleString([], {day: "numeric", month: "short",
                                                               hour: "2-digit", minute: "2-digit"});
 const api = async (path, opts = {}) => {
   const r = await fetch(path, opts);
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) {
+    const err = new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    err.status = r.status;
+    throw err;
+  }
   return r.json();
 };
 const post = (path, body) => api(path, {method: "POST", headers: {"Content-Type": "application/json"},
                                         body: JSON.stringify(body || {})});
+const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const hms = (t) => { t = Math.round(t); const p = (x) => String(x).padStart(2, "0");
+  return `${Math.floor(t / 3600)}:${p(Math.floor(t % 3600 / 60))}:${p(t % 60)}`; };
+const wide = () => window.matchMedia("(min-width: 1100px)").matches;
+function file(name) { return `/api/matches/${cur}/files/${name}?v=${Date.now()}`; }
 
-async function refreshList() {
-  const ms = await api("/api/matches");
-  const el = $("matches");
-  if (!ms.length) { el.textContent = "none yet"; return; }
-  el.innerHTML = "";
-  for (const m of ms) {
-    const d = document.createElement("div");
-    d.className = m.id === cur ? "sel" : "";
-    d.innerHTML = `<b>#${m.number}</b> ${m.filename} <span class="state ${m.status.state}">${m.status.state}</span>` +
-      `<div class="muted">uploaded ${when(m.created)}</div>`;
-    d.onclick = () => select(m.id);
-    el.appendChild(d);
-  }
+// a small message at the bottom right that goes away by itself; `link` = {href, text} adds a link
+function toast(msg, kind = "ok", link = null) {
+  const el = document.createElement("div");
+  el.className = "toast " + kind; el.textContent = msg;
+  if (link) { const a = document.createElement("a"); a.href = link.href; a.textContent = link.text; el.appendChild(a); }
+  el.setAttribute("role", kind === "bad" ? "alert" : "status");
+  $("toasts").appendChild(el);
+  setTimeout(() => el.remove(), link ? 9000 : kind === "bad" ? 6000 : 3500);
 }
 
-async function select(id) {
-  cur = id; pts = {}; active = nextActive(); prefilled = null; winLoaded = null; drawPoints();
+// "about 4 min", "about 1 h 20 min"
+function fmtDur(s) {
+  s = Math.max(0, +s || 0);
+  if (s < 45) return "less than a minute";
+  let m = Math.round(s / 60);
+  if (m >= 30) m = Math.round(m / 5) * 5;
+  if (m < 60) return `about ${m} min`;
+  const h = Math.floor(m / 60), r = m % 60;
+  if (h >= 48) return `about ${Math.round(h / 24)} days`;
+  return `about ${h} h` + (r ? ` ${r} min` : "");
+}
+const basisText = (b) => b === "measured" ? "measured on this computer" : "rough estimate";
+
+// One reusable confirm dialog. Resolves true on OK, false on Cancel, Esc or a click outside.
+function confirmBox(title, html, okLabel = "OK", opts = {}) {
+  return new Promise((resolve) => {
+    const d = $("confirmdlg");
+    if (d.open) { resolve(false); return; }
+    let result = false;
+    $("cbtitle").textContent = title; $("cbbody").innerHTML = html;
+    $("cbok").textContent = okLabel; $("cbok").className = "primary" + (opts.danger ? " bad" : "");
+    $("cbcancel").textContent = opts.cancelLabel || "Cancel";
+    $("cbok").onclick = () => { result = true; d.close(); };
+    $("cbcancel").onclick = () => d.close();
+    d.onclick = (e) => { if (e.target === d) d.close(); };
+    d.onclose = () => resolve(result);
+    d.showModal();
+  });
+}
+// confirm a heavy job with its time estimate (GET /api/estimate)
+async function confirmJob(kind, seconds, title, intro, okLabel) {
+  let est = null;
+  try { est = await api(`/api/estimate?kind=${kind}&seconds=${Math.round(seconds || 0)}`); } catch (e) { /* no estimate */ }
+  const t = est ? `<p class="est"><b>${fmtDur(est.seconds)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`
+                : `<p class="muted">No time estimate available.</p>`;
+  return confirmBox(title, `<p>${intro}</p>${t}`, okLabel);
+}
+// the same click-through for a job that is already running: stop it
+async function cancelJob(id, name) {
+  // a game that runs as one step of a match job: cancelling it stops the whole match job
+  let extra = "";
+  const gm = /^([0-9a-z]+)\.g(\d+)$/.exec(id);
+  if (gm) {
+    try {
+      const rec = await api(`/api/recordings/${gm[1]}`);
+      const step = new RegExp(`game ${gm[2]}\\b`);
+      if (rec.matches.some((m) => busyState(m.status) && step.test(m.status.step || "")))
+        extra = `<p><b>This stops the whole match job (game ${gm[2]} is one of its steps).</b></p>`;
+    } catch (e) { /* ask without it */ }
+  }
+  if (!await confirmBox("Stop this job?", `<p><b>${esc(name)}</b> is stopped and its work in progress is lost. ` +
+      `Finished games stay processed.</p>${extra}`, "Stop the job", {danger: true, cancelLabel: "Keep going"})) return;
+  try { await post(`/api/jobs/${id}/cancel`); toast("Job cancelled"); }
+  catch (e) { toast(e.message, "bad"); }
+  refresh(); refreshList();
+}
+const logUrl = (id) => `/api/matches/${id}/files/job.log?v=${Date.now()}`;
+const busyState = (st) => !!st && ["queued", "running"].includes(st.state);
+// a job is queued or running for the recording, one of its games or one of its matches
+const recLocked = (r) => busyState(r.status) || r.games.some((g) => busyState(g.status)) || r.matches.some((m) => busyState(m.status));
+// A refresh failed (server restarting, network): keep polling, 3 s then longer up to 30 s, and tell
+// the user once per series of failures. `retry` runs again later.
+function pollError(e, tok, retry) {
+  if (tok !== rt) return;
+  if (pollFails++ === 0) toast(`${e.message}: trying again`, "bad");
+  clearTimeout(timer);
+  timer = setTimeout(retry, Math.min(30000, 3000 * 2 ** (pollFails - 1)));
+}
+// 409s name a game ("check the court of game 2 first"): link to it from the toast
+function jobError(e, r = rid) {
+  const g = /game (\d+)/.exec(e.message);
+  toast(e.message, "bad", g && r ? {href: `#/g/${r}.g${g[1]}`, text: `Open game ${g[1]}`} : null);
+}
+// "1:02:03", "62:03" or "3723" (seconds) -> seconds, or NaN
+function parseTime(str) {
+  const parts = String(str).trim().split(":");
+  if (!str.trim() || parts.length > 3 || parts.some((x) => !/^\d+(\.\d+)?$/.test(x.trim()))) return NaN;
+  return parts.reduce((a, x) => a * 60 + parseFloat(x), 0);
+}
+
+// ---------------------------------------------------------------- sidebar and routing
+const pillText = (st) => st === "idle" ? "new" : st;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+async function refreshList() {
+  const [recs, olds] = await Promise.all([api("/api/recordings").catch(() => null), api("/api/matches").catch(() => null)]);
+  clearTimeout(listTimer);
+  let busy = false;
+  if (recs) {
+    const el = $("recs");
+    if (!recs.length) el.textContent = "No recordings yet.";
+    else {
+      el.innerHTML = "";
+      for (const r of recs) {
+        const st = r.status.state;
+        busy = busy || busyState(r.status);
+        const d = document.createElement("button");
+        d.className = "mrow" + (rid === r.id && (mode === "rec" || mode === "match" || mode === "game") ? " sel" : "");
+        d.innerHTML = `<span class="mtitle" title="${esc(r.filename)}"><b>#${r.number}</b> ${esc(r.filename)}</span>` +
+          `<span class="mmeta"><span class="state ${esc(st)}">${esc(pillText(st))}</span>` +
+          `<span class="muted">${r.duration_s ? hms(r.duration_s) : "reading..."}</span></span>` +
+          `<span class="muted rmeta">${plural(r.games, "game")} · ${plural(r.matches, "match")}</span>`;
+        d.onclick = () => { location.hash = `#/r/${r.id}`; };
+        el.appendChild(d);
+      }
+    }
+  }
+  if (olds) {
+    const el = $("matches");
+    $("oldsum").textContent = `Older matches${olds.length ? ` (${olds.length})` : ""}`;
+    if (!olds.length) el.textContent = "No older matches.";
+    else {
+      el.innerHTML = "";
+      for (const m of olds) {
+        const st = m.status.state;
+        busy = busy || busyState(m.status);
+        const d = document.createElement("button");
+        d.className = "mrow" + (mode === "old" && m.id === cur ? " sel" : "");
+        d.innerHTML = `<span class="mtitle" title="${esc(m.filename)}"><b>#${m.number}</b> ${esc(m.filename)}</span>` +
+          `<span class="mmeta"><span class="state ${esc(st)}">${esc(pillText(st))}</span>` +
+          `<span class="muted">${when(m.created)}</span></span>`;
+        d.onclick = () => { location.hash = `#/old/${m.id}`; };
+        el.appendChild(d);
+      }
+    }
+  }
+  if (busy) listTimer = setTimeout(refreshList, 3000);  // polls only while something is queued or running
+}
+
+// the URL hash is the route: #/r/<rid>  #/r/<rid>/m/<m>  #/g/<rid>.g<n>  #/old/<id>
+function route() {
+  const p = location.hash.replace(/^#\/?/, "").split("/");
+  const ok = (x) => /^[0-9a-z]+(\.g[0-9]+)?$/.test(x || "");
+  rt++; clearTimeout(timer); pollFails = 0; uiLock = false;
+  closeCourt();
+  if (p[0] === "r" && ok(p[1]) && p[2] === "m" && /^m[0-9]+$/.test(p[3] || "")) openMatch(p[1], p[3]);
+  else if (p[0] === "r" && ok(p[1])) openRec(p[1]);
+  else if (p[0] === "g" && ok(p[1]) && p[1].includes(".g")) openLegacy(p[1], "game");
+  else if (p[0] === "old" && ok(p[1])) openLegacy(p[1], "old");
+  else { mode = null; cur = null; showOnly(null); refreshList(); }
+}
+window.addEventListener("hashchange", route);
+function showOnly(name) {
+  for (const v of ["view", "rview", "mview"]) $(v).classList.toggle("hidden", v !== name);
+  $("empty").classList.toggle("hidden", !!name);
+}
+function resetCourt() {
+  setupMode = null; pts = {}; active = nextActive(); prefilled = null; winLoaded = null;
+  $("frame").src = ""; drawPoints();
+}
+// what refresh() should do now
+function refresh() {
+  return mode === "rec" ? refreshRec() : mode === "match" ? refreshMatch() : mode ? refreshLegacy() : Promise.resolve();
+}
+const recTitle = (r) => r.filename || r.id;
+async function openLegacy(id, kind) {
+  mode = kind; cur = id; rid = kind === "game" ? id.split(".")[0] : null; mid = null; recData = null;
+  resetCourt();
+  tab = null; step = null; nowIdx = -1; heatKey = null; spansKey = null; spans = null;
   $("wframe").src = ""; $("winmsg").textContent = "";
-  $("view").classList.remove("hidden");
-  $("frame").src = "";
-  await refresh();
+  showOnly("view");
+  $("oldsec").open = $("oldsec").open || kind === "old";
+  const tok = rt;
+  if (kind === "game") {
+    $("crumb").classList.remove("hidden"); $("crumb").textContent = "Loading...";
+    recData = await api(`/api/recordings/${rid}`).catch(() => null);
+    if (tok !== rt) return;
+  } else $("crumb").classList.add("hidden");
+  await refreshLegacy();
   refreshList();
 }
 
-function file(name) { return `/api/matches/${cur}/files/${name}?v=${Date.now()}`; }
+// ---------------------------------------------------------------- tabs, steps, sub-tabs
+function setTab(name) {
+  tab = name;
+  for (const t of ["results", "setup", "games"]) {
+    $("tab-" + t).classList.toggle("hidden", t !== name);
+    $("tb-" + t).classList.toggle("on", t === name);
+    $("tb-" + t).setAttribute("aria-selected", t === name);
+  }
+  if (name === "setup") showStep(step || "window");
+}
 
-async function refresh() {
-  if (!cur) return;
-  const m = await api(`/api/matches/${cur}`);
-  $("title").textContent = `#${m.number}  ${m.filename} (uploaded ${when(m.created)})`;
-  $("job").textContent = m.status.job || "-";
+function showStep(name) {
+  step = name;
+  for (const s of STEPS) {
+    if (s === "court" && setupMode) continue;  // the court editor is in its dialog
+    $("sp-" + s).classList.toggle("hidden", s !== name);
+    document.querySelector(`.step[data-step="${s}"]`).classList.toggle("cur", s === name);
+  }
+  // the picture overlays are sized from the picture: draw them again once visible
+  if (tab === "setup" && name === "court") drawPoints();
+  if (tab === "setup" && name === "players") drawTags();
+}
+for (const b of document.querySelectorAll(".step")) b.onclick = () => showStep(b.dataset.step);
+
+function renderStepper(m, ready) {
+  const done = {window: !!m.window, court: !!m.calibration, players: !!m.roster, process: !!m.stats};
+  const locked = {window: false, court: !(ready || setupMode), players: false, process: !m.calibration};
+  if (step === null)
+    step = !ready ? "window" : !m.calibration ? "court" : "process";
+  STEPS.forEach((s, i) => {
+    const b = document.querySelector(`.step[data-step="${s}"]`);
+    b.classList.toggle("done", done[s]);
+    b.classList.toggle("locked", locked[s]);
+    b.disabled = locked[s];
+    b.querySelector(".num").textContent = done[s] ? "✓" : String(i + 1);
+  });
+  $("sp-court").classList.toggle("off", locked.court);
+  $("procnote").textContent = locked.process ? "Check the court first." : "";
+}
+
+function setSub(name) {
+  subtab = name;
+  for (const s of ["rallies", "smashes", "heat"]) {
+    $("sub-" + s).classList.toggle("hidden", s !== name);
+    $("st-" + s).classList.toggle("on", s === name);
+  }
+}
+
+// ---------------------------------------------------------------- match header and job banner
+const JOBS = {
+  ingest: ["Reading the video", "usually under a minute"],
+  download: ["Downloading from YouTube", "a few minutes"],
+  calibrate: ["Saving the court", "a few seconds"],
+  window: ["Looking for the court", "about a minute"],
+  "find-setups": ["Finding camera setups", "about 5 to 10 minutes per hour of video"],
+  "split-games": ["Finding games", "about 5 to 10 minutes per hour of video"],
+  "video options": ["Re-rendering the video", "a few minutes"],
+  "tag players": ["Finding the players", "about a minute"],
+  confirm: ["Updating the score", "a few seconds"],
+  undo: ["Undoing the last correction", "a few seconds"],
+  render: ["Making the match video", "a few minutes"],
+  "match-render": ["Making the match video", "a few minutes"],
+};
+function jobInfo(m, job) {
+  if (job === "process") {
+    const len = windowSeconds(m);
+    return [mode === "game" ? "Processing the game" : "Processing the match",
+            len ? `roughly ${Math.max(1, Math.round(len * 15 / 60))} min on a CPU` : "this takes a while"];
+  }
+  return JOBS[job] || [job || "Working", "this takes a moment"];
+}
+// seconds of video inside the match window (what a process run covers)
+function windowSeconds(m) {
+  const w = m.window, v = m.video;
+  return v ? (w ? (w.end_s ?? v.duration_s) - (w.start_s || 0) : v.duration_s) : 0;
+}
+// Fill a progress banner from a status: running or queued (step text, Cancel), failed (log link), cancelled
+function fillBanner(el, st, id, [name, hint]) {
+  const state = st.state, log = `<a href="${logUrl(id)}" target="_blank">See the log</a>`;
+  if (busyState(st)) {
+    const since = st.started && state === "running" ? ` · running for ${fmtElapsed(Date.now() / 1000 - st.started)}` : "";
+    el.className = "banner busy";
+    el.innerHTML = `<span class="spin"></span><div><b>${esc(name)}</b>${state === "queued" ? " (waiting in line)" : ""}` +
+      (st.step ? ` <span>- ${esc(st.step)}</span>` : "") +
+      `<div class="muted">${esc(hint)}${since} · ${log}</div></div><button class="small" data-cancel>Cancel</button>`;
+    el.querySelector("[data-cancel]").onclick = () => cancelJob(id, name);
+  } else if (state === "failed") {
+    el.className = "banner fail";
+    el.innerHTML = `<div><b>Failed: ${esc(name)}</b>${st.step ? ` <span>- ${esc(st.step)}</span>` : ""}` +
+      `<div class="muted">Something went wrong. ${log}</div></div>`;
+  } else if (state === "cancelled") {
+    el.className = "banner neutral";
+    el.innerHTML = `<div><b>Cancelled: ${esc(name)}</b><div class="muted">${log}</div></div>`;
+  } else el.className = "banner hidden";
+}
+const fmtElapsed = (s) => s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`;
+function renderBanner(m, busy) { fillBanner($("jobbanner"), m.status, cur, jobInfo(m, m.status.job)); }
+
+function updateSetupBanner() {
+  $("setupbanner").classList.toggle("hidden", !setupMode);
+  if (setupMode) $("setuptext").innerHTML = `Checking the court of <b>camera setup ${esc(setupMode)}</b>`;
+}
+
+// ---------------------------------------------------------------- refresh (every 3 s while busy)
+async function refreshLegacy() {
+  if (!cur || (mode !== "old" && mode !== "game")) return;
+  const id = cur, tok = rt;
+  let m;
+  try { m = await api(`/api/matches/${id}`); }
+  catch (e) {
+    if (tok !== rt) return;
+    if (e.status === 404) { toast(e.message, "bad"); location.hash = ""; }  // gone: home
+    else pollError(e, tok, () => refreshLegacy());  // anything else: keep polling
+    return;
+  }
+  if (id !== cur || tok !== rt) return;
+  pollFails = 0;
+  lastM = m;
+  const isGame = mode === "game";
+  const busy = busyState(m.status);
+  const gm = isGame && recData ? recData.games.find((g) => g.n === m.n) : null;
+  $("title").textContent = isGame ? `Game ${m.n}${gm && gm.label ? " - " + gm.label : ""}` : `#${m.number}  ${m.filename}`;
+  if (isGame) $("crumb").innerHTML = `&lsaquo; <a href="#/r/${esc(rid)}">${esc(recData ? recTitle(recData) : rid)}</a> / Game ${m.n}`;
+  $("del").classList.toggle("hidden", isGame);
+  $("proctitle").textContent = isGame ? "Process this game" : "Process the match";
+  $("process").textContent = isGame ? "Process this game" : "Process match";
+  $("win").textContent = isGame && m.calibration ? "Save the window" : "Save and find the court";
   $("state").textContent = m.status.state; $("state").className = "state " + m.status.state;
   $("log").href = file("job.log");
   $("labellink").href = `/label?match=${cur}`;
-  $("vinfo").textContent = m.video ? `${m.video.width}x${m.video.height}, ` +
+  renderBanner(m, busy);
+  $("vinfo").textContent = (m.video ? `${m.video.width}x${m.video.height}, ` +
       `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` +
       (m.url ? ` - from ${m.url}` : "")
     : m.status.state === "failed" ? "could not get the video (see the log)"
-    : m.status.job === "download" ? "downloading from YouTube..." : "reading video...";
-  const busy = ["queued", "running"].includes(m.status.state);
+    : m.status.job === "download" ? "downloading from YouTube..." : "reading video...") +
+    (m.created ? ` · uploaded ${when(m.created)}` : "");
   for (const b of ["win", "process", "undo"]) $(b).disabled = busy;
   $("calib").disabled = busy || !fitH();
   $("process").disabled = busy || !m.calibration;
   // step 2 waits for the match window (the court is searched for inside it)
   const ready = m.window || m.calibration;  // calibrated before this order existed: fine
-  $("courtcard").classList.toggle("off", !ready);
-  if (!ready) $("guessnote").textContent = "Save the match window first: the court is then found inside it.";
+  if (!ready && !setupMode) $("guessnote").textContent = "Save the match window first: the court is then found inside it.";
+  // Games tab: long videos, or when a scan already left its files
+  const gamesAvail = !isGame && ((m.video && m.video.duration_s > 1200) || m.files.includes("setups.json") || m.files.includes("games.json"));
+  $("tb-games").classList.toggle("hidden", !gamesAvail);
   // detected court: show it for the user to check (once per guess)
   const g = ready ? m.court_guess : null;
   const gkey = g && g.points ? `${cur}/${g.t}/${g.court_fit}` : null;
-  if (gkey && prefilled !== gkey && Object.keys(pts).length === 0) {
+  if (setupMode) { /* the court picture belongs to the camera setup now */ }
+  else if (gkey && prefilled !== gkey && Object.keys(pts).length === 0) {
     prefilled = gkey;
     $("t").value = g.t.toFixed(2);
     pts = Object.fromEntries(Object.entries(g.points));
@@ -242,7 +987,7 @@ async function refresh() {
       "(a moving camera is not supported yet).";
   }
   // calibrated already and nothing placed: show the points it used
-  if (m.calibration && Object.keys(pts).length === 0 && prefilled !== `${cur}/cal`
+  if (!setupMode && m.calibration && Object.keys(pts).length === 0 && prefilled !== `${cur}/cal`
       && !(gkey && prefilled !== gkey)) {
     prefilled = `${cur}/cal`;
     $("t").value = m.calibration.t.toFixed(2);
@@ -264,7 +1009,7 @@ async function refresh() {
     $("tt").value = (m.roster ? m.roster.t : (m.window.start_s || 0) + 2).toFixed(1);
   }
   $("tres").innerHTML = m.roster ? `<div class="muted">Tagged: ${m.roster.players.map((q) =>
-      `${q.id}${q.name ? " " + q.name : ""} (${q.side})`).join(", ")}. Check the boxes, then process.</div>` +
+      `${esc(q.id)}${q.name ? " " + esc(q.name) : ""} (${esc(q.side)})`).join(", ")}. Check the boxes, then process.</div>` +
       `<img class="result" src="${file("roster.png")}" alt="tagged players">` : "";
   if (!busy && $("tmsg").textContent.startsWith("finding")) $("tmsg").textContent = "";
   // calibration results
@@ -289,73 +1034,231 @@ async function refresh() {
   }
   $("win").disabled = busy || !m.video;
   if (!busy && $("winmsg").textContent.startsWith("saved;")) $("winmsg").textContent = "saved";
-  showResults(m);
+  showResults(m, busy);
+  showGames(m, busy);
+  renderStepper(m, ready);
+  updateSetupBanner();
+  if (tab === null) tab = m.stats ? "results" : "setup";
+  if (tab === "games" && !gamesAvail) tab = m.stats ? "results" : "setup";
+  setTab(tab);
+  setSub(subtab);
   clearTimeout(timer);
-  if (busy) timer = setTimeout(() => { refresh(); refreshList(); }, 3000);
+  if (busy) timer = setTimeout(() => { refresh(); refreshList(); }, 3000);  // only while a job runs
 }
 
-function showResults(m) {
-  const s = m.stats;
-  if (!s) { $("summary").textContent = "Not processed yet."; $("rallies").innerHTML = "";
-            const v = $("overlay"); v.classList.add("hidden"); v.removeAttribute("src");
+// ---------------------------------------------------------------- Games tab
+async function showGames(m, busy) {
+  $("findsetups").disabled = busy || !m.video;
+  const box = $("games"), sbox = $("setups");
+  const id = cur;
+  let setups = [];
+  if (m.files.includes("setups.json")) {
+    const r = await api(`/api/matches/${id}/setups`).catch(() => null);
+    if (!r || id !== cur) return;
+    setups = r.setups;
+    sbox.innerHTML = setups.length ? "<h3>Camera setups</h3>" : '<div class="muted">No camera setups found.</div>';
+    const wrap = document.createElement("div");
+    wrap.className = "cards";
+    for (const x of setups) {
+      const card = document.createElement("div");
+      card.className = "gcard";
+      card.innerHTML = (x.thumb ? `<img src="/api/matches/${id}/setups/${x.id}/thumb?v=${Date.now()}" alt="setup ${x.id}">` : "") +
+        `<div class="grow"><b>Setup ${x.id}</b>, ${hms(x.seconds)} in total<div class="muted">` +
+        `${x.spans.map(([a, b]) => hms(a) + "-" + hms(b)).join(", ")}</div></div>`;
+      if (x.calibrated) card.querySelector(".grow").insertAdjacentHTML("afterbegin", '<div style="margin-bottom:4px"><span class="state done">court checked</span></div>');
+      const b = document.createElement("button");
+      b.textContent = x.calibrated ? "Check again" : "Check court";
+      b.disabled = busy;
+      b.onclick = () => checkSetup(x);
+      card.appendChild(b);
+      wrap.appendChild(card);
+    }
+    sbox.appendChild(wrap);
+  } else sbox.innerHTML = "";
+  lastSetups = setups;
+  $("findgames").disabled = busy || !setups.some((x) => x.calibrated);
+  if (!m.files.includes("games.json")) { box.innerHTML = ""; return; }
+  const g = await (await fetch(file("games.json"))).json().catch(() => null);
+  if (!g || id !== cur) return;
+  box.innerHTML = g.games.length ? "<h3>Games</h3>" : '<div class="muted">No games found.</div>';
+  const wrap = document.createElement("div");
+  wrap.className = "cards";
+  for (const x of g.games) {
+    const card = document.createElement("div");
+    card.className = "gcard";
+    card.innerHTML = (x.thumb ? `<img src="/api/matches/${id}/games/${x.n}/thumb?v=${Date.now()}" alt="game ${x.n}">` : "") +
+      `<div class="grow"><b>Game ${x.n}</b> <span class="muted">(match ${x.match}, setup ${x.setup})</span>` +
+      `<div>${hms(x.start_s)}-${hms(x.end_s)}</div><div class="muted">${x.people} people, ` +
+      `${x.same_players_as_previous ? "same players" : "new players"}</div></div>`;
+    const b = document.createElement("button");
+    b.textContent = "Make a match";
+    b.onclick = async () => {
+      b.disabled = true;
+      try { await post(`/api/matches/${id}/games/${x.n}/create`); b.textContent = "Made"; toast(`Game ${x.n} is now a match`); refreshList(); }
+      catch (e) { b.disabled = false; toast(e.message, "bad"); }
+    };
+    card.appendChild(b);
+    wrap.appendChild(card);
+  }
+  box.appendChild(wrap);
+  for (const k of g.skipped || []) box.insertAdjacentHTML("beforeend",
+    `<div class="muted">Setup ${k.setup} (${hms(k.seconds)}): ${esc(k.reason)}</div>`);
+}
+
+// Run the court editor (the Court step's DOM node, moved into a large dialog) on a camera
+// setup of the recording or old match `cur`: its frame, the proposed or saved court. Calibrate
+// then saves to the setup instead of the match.
+const courtHome = {parent: null, next: null};
+function checkSetup(x) {
+  const sp = $("sp-court");
+  if (!courtHome.parent) { courtHome.parent = sp.parentNode; courtHome.next = sp.nextSibling; }
+  setupMode = x.id; prefilled = null;
+  const src = x.calibration ? {t: x.calibration.t, pts: Object.fromEntries(
+      x.calibration.points.map((q) => [q.name, [q.u, q.v]]))}
+    : x.court_guess && x.court_guess.points ? {t: x.court_guess.t, pts: x.court_guess.points}
+    : {t: x.guess_t, pts: {}};
+  pts = Object.fromEntries(Object.entries(src.pts));
+  active = Object.keys(pts).length ? null : nextActive();
+  $("t").value = src.t.toFixed(2);
+  $("frame").src = `/api/matches/${cur}/frame?t=${src.t}`;
+  $("guessnote").innerHTML = `<b>Camera setup ${x.id}</b>: ` + (x.calibration ? "court as checked before. "
+    : x.court_guess && x.court_guess.points ? `court found automatically (fit ${x.court_guess.court_fit.toFixed(2)}). `
+    : "place the court points yourself. ") + "Check them, then press Calibrate: it is saved for this setup.";
+  $("courthost").appendChild(sp);
+  sp.classList.remove("hidden", "off");
+  updateSetupBanner();
+  const d = $("courtdlg");
+  if (!d.open) d.showModal();
+  drawPoints();  // the picture overlays are sized from the picture: draw once visible, again when it loads
+  requestAnimationFrame(drawPoints);
+}
+// the dialog closed (button, Esc or after saving): the court step goes back to its tab
+function leaveSetupMode() {
+  const sp = $("sp-court");
+  if (courtHome.parent && sp.parentNode === $("courthost"))
+    courtHome.parent.insertBefore(sp, courtHome.next);
+  sp.classList.toggle("hidden", step !== "court");
+  setupMode = null; pts = {}; prefilled = null; active = nextActive();
+  $("frame").src = ""; drawPoints(); updateSetupBanner();
+}
+// Synchronous: the court editor is back in its tab and setup mode is off when this returns
+// (route() resets the court right after, before the dialog's async close event). Idempotent.
+function closeCourt(refreshAfter = false) {
+  const was = !!setupMode;
+  if (was) leaveSetupMode();
+  if ($("courtdlg").open) $("courtdlg").close();
+  if (was && refreshAfter === true && (mode === "game" || mode === "old")) refresh();
+}
+// Esc closes the dialog without going through closeCourt: finish the same way (no-op after closeCourt)
+$("courtdlg").addEventListener("close", () => { if (setupMode) closeCourt(true); });
+$("courtclose").onclick = () => closeCourt(true);
+$("backgames").onclick = () => closeCourt(true);
+
+// ---------------------------------------------------------------- Results tab
+function showResults(m, busy) {
+  const s = m.stats, v = $("overlay");
+  const hasOv = m.files.includes("overlay.mp4");
+  $("resgrid").classList.toggle("noleft", !(s && hasOv));
+  $("resgrid").classList.toggle("hidden", !s);
+  $("nores").classList.toggle("hidden", !!s);
+  $("noresmsg").textContent = busy ? "Working on it: see the progress at the top."
+    : "Set up the match window and the court, then process it.";
+  if (!s) { cur_stats = null; $("rallies").innerHTML = "";
+            v.classList.add("hidden"); v.removeAttribute("src");
             v.dataset.key = ""; $("smashes").innerHTML = ""; $("smashlink").classList.add("hidden");
             return; }
   const p = s.players;
-  const sp = (v) => v == null ? "-" : `~${v.toFixed(0)} km/h`;
+  colors = s.player_colors || {}; cur_stats = s;
+  $("legend").innerHTML = Object.keys(s.tagged_players || p).map((k) => who(k, slotName(k))).join("");
+  $("legend").classList.toggle("hidden", !Object.keys(colors).length);
   const sc = s.score || {near: 0, far: 0};
-  const smashTxt = (v) => typeof v.smashes === "number" && v.smashes > 0 ?
-    `; ${v.smashes} smashes` + (v.fastest_smash_kmh_est == null ? "" :
-    `, fastest ~${v.fastest_smash_kmh_est.toFixed(0)} km/h`) : "";
-  const fast = (v) => v.fastest_winning_smash_kmh_est == null ? "" :
-    `, fastest winning smash ~${v.fastest_winning_smash_kmh_est.toFixed(0)} km/h`;
+  const conf = s.rallies_needing_confirmation || 0;
+  const cell = (lab, val, cls = "") => `<div class="stat ${cls}"><div class="lab">${lab}</div><div class="val">${val}</div></div>`;
+  const players = Object.entries(s.tagged_players || p).map(([slot, v]) => {
+    const bits = [`<span><b>${(v.distance_m || 0).toFixed(0)} m</b> moved</span>`,
+      `<span><b>${v.winning_shots}</b> winning shots</span>`];
+    if (typeof v.smashes === "number" && v.smashes > 0) {
+      bits.push(`<span><b>${v.smashes}</b> smashes</span>`);
+      if (v.fastest_smash_kmh_est != null) bits.push(`<span>fastest <b>~${v.fastest_smash_kmh_est.toFixed(0)} km/h</b></span>`);
+    }
+    if (v.fastest_winning_smash_kmh_est != null)
+      bits.push(`<span>fastest winning smash <b>~${v.fastest_winning_smash_kmh_est.toFixed(0)} km/h</b></span>`);
+    return `<div class="prow"><span class="who">${who(slot, v.name || slotName(slot))}${v.side ? ` <span class="muted">(${esc(v.side)})</span>` : ""}</span>${bits.join("")}</div>`;
+  }).join("");
   $("summary").innerHTML =
-    `<b>Score (near-far): ${sc.near}-${sc.far}</b> <span class="muted">(rallies with a known ` +
-    `winner; confirm the others below)</span><br>` +
-    `${s.rallies_total} rallies, ${s.rallies_needing_confirmation} need confirmation, ` +
-    `longest rally ${s.longest_rally ? s.longest_rally.touches : 0} touches.<br>` +
-    // one line per tagged player if tagged, else per tracked slot (near/far, near_1 ...)
-    Object.entries(s.tagged_players || p).map(([slot, v]) => {
-      if (v.name) return `${v.name} (${v.side}): moved ${(v.distance_m || 0).toFixed(0)} m; ` +
-        `${v.winning_shots} winning shots (${v.winning_smashes} smashes)${fast(v)}${smashTxt(v)}.<br>`;
-      const name = {near: "Near player", far: "Far player"}[slot] ||
-        `${slot.startsWith("near") ? "Near" : "Far"} player ${slot.split("_")[1]}`;
-      return `${name}: moved ${(v.distance_m || 0).toFixed(0)} m; ` +
-        `${v.winning_shots} winning shots (${v.winning_smashes} smashes)${fast(v)}${smashTxt(v)}.<br>`;
-    }).join("") +
-    `<span class="muted">Smash: a hit above the head that reaches the other side within 0.7 s. ` +
-    `Speed: its average over the flight (floor distance from the hitter to the receiver, or to ` +
-    `the landing, over the flight time), an estimate far below the speed off the racket. ` +
-    `Touches include the serve and ` +
-    `hits counted from the players' turn-taking when one was not seen.</span>`;
-  if (m.files.includes("overlay.mp4")) {
-    const v = $("overlay"); v.classList.remove("hidden");
+    `<div class="stats">` +
+    `<div class="stat score"><div class="lab">Score (near – far)</div><div class="val">${sc.near} – ${sc.far}</div>` +
+    `<div>${sideWho("near")} <span class="muted">vs</span> ${sideWho("far")}</div></div>` +
+    cell("Rallies", s.rallies_total) +
+    `<button class="stat ${conf ? "warn" : ""}" id="confstat"${conf ? "" : " disabled"}><div class="lab">To confirm</div><div class="val">${conf}</div></button>` +
+    cell("Longest rally", `${s.longest_rally ? s.longest_rally.touches : 0} <span class="muted">touches</span>`) +
+    `</div>` +
+    // the court was out of view for a while: the match may have moved to another court
+    (s.court_lost || []).map(([a, b]) => `<div class="banner warn"><div><b>Court not in view ${a.toFixed(0)}-${b.toFixed(0)} s</b>: no stats there. ` +
+      `If the match moved to another court, add it as its own match with its own window and court.</div></div>`).join("") +
+    `<div style="margin-top:12px">${players}</div>` +
+    `<div class="muted" style="margin-top:6px">Speed off the racket, estimated from the flight distance and time with air drag (about ±25%).</div>`;
+  if ($("confstat")) $("confstat").onclick = () => { $("onlyconf").checked = true; setSub("rallies"); showRallies(cur_stats); };
+  if (hasOv) {
+    v.classList.remove("hidden");
     const key = `${cur}/${m.status.updated}`;  // reload for another match or a new result
     if (v.dataset.key !== key) { v.src = file("overlay.mp4"); v.dataset.key = key; }
+  } else { v.classList.add("hidden"); }
+  const hk = `${cur}/${m.status.updated}`;
+  if (heatKey !== hk) {
+    heatKey = hk; $("heatmap").src = file("heatmap.png");
   }
   showSmashes(m, s);
+  showRallies(s);
+}
+$("heatmap").onerror = () => { $("heatmap").classList.add("hidden"); $("heatnone").classList.remove("hidden"); };
+$("heatmap").onload = () => { $("heatmap").classList.remove("hidden"); $("heatnone").classList.add("hidden"); };
+$("onlyconf").onchange = () => { if (cur_stats) showRallies(cur_stats); };
+
+function showRallies(s) {
+  const only = $("onlyconf").checked;
   const rows = s.rallies.map((r, i) => {
-    const w = r.winner ? `<b>${r.winner}</b> <span class="muted">(${r.winner_basis})</span>`
-                       : `<span class="need">? ${r.winner_basis}</span>`;
-    const b = (who, label) => `<button onclick="setWinner(${r.start_t}, ${who})">${label}</button>`;
-    const ws = r.winning_shot_kmh_est ? `smash ~${r.winning_shot_kmh_est.toFixed(0)} km/h` : "";
-    return `<tr><td>${i + 1}</td><td>${r.start_t.toFixed(1)} s</td><td>${r.touches}</td>` +
-      `<td>${r.server}</td><td>${w}</td><td>${r.score_after.near}-${r.score_after.far}</td>` +
-      `<td>${ws}</td>` +
-      `<td>${b("'near'", "near won")} ${b("'far'", "far won")} ${r.confirmed ? b("null", "reset") : ""}</td></tr>`;
+    if (only && !r.needs_confirmation) return "";
+    // compact: the reason for the winner and the winning smash go in a tooltip / small line
+    const wk = r.winning_shot_pid || r.winning_shot_slot || r.winning_shot_by;
+    const ws = r.winning_shot_kmh_est ? `<div class="muted">${wk ? who(wk, slotName(wk)) + " " : ""}` +
+      `smash ${r.winning_shot_kmh_est.toFixed(0)} km/h</div>` : "";
+    const w = r.winner ? `<b title="${esc(r.winner_basis)}">${sideWho(r.winner)}</b>${r.confirmed ? ' <span class="muted">✓</span>' : ""}`
+                       : `<span class="need" title="${esc(r.winner_basis)}">? confirm</span>`;
+    const b = (who, label, on) => `<button class="${on ? "on" : ""}" onclick="setWinner(${r.start_t}, ${who})">${label}</button>`;
+    return `<tr data-i="${i}" class="${r.needs_confirmation ? "need-row" : ""}${i === nowIdx ? " now" : ""}">` +
+      `<td>${i + 1}</td><td>${timeLink(r.start_t, 1.0)}</td><td>${r.touches}</td>` +
+      `<td>${sideWho(r.server)}</td><td>${w}${ws}</td><td>${r.score_after.near}–${r.score_after.far}</td>` +
+      `<td class="nowrap"><span class="seg">${b("'near'", "Near", r.confirmed && r.winner === "near")}${b("'far'", "Far", r.confirmed && r.winner === "far")}</span>` +
+      `${r.confirmed ? ` <button class="small" title="Back to the automatic winner" onclick="setWinner(${r.start_t}, null)">↺</button>` : ""}</td></tr>`;
   }).join("");
-  $("rallies").innerHTML = `<tr><th>#</th><th>Start</th><th>Touches</th><th>Server</th>` +
-    `<th>Winner</th><th>Score (near-far)</th><th>Winning smash</th><th>Correct it</th></tr>` + rows;
+  $("rallies").innerHTML = `<tr><th>#</th><th>Time</th><th title="Touches">Hits</th><th>Serve</th>` +
+    `<th>Winner</th><th title="Score after the rally (near–far)">Score</th><th title="Set the winner by hand">Who won?</th></tr>` +
+    (rows || `<tr><td colspan="7" class="muted">${only ? "No rallies to confirm." : "No rallies."}</td></tr>`);
 }
 
-let spans = null, spansKey = null;  // overlay_times.json for the current result
-async function loadSpans(m) {
+const slotName = (slot) => ({near: "Near player", far: "Far player"}[slot] ||
+    (/^(near|far)_/.test(slot) ? `${slot.startsWith("near") ? "Near" : "Far"} player ${slot.split("_")[1]}` : slot));
+// a coloured chip: dot and bold tag in the player's overlay colour; plain text for old matches
+function who(key, fallback) {
+  const c = colors[key];
+  if (!c) return esc(fallback || key);
+  return `<span class="chip" style="color:${c.hex}"><i style="background:${c.hex}"></i><b>${esc(c.tag)}</b></span>`;
+}
+// a side ("near"/"far") as the chips of its players: near = N1 N2 in doubles
+function sideWho(side) {
+  const keys = Object.keys((cur_stats && cur_stats.players) || {}).filter((k) => k.split("_")[0] === side);
+  return keys.length && keys.every((k) => colors[k]) ? keys.map((k) => who(k)).join("") : esc(side);
+}
+
+async function loadSpans(m) {  // overlay_times.json for the current result
   const key = `${cur}/${m.status.updated}`;
   if (spansKey === key) return;
   spansKey = key; spans = null;
   if (!m.files.includes("overlay_times.json")) return;
   try {
     const r = await fetch(file("overlay_times.json"));
-    if (r.ok && spansKey === key) { spans = await r.json(); showSmashes(m, m.stats); }
+    if (r.ok && spansKey === key) { spans = await r.json(); showSmashes(m, m.stats); showRallies(m.stats); }
   } catch (e) { /* replay stays disabled */ }
 }
 
@@ -364,7 +1267,7 @@ function speedCell(x) {
   if (typeof x.kmh_launch_est === "number")
     return `~${x.kmh_launch_est.toFixed(0)} km/h` +
       (avg ? ` <span class="muted">(avg ${avg})</span>` : "");
-  return `<span class="muted" title="Flight not seen well enough for the speed off the racket">` +
+  return `<span class="muted" title="Flight too long or too short to trust a speed off the racket">` +
     (avg ? `avg ~${avg} km/h` : "unknown") + `</span>`;
 }
 
@@ -376,36 +1279,80 @@ function showSmashes(m, s) {
   const table = $("smashes");
   if (!Array.isArray(s.smashes)) { table.innerHTML = `<tr><td class="muted">Process again to find smashes.</td></tr>`; return; }
   if (!s.smashes.length) { table.innerHTML = `<tr><td class="muted">No smashes found.</td></tr>`; return; }
-  const mss = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart(4, "0")}`;
+  const off = s.launch_off ? `<tr><td colspan="7" class="need">${esc(s.launch_off)}</td></tr>` : "";
   const can = spans != null;
-  table.innerHTML = `<tr><th>#</th><th>Time</th><th>Player</th><th>Speed</th><th>Rally</th><th>Point</th><th></th></tr>` +
+  table.innerHTML = off + `<tr><th>#</th><th>Time</th><th>Player</th><th>Speed</th><th>Rally</th><th>Point</th><th></th></tr>` +
     s.smashes.map((x, i) => {
       const slot = x.slot || x.player;
-      const who = x.name || {near: "Near player", far: "Far player"}[slot] ||
-        `${slot.startsWith("near") ? "Near" : "Far"} player ${slot.split("_")[1]}`;
-      return `<tr><td>${i + 1}</td><td>${mss(x.t)}</td><td>${who}</td>` +
+      const key = x.pid && colors[x.pid] ? x.pid : slot;
+      const w = who(key, x.name || slotName(slot));
+      return `<tr><td>${i + 1}</td><td>${timeLink(x.t, 1.5)}</td><td>${w}</td>` +
         `<td>${speedCell(x)}</td>`+ `<td>${x.rally}</td>` +
-        `<td>${x.won_point ? "\u2713" : ""}</td>` +
-        `<td><button onclick="replay(${x.t})"${can ? "" : ' disabled title="Process again to replay smashes"'}>Replay</button></td></tr>`;
+        `<td>${x.won_point ? "✓" : ""}</td>` +
+        `<td><button class="small" onclick="replay(${x.t})"${can ? "" : ' disabled title="Process again to replay smashes"'}>Replay</button></td></tr>`;
     }).join("");
 }
 
-function replay(t) {
-  if (!spans) return;
-  const target = t - 1.5;
-  const sp = spans.spans.find((x) => t >= x[0] && t <= x[1]);
-  if (!sp) { alert("not in the overlay video"); return; }
-  const v = $("overlay");
-  v.currentTime = sp[2] + Math.max(0, target - sp[0]);
-  v.play();
-  v.scrollIntoView({behavior: "smooth", block: "center"});
+// source time -> [span, overlay time] (same mapping as overlay.overlay_time), or null
+function toOverlay(t) {
+  const sp = spans && spans.spans.find((x) => t >= x[0] && t <= x[1]);
+  return sp ? [sp, sp[2] + (t - sp[0])] : null;
 }
+// overlay time -> source time, or null (inside a cut pause)
+function toSource(o) {
+  const sp = spans && spans.spans.find((x) => x[2] <= o && o <= x[2] + (x[1] - x[0]));
+  return sp ? sp[0] + (o - sp[2]) : null;
+}
+// "0:41 (6641.2 s)": a link that seeks the overlay video `lead` s before t source time
+function timeLink(t, lead) {
+  const o = toOverlay(t);
+  if (!o) return `${t.toFixed(1)} s`;
+  const m = Math.floor(o[1] / 60), sec = Math.floor(o[1] % 60);
+  return `<a class="tlink" onclick="seekSource(${t}, ${lead})" ` +
+    `title="Jump to this moment in the video (${hms(t)} in the original, ${t.toFixed(1)} s)">` +
+    `${m}:${String(sec).padStart(2, "0")}</a>`;
+}
+function seekSource(t, lead) {
+  const o = toOverlay(t);
+  if (!o) { toast("That moment is not in the overlay video", "bad"); return; }
+  const v = $("overlay");
+  v.currentTime = Math.max(0, o[0][2] + Math.max(0, t - lead - o[0][0]));
+  v.play();
+  // the video is sticky on wide screens: only scroll when it is out of view (or stacked above)
+  const r = v.getBoundingClientRect();
+  if (!wide() || r.bottom < 0 || r.top > window.innerHeight) v.scrollIntoView({behavior: "smooth", block: "center"});
+}
+function replay(t) { seekSource(t, 1.5); }
+
+// now playing: highlight the rally under the video's current time
+function updateNow() {
+  const s = cur_stats;
+  if (!s) return;
+  const t = toSource($("overlay").currentTime);
+  const idx = t == null ? -1 : s.rallies.findIndex((r) => r.start_t - 1 <= t && t <= (r.point_end_t ?? r.end_t) + 1);
+  if (idx === nowIdx) return;
+  nowIdx = idx;
+  let row = null;
+  for (const tr of $("rallies").querySelectorAll("tr[data-i]")) {
+    const on = +tr.dataset.i === idx;
+    tr.classList.toggle("now", on);
+    if (on) row = tr;
+  }
+  // scroll once per change, not while the user is scrolling, only where the video stays in view
+  if (row && wide() && tab === "results" && subtab === "rallies" && Date.now() - lastUser > 3000)
+    row.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+$("overlay").addEventListener("timeupdate", updateNow);
+for (const ev of ["wheel", "touchmove", "keydown", "pointerdown"])
+  window.addEventListener(ev, () => { lastUser = Date.now(); }, {passive: true});
 
 async function setWinner(t, who) {
-  await post(`/api/matches/${cur}/rallies/winner`, {rally_start_t: t, winner: who});
+  try { await post(`/api/matches/${cur}/rallies/winner`, {rally_start_t: t, winner: who}); }
+  catch (e) { toast(e.message, "bad"); return; }
   refresh();
 }
 
+// ---------------------------------------------------------------- court maths (unchanged)
 const label = (n) => n.replace("__", " / ").replaceAll("_", " ").replace("center", "centre line");
 
 // Homography court m -> normalized image (u, v), least squares over the placed points
@@ -481,6 +1428,35 @@ function nextActive() {  // while only corners are placed: the next corner, else
   return COURT.corners.find((n) => !(n in pts)) || null;
 }
 
+// The 3D camera the pipeline will use (cv/geometry.py, focal_from_homography and
+// camera_from_homography: square pixels, principal point at the centre), from the floor
+// homography h (court metres -> 0..1 of the picture) and the picture size in pixels.
+// Returns a projector (X, Y, Z metres) -> [u, v] pixels, or null if h implies no focal length.
+function cameraFromH(h, W, Hh) {
+  const H = [[W * h[0], W * h[1], W * h[2]], [Hh * h[3], Hh * h[4], Hh * h[5]], [h[6], h[7], 1]];
+  const cx = W / 2, cy = Hh / 2;
+  const col = (j) => [H[0][j] - cx * H[2][j], H[1][j] - cy * H[2][j], H[2][j]];
+  const a = col(0), b = col(1), c = col(2);
+  const A = [a[0] * b[0] + a[1] * b[1], a[0] ** 2 + a[1] ** 2 - b[0] ** 2 - b[1] ** 2];
+  const B = [a[2] * b[2], a[2] ** 2 - b[2] ** 2];
+  const AA = A[0] * A[0] + A[1] * A[1];
+  if (AA === 0) return null;
+  const iw = -(A[0] * B[0] + A[1] * B[1]) / AA;  // 1 / f^2
+  if (!(iw > 0)) return null;
+  const f = 1 / Math.sqrt(iw);
+  let r1 = [a[0] / f, a[1] / f, a[2]], r2 = [b[0] / f, b[1] / f, b[2]], t = [c[0] / f, c[1] / f, c[2]];
+  let s = 2 / (Math.hypot(...r1) + Math.hypot(...r2));
+  if (t[2] * s < 0) s = -s;  // the court in front of the camera
+  [r1, r2, t] = [r1, r2, t].map((v) => v.map((x) => x * s));
+  let r3 = [r1[1] * r2[2] - r1[2] * r2[1], r1[2] * r2[0] - r1[0] * r2[2], r1[0] * r2[1] - r1[1] * r2[0]];
+  const n3 = Math.hypot(...r3);
+  r3 = r3.map((x) => x / n3);
+  return (X, Y, Z) => {
+    const p = [0, 1, 2].map((i) => r1[i] * X + r2[i] * Y + r3[i] * Z + t[i]);
+    return p[2] <= 1e-9 ? null : [cx + f * p[0] / p[2], cy + f * p[1] / p[2]];
+  };
+}
+
 function drawPoints() {
   const img = $("frame"), svg = $("pts"), w = img.clientWidth || 1, hgt = img.clientHeight || 1;
   svg.setAttribute("viewBox", `0 0 ${w} ${hgt}`);
@@ -508,6 +1484,28 @@ function drawPoints() {
       out += `<path d="${d}" fill="none" stroke="${net ? "#ffb000" : "#00b4ff"}" stroke-width="2" ` +
         `${net ? 'stroke-dasharray="6 4"' : ""} opacity="0.9"/>`;
     });
+    // the net's top at its real height (1.55 m at the posts), through the 3D camera these
+    // points imply: it must sit on the net in the picture, else heights and smash speeds
+    // will be off (a wide lens, or points on the wrong lines)
+    const W = img.naturalWidth, Hh = img.naturalHeight, cam = W && Hh ? cameraFromH(h, W, Hh) : null;
+    if (cam && COURT.net_height_posts) {
+      const top = (x) => COURT.net_height_posts + (COURT.net_height_center - COURT.net_height_posts) *
+        Math.max(0, 1 - Math.abs(x - COURT.width / 2) / (COURT.width / 2));
+      const px = (q) => `${(q[0] / W * w).toFixed(1)},${(q[1] / Hh * hgt).toFixed(1)}`;
+      let d = "";
+      for (let i = 0; i <= 40; i++) {
+        const x = COURT.width * i / 40, q = cam(x, COURT.net_y, top(x));
+        if (q) d += `${d ? "L" : "M"}${px(q)}`;
+      }
+      for (const x of [0, COURT.width]) {  // the posts, floor to top
+        const q0 = cam(x, COURT.net_y, 0), q1 = cam(x, COURT.net_y, COURT.net_height_posts);
+        if (q0 && q1) d += `M${px(q0)}L${px(q1)}`;
+      }
+      out += `<path d="${d}" fill="none" stroke="#ffb000" stroke-width="2.5" opacity="0.95"/>`;
+      const lab = cam(COURT.width, COURT.net_y, COURT.net_height_posts);
+      if (lab) out += `<text x="${lab[0] / W * w + 6}" y="${lab[1] / Hh * hgt - 6}" fill="#ffb000" ` +
+        `font-size="13">net 1.55 m (should sit on the net)</text>`;
+    }
   }
   for (const [n, [u, v]] of Object.entries(pts)) {
     const act = n === active, c = act ? "#ffb000" : bad.has(n) ? "#ff2020" : "#ff00ff";
@@ -562,17 +1560,23 @@ $("frame").oncontextmenu = (e) => {
   if (n) { delete pts[n]; active = n; drawPoints(); }
 };
 $("frame").onload = drawPoints;
-window.onresize = drawPoints;
 $("load").onclick = () => { $("frame").src = `/api/matches/${cur}/frame?t=${$("t").value}`; };
 $("clear").onclick = () => { pts = {}; active = nextActive(); drawPoints(); };
+window.onresize = () => { drawPoints(); drawTags(); };
 $("calib").onclick = async () => {
+  const sm = setupMode;
   try {
-    await post(`/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
-  } catch (e) { $("picknote").textContent = e.message; return; }
+    await post(sm ? `/api/matches/${cur}/setups/${sm}/calibration`
+                  : `/api/matches/${cur}/calibration`, {t: parseFloat($("t").value), points: pts});
+  } catch (e) { $("picknote").textContent = e.message; toast(e.message, "bad"); return; }
+  if (sm) {  // back to the games list
+    toast(`Court of camera setup ${sm} saved`);
+    closeCourt();  // refresh() follows below
+  } else { toast("Court saved"); showStep("players"); }
   refresh();
 };
-// player tagging: clicks on the frame, P1, P2, ... in turn
-let tags = [];
+
+// ---------------------------------------------------------------- player tagging: clicks on the frame, P1, P2, ... in turn
 function drawTags() {
   const img = $("tframe"), w = img.clientWidth || 1, h = img.clientHeight || 1;
   $("tpts").setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -598,10 +1602,13 @@ $("tsave").onclick = async () => {
   try {
     await post(`/api/matches/${cur}/roster`, {t: parseFloat($("tt").value), players: tags});
     $("tmsg").textContent = "finding the players...";
-  } catch (e) { $("tmsg").textContent = e.message; return; }
+  } catch (e) { $("tmsg").textContent = e.message; toast(e.message, "bad"); return; }
+  toast("Players saved");
+  showStep("process");
   refresh();
 };
 
+// ---------------------------------------------------------------- match window
 function showScrub() {
   $("scrubt").textContent = parseFloat($("scrub").value).toFixed(1);
   $("wframe").src = `/api/matches/${cur}/frame?t=${$("scrub").value}&width=960`;
@@ -618,47 +1625,676 @@ $("win").onclick = async () => {
   try {
     const match_type = document.querySelector("input[name=mt]:checked").value;
     await post(`/api/matches/${cur}/window`, {start: parseFloat($("ws").value) || 0, end, match_type});
-  } catch (e) { $("winmsg").textContent = e.message; return; }
+  } catch (e) { $("winmsg").textContent = e.message; toast(e.message, "bad"); return; }
   $("winmsg").textContent = "saved; finding the court...";
+  toast("Match window saved");
   pts = {}; prefilled = null; active = nextActive(); drawPoints();  // a new guess will come
+  showStep("court");
   refresh();
 };
+
+// ---------------------------------------------------------------- video options, games, process, delete, undo
 $("trimsave").onclick = async () => {
   try {
     await post(`/api/matches/${cur}/video-options`, {trim_gaps: $("trim").checked,
       before_s: parseFloat($("trimb").value) || 0, after_s: parseFloat($("trima").value) || 0});
     $("trimmsg").textContent = "re-rendering the video...";
-  } catch (e) { $("trimmsg").textContent = e.message; return; }
+  } catch (e) { $("trimmsg").textContent = e.message; toast(e.message, "bad"); return; }
   refresh();
 };
-$("process").onclick = async () => { await post(`/api/matches/${cur}/process`); refresh(); };
-$("del").onclick = async () => {
-  if (!confirm(`Delete ${$("title").textContent}? Its uploaded video and all its results ` +
-               `are removed for good.`)) return;
-  await api(`/api/matches/${cur}`, {method: "DELETE"});
-  cur = null; $("view").classList.add("hidden"); refreshList();
+// the heavy jobs, each confirmed with its estimate first (used by recordings and old matches)
+async function findSetups(id, seconds) {
+  if (!await confirmJob("find-setups", seconds, "Find camera setups?",
+      "The app looks through the whole video for the places the camera stood, so you can check the court of each once.",
+      "Find camera setups")) return false;
+  try { await post(`/api/matches/${id}/find-setups`); toast("Looking for camera setups"); return true; }
+  catch (e) { toast(e.message, "bad"); return false; }
+}
+async function findGames(id, seconds, extra = "") {
+  if (!await confirmJob("split-games", seconds, "Find the games?",
+      "The app looks for the games inside the camera setups whose court you checked." + extra, "Find games")) return false;
+  try { await post(`/api/matches/${id}/split-games`); toast("Looking for games"); return true; }
+  catch (e) { toast(e.message, "bad"); return false; }
+}
+const checkedSeconds = (setups) => setups.filter((x) => x.calibrated).reduce((a, x) => a + x.seconds, 0);
+$("findsetups").onclick = async () => {
+  if (await findSetups(cur, lastM && lastM.video ? lastM.video.duration_s : 0)) refresh();
 };
-$("undo").onclick = async () => { await post(`/api/matches/${cur}/undo`); refresh(); };
+$("findgames").onclick = async () => {
+  if (await findGames(cur, checkedSeconds(lastSetups))) refresh();
+};
+$("process").onclick = async () => {
+  const sec = lastM ? windowSeconds(lastM) : 0, what = mode === "game" ? "this game" : "this match";
+  if (!await confirmJob("process", sec, mode === "game" ? "Process this game?" : "Process this match?",
+      `Finds the players, the shuttle, the hits, rallies and score of ${what}, and makes its overlay video.`,
+      mode === "game" ? "Process this game" : "Process match")) return;
+  try { await post(`/api/matches/${cur}/process`); }
+  catch (e) { toast(e.message, "bad"); return; }
+  setTab("results");
+  refresh();
+};
+$("del").onclick = async () => {
+  $("menu").open = false;
+  if (!await confirmBox("Delete this match?", `<p><b>${esc($("title").textContent)}</b>: its uploaded video and all its ` +
+      `results are removed for good.</p>`, "Delete", {danger: true})) return;
+  try { await api(`/api/matches/${cur}`, {method: "DELETE"}); }
+  catch (e) { toast(e.message, "bad"); return; }
+  toast("Match deleted"); refreshList(); location.hash = "";
+};
+$("undo").onclick = async () => {
+  try { await post(`/api/matches/${cur}/undo`); }
+  catch (e) { toast(e.message, "bad"); return; }
+  refresh();
+};
+document.addEventListener("click", (e) => {  // close the "..." menus when clicking elsewhere
+  for (const mn of document.querySelectorAll("details.menu"))
+    if (mn.open && !mn.contains(e.target)) mn.open = false;
+});
+for (const mn of document.querySelectorAll("details.menu"))
+  mn.addEventListener("click", (e) => { if (e.target.closest("a")) mn.open = false; });
+
+// ---------------------------------------------------------------- shared bits of the recording and match views
+// A game's state chip: [text, css class]
+function gameChip(g) {
+  if (busyState(g.status)) return ["Processing…", "running"];
+  if (g.status && g.status.state === "failed" && !g.processed) return ["Failed", "failed"];
+  if (g.processed && g.stale) return ["Needs processing again", "warn"];
+  if (g.processed) return ["Processed", "ok"];
+  if (!g.calibrated) return ["Court needed", "warn"];
+  return ["Ready", ""];
+}
+// Rebuild `el` when `sig` changed. Never while the user is typing in it (unless `force`): the
+// next refresh tries again, as the signature was not stored.
+function put(el, sig, build, force = false) {
+  if (!force && el.dataset.sig === sig) return;
+  const a = document.activeElement;
+  if (!force && a && el.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)) return;
+  el.dataset.sig = sig;
+  build(el);
+}
+const jobName = (job) => (JOBS[job] || [job || "Working", "this takes a moment"]);
+function copyText(text, what) {
+  const ok = () => toast(`${what} copied`);
+  const fallback = () => {
+    const t = document.createElement("textarea");
+    t.value = text; document.body.appendChild(t); t.select();
+    try { document.execCommand("copy"); ok(); } catch (e) { toast("Could not copy", "bad"); }
+    t.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, fallback);
+  else fallback();
+}
+function ytId(url) {
+  const m = /(?:youtu\.be\/|[?&]v=|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/.exec(url || "");
+  return m ? m[1] : null;
+}
+
+// ---------------------------------------------------------------- recording view
+function setRTab(name) {
+  rtab = name;
+  for (const t of ["games", "matches"]) {
+    $("rtab-" + t).classList.toggle("hidden", t !== name);
+    $("rtb-" + t).classList.toggle("on", t === name);
+    $("rtb-" + t).setAttribute("aria-selected", t === name);
+  }
+}
+let newSel = null;  // the games ticked in the "New match" form (null: all included, until touched)
+async function openRec(r) {
+  mode = "rec"; rid = r; cur = r; mid = null; recData = null; matchData = null; rtab = null; newSel = null;
+  resetCourt();
+  for (const k of ["r-find", "r-setups", "r-timeline", "r-games", "r-short", "r-matches", "nm-games"]) {
+    $(k).dataset.sig = ""; $(k).innerHTML = "";
+  }
+  $("ag-start").value = ""; $("ag-end").value = ""; $("ag-setup").dataset.sig = ""; $("ag-setup").dataset.touched = "";
+  $("nm-name").value = "";
+  showOnly("rview");
+  await refreshRec(true);
+  refreshList();
+}
+async function refreshRec(force = false) {
+  if (mode !== "rec") return;
+  const id = rid, tok = rt;
+  let r;
+  try { r = await api(`/api/recordings/${id}`); }
+  catch (e) {
+    if (tok !== rt) return;
+    if (e.status === 404) { toast(e.message, "bad"); location.hash = ""; }
+    else pollError(e, tok, () => refreshRec());
+    return;
+  }
+  if (tok !== rt) return;
+  pollFails = 0;
+  recData = r;
+  const busy = recLocked(r);
+  uiLock = busy;
+  $("rlock").classList.toggle("hidden", !busy); $("rlock").textContent = LOCK_TEXT;
+  $("rtitle").textContent = `#${r.number}  ${recTitle(r)}`;
+  $("rstate").textContent = r.status.state; $("rstate").className = "state " + r.status.state;
+  $("rlog").href = logUrl(id);
+  $("rinfo").textContent = (r.video ? `${r.video.width}x${r.video.height}, ${hms(r.video.duration_s)}, ` +
+      `${r.video.fps_measured.toFixed(1)} fps` + (r.url ? ` - from ${r.url}` : "")
+    : busyState(r.status) ? (r.status.job === "download" ? "downloading from YouTube..." : "reading the video...")
+    : "no video yet") + ` · uploaded ${when(r.created)}`;
+  fillBanner($("rbanner"), r.status, id, jobName(r.status.job));
+  renderRecGames(r, force);
+  renderRecMatches(r, force);
+  if (rtab === null) {
+    const proc = new Set(r.games.filter((g) => g.processed).map((g) => g.n));
+    setRTab(r.matches.some((m) => m.games.some((n) => proc.has(n))) ? "matches" : "games");
+  }
+  clearTimeout(timer);
+  if (busy) timer = setTimeout(() => { refreshRec(); refreshList(); }, 3000);  // only while a job runs
+}
+
+function renderRecGames(r, force) {
+  const rbusy = recLocked(r), setups = r.setups ? r.setups.setups : [], dur = r.video ? r.video.duration_s : 0;
+  $("ag-add").disabled = rbusy;
+  const has = !!r.video;
+  // while the video is read
+  const rd = $("r-reading");
+  rd.classList.toggle("hidden", has);
+  if (!has) {
+    const st = r.status.state, dl = r.status.job === "download";
+    rd.innerHTML = st === "failed" || st === "cancelled"
+      ? `<b>The video could not be read.</b> <a href="${logUrl(rid)}" target="_blank">See the log</a>`
+      : `<span class="spin"></span> <b>${dl ? "Downloading from YouTube…" : "Reading the video…"}</b> <span class="muted">usually under a minute</span>`;
+  }
+  $("r-add").classList.toggle("hidden", !has);
+  for (const k of ["r-find", "r-setups", "r-timeline", "r-games", "r-short"]) $(k).classList.toggle("hidden", !has);
+  if (!has) return;
+
+  // "Find the games in this video"
+  put($("r-find"), `${r.long}|${setups.length}|${rbusy}`, (el) => {
+    el.innerHTML = "";
+    if (setups.length || !r.long) return;
+    el.innerHTML = `<div class="card"><h2 style="font-size:17px">Find the games in this video</h2>` +
+      `<div class="muted">This is a long video. The app looks through it for the places the camera stood, you check the court of ` +
+      `each place once, and it then finds the games in them.</div>` +
+      `<ol class="flow"><li>Find camera setups</li><li>Check each setup's court</li><li>Find games</li></ol>` +
+      `<div class="row"><button class="primary" id="btnfind"${rbusy ? " disabled" : ""}>Find camera setups</button></div></div>`;
+    $("btnfind").onclick = async () => { if (await findSetups(rid, dur)) refreshRec(true); };
+  }, force);
+  // a short video: a small link to do the same
+  put($("r-short"), `${r.long}|${setups.length}|${rbusy}|${r.games.length}`, (el) => {
+    el.innerHTML = "";
+    const show = !r.long && !setups.length && !rbusy;
+    el.classList.toggle("hidden", !show);
+    if (!show) return;
+    el.innerHTML = `<button class="linkbtn" id="findlink">This video has several games? Find them</button>`;
+    $("findlink").onclick = async () => { if (await findSetups(rid, dur)) refreshRec(true); };
+  }, force);
+
+  renderSetups(r, setups, rbusy, force);
+  const games = r.games;
+  // timeline
+  put($("r-timeline"), JSON.stringify([dur, games.map((g) => [g.n, g.start_s, g.end_s, g.include]),
+                                        setups.map((x) => [x.id, x.spans])]), (el) => {
+    el.innerHTML = "";
+    if (!games.length || !dur) return;
+    const pc = (t) => (Math.min(Math.max(t / dur, 0), 1) * 100).toFixed(3);
+    let h = `<h3>Timeline</h3><div class="timeline" role="group" aria-label="Setups and games along the video">`;
+    setups.forEach((x, i) => x.spans.forEach(([a, b], j) => {
+      h += `<div class="tl-setup${i % 2 ? " alt" : ""}" style="left:${pc(a)}%;width:${pc(b) - pc(a)}%" ` +
+           `title="Camera setup ${x.id}: ${hms(a)}-${hms(b)}">${j === 0 ? `<span>S${x.id}</span>` : ""}</div>`;
+    }));
+    for (const g of games)
+      h += `<button class="tl-game${g.include ? "" : " off"}" data-n="${g.n}" style="left:${pc(g.start_s)}%;width:${pc(g.end_s) - pc(g.start_s)}%" ` +
+           `title="Game ${g.n}: ${hms(g.start_s)}-${hms(g.end_s)} (${g.include ? "included" : "excluded"})" ` +
+           `aria-label="Game ${g.n}, ${hms(g.start_s)} to ${hms(g.end_s)}, ${g.include ? "included" : "excluded"}"></button>`;
+    h += `</div><div class="tl-axis"><span>0:00:00</span><span>${hms(dur)}</span></div><div class="muted">Green: included games. Grey: excluded. Shaded: camera setups.</div>`;
+    el.innerHTML = h;
+    for (const b of el.querySelectorAll(".tl-game")) b.onclick = () => {
+      const c = $("gcard-" + b.dataset.n);
+      if (!c) return;
+      c.scrollIntoView({behavior: "smooth", block: "center"});
+      c.classList.add("flash"); setTimeout(() => c.classList.remove("flash"), 1400);
+    };
+  }, force);
+  // game cards
+  const sig = JSON.stringify(games.map((g) => [g.n, g.start_s, g.end_s, g.match_type, g.include, g.label, g.setup, g.thumb,
+    g.calibrated, g.processed, g.stale, g.roster, g.status.state, g.status.step, rbusy]));
+  put($("r-games"), sig, (el) => {
+    if (!games.length) {
+      el.innerHTML = `<div class="card muted">No games yet. ${r.long ? "Find the games above, or" : "You can"} add one by hand below.</div>`;
+      return;
+    }
+    el.innerHTML = `<h3>Games</h3><div class="cards wide">${games.map((g) => gameCard(g, rbusy)).join("")}</div>`;
+  }, force);
+  // the "Add a game" setup list
+  const as = $("ag-setup"), asig = setups.map((x) => x.id).join(",");
+  $("ag-setup-wrap").classList.toggle("hidden", !setups.length);
+  if (as.dataset.sig !== asig) {
+    const keep = as.value;
+    as.innerHTML = `<option value="">None</option>` + setups.map((x) => `<option value="${x.id}">Setup ${x.id}</option>`).join("");
+    as.value = setups.some((x) => String(x.id) === keep) ? keep : "";
+    as.dataset.sig = asig;
+  }
+}
+
+function renderSetups(r, setups, rbusy, force) {
+  const sig = JSON.stringify([setups.map((x) => [x.id, x.calibrated, x.thumb, x.spans, x.seconds]), rbusy]);
+  put($("r-setups"), sig, (el) => {
+    el.innerHTML = "";
+    if (!setups.length) return;
+    let h = `<h3>Camera setups</h3><div class="muted">Check the court of each setup once. Then find the games.</div><div class="cards">`;
+    for (const x of setups) {
+      const spans = x.spans.slice(0, 3).map(([a, b]) => `${hms(a)}-${hms(b)}`).join(", ") +
+        (x.spans.length > 3 ? ` and ${x.spans.length - 3} more` : "");
+      h += `<div class="gcard">` +
+        (x.thumb ? `<img src="/api/matches/${rid}/setups/${x.id}/thumb" alt="Camera setup ${x.id}" loading="lazy">` : "") +
+        `<div class="grow"><div><b>Setup ${x.id}</b> ${x.calibrated ? '<span class="state ok">court checked</span>' : '<span class="state warn">court not checked</span>'}</div>` +
+        `<div class="muted">${hms(x.seconds)} in total: ${spans}</div></div>` +
+        `<button data-setup="${x.id}"${rbusy ? " disabled" : ""}>${x.calibrated ? "Check again" : "Check court"}</button></div>`;
+    }
+    h += `</div><div class="row"><button class="primary" id="btnsplit"${rbusy || !setups.some((x) => x.calibrated) ? " disabled" : ""}>Find games</button>` +
+      `<span class="muted">${setups.some((x) => x.calibrated) ? "Looks for the games in the setups whose court is checked." : "Check the court of at least one setup first."}</span></div>`;
+    el.innerHTML = h;
+    for (const b of el.querySelectorAll("[data-setup]")) b.onclick = () => {
+      const x = recData.setups.setups.find((s) => String(s.id) === b.dataset.setup);
+      if (x) checkSetup(x);
+    };
+    $("btnsplit").onclick = async () => {
+      const cur_setups = recData.setups ? recData.setups.setups : [];
+      if (await findGames(rid, checkedSeconds(cur_setups), " Games you already processed or added by hand are kept; the other found games are replaced.")) refreshRec(true);
+    };
+  }, force);
+}
+
+function gameCard(g, lock) {
+  const [chip, cls] = gameChip(g);
+  const names = (g.roster || []).length ? `<div class="muted">Players: ${g.roster.map(esc).join(", ")}</div>` : "";
+  const dis = lock || busyState(g.status) ? " disabled" : "";
+  return `<div class="gcard${g.include ? "" : " excluded"}" id="gcard-${g.n}" data-n="${g.n}">` +
+    (g.thumb ? `<img src="/api/matches/${rid}/games/${g.n}/thumb" alt="Game ${g.n}" loading="lazy">` : "") +
+    `<div class="ghead"><b>Game ${g.n}</b><span class="state ${cls}" title="${esc(g.status.step || "")}">${esc(chip)}</span></div>` +
+    `<input type="text" class="glabel" data-f="label" value="${esc(g.label || "")}" placeholder="Label (optional)" aria-label="Label of game ${g.n}" autocomplete="off"${dis}>` +
+    `<div class="times"><input type="text" class="tin" data-f="start_s" value="${hms(g.start_s)}" title="${g.start_s.toFixed(1)} s" aria-label="Start of game ${g.n}" autocomplete="off"${dis}>` +
+    `<span>-</span><input type="text" class="tin" data-f="end_s" value="${hms(g.end_s)}" title="${g.end_s.toFixed(1)} s" aria-label="End of game ${g.n}" autocomplete="off"${dis}></div>` +
+    `<div class="row" style="margin:0"><select data-f="match_type" aria-label="Type of game ${g.n}"${dis}>` +
+    `<option value="singles"${g.match_type === "singles" ? " selected" : ""}>Singles</option>` +
+    `<option value="doubles"${g.match_type === "doubles" ? " selected" : ""}>Doubles</option></select>` +
+    `<label><input type="checkbox" data-f="include"${g.include ? " checked" : ""}${dis}> Include</label>` +
+    (g.setup != null ? `<span class="muted">Setup ${g.setup}</span>` : "") + `</div>` + names +
+    `<div class="btns"><button data-act="open">Open</button><button data-act="remove"${dis}>Remove</button></div></div>`;
+}
+// edits: only the changed field is sent
+async function editGame(n, body) {
+  try { await post(`/api/recordings/${rid}/games/${n}`, body); }
+  catch (e) { toast(e.message, "bad"); }
+  await refreshRec(true);
+}
+$("r-games").addEventListener("change", (e) => {
+  const t = e.target, card = t.closest(".gcard"), f = t.dataset.f;
+  if (!card || !f) return;
+  const n = +card.dataset.n;
+  if (f === "include") editGame(n, {include: t.checked});
+  else if (f === "match_type") editGame(n, {match_type: t.value});
+  else if (f === "label") { if (t.value !== t.defaultValue) editGame(n, {label: t.value}); }
+  else if (t.value === t.defaultValue) return;  // times: untouched
+  else {
+    const v = parseTime(t.value);
+    if (isNaN(v)) { toast("Type a time as h:mm:ss, m:ss or seconds", "bad"); t.value = t.defaultValue; return; }
+    editGame(n, {[f]: v});
+  }
+});
+$("r-games").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type === "text") e.target.blur(); });
+$("r-games").addEventListener("focusout", () => { setTimeout(() => { if (mode === "rec") refreshRec(); }, 150); });  // apply a skipped refresh
+$("r-games").addEventListener("click", async (e) => {
+  const b = e.target.closest("button[data-act]");
+  if (!b) return;
+  const n = +b.closest(".gcard").dataset.n;
+  if (b.dataset.act === "open") { location.hash = `#/g/${rid}.g${n}`; return; }
+  const g = recData.games.find((x) => x.n === n);
+  if (!await confirmBox(`Remove game ${n}?`, `<p>Game ${n} (${hms(g.start_s)}-${hms(g.end_s)}) leaves the list and any matches it is in. ` +
+      `${g.processed ? "Its processed results are deleted. " : ""}The video itself is not touched.</p>`, "Remove game", {danger: true})) return;
+  try { await api(`/api/recordings/${rid}/games/${n}`, {method: "DELETE"}); toast(`Game ${n} removed`); }
+  catch (er) { toast(er.message, "bad"); }
+  refreshRec(true);
+});
+// Add a game by hand
+$("ag-setup").onchange = () => { $("ag-setup").dataset.touched = "1"; };
+$("ag-start").onchange = () => {  // suggest the camera setup that covers the start time
+  const t = parseTime($("ag-start").value), st = recData && recData.setups ? recData.setups.setups : [];
+  if (isNaN(t) || $("ag-setup").dataset.touched) return;
+  const x = st.find((s) => s.spans.some(([a, b]) => t >= a && t <= b));
+  $("ag-setup").value = x ? String(x.id) : "";
+};
+$("ag-add").onclick = async () => {
+  const a = parseTime($("ag-start").value), b = parseTime($("ag-end").value);
+  if (isNaN(a) || isNaN(b)) { toast("Type the start and end as h:mm:ss, m:ss or seconds", "bad"); return; }
+  const body = {start_s: a, end_s: b, match_type: $("ag-type").value};
+  if ($("ag-setup").value) body.setup = +$("ag-setup").value;
+  try {
+    const g = await post(`/api/recordings/${rid}/games`, body);
+    toast(`Game ${g.n} added`);
+    $("ag-start").value = ""; $("ag-end").value = ""; $("ag-setup").dataset.touched = "";
+  } catch (e) { toast(e.message, "bad"); return; }
+  refreshRec(true);
+};
+
+// Matches tab
+function renderRecMatches(r, force) {
+  const byN = Object.fromEntries(r.games.map((g) => [g.n, g]));
+  const chips = (ns) => ns.map((n) => {
+    const g = byN[n];
+    if (!g) return "";
+    const [t, cls] = gameChip(g);
+    return `<a class="state ${cls}" href="#/g/${rid}.g${n}" title="${esc(t)}${g.include ? "" : " - excluded"}" style="text-decoration:none${g.include ? "" : ";opacity:.55"}">Game ${n}</a>`;
+  }).join("");
+  put($("r-matches"), JSON.stringify([r.matches.map((m) => [m.id, m.name, m.games, m.status.state, m.status.step, m.files, m.youtube_url, m.local_deleted]),
+      r.games.map((g) => [g.n, g.include, g.processed, g.stale, g.calibrated, g.status.state])]), (el) => {
+    el.innerHTML = r.matches.length ? "" : `<div class="card muted" style="grid-column:1/-1">No matches yet. Create one below.</div>`;
+    for (const m of r.matches) {
+      const st = m.status.state, vid = m.files.includes("match.mp4") && !m.local_deleted;
+      const d = document.createElement("div");
+      d.className = "card";
+      d.innerHTML = `<div class="ghead" style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap"><b>${esc(m.name)}</b>` +
+        `<span class="state ${esc(st)}">${esc(pillText(st))}</span></div>` +
+        `<div class="chips" style="margin:8px 0">${chips(m.games) || '<span class="muted">no games</span>'}</div>` +
+        `<div class="muted">${vid ? "Match video ready" : m.local_deleted ? "Video deleted from this app" : "No match video yet"}` +
+        `${m.youtube_url ? ` · <a href="${esc(m.youtube_url)}" target="_blank" rel="noopener">on YouTube</a>` : ""}` +
+        `${busyState(m.status) && m.status.step ? ` · ${esc(m.status.step)}` : ""}</div>` +
+        `<div class="row"><a href="#/r/${rid}/m/${esc(m.id)}"><button class="primary">Open</button></a></div>`;
+      el.appendChild(d);
+    }
+  }, force);
+  // the New match form: tick the included games
+  const inc = r.games.filter((g) => g.include);
+  if (newSel === null) { if (inc.length) newSel = new Set(inc.map((g) => g.n)); }
+  else newSel = new Set([...newSel].filter((n) => inc.some((g) => g.n === n)));  // games since excluded or removed
+  put($("nm-games"), JSON.stringify(inc.map((g) => g.n)), (el) => {
+    el.innerHTML = inc.length ? inc.map((g) => `<label><input type="checkbox" value="${g.n}"${newSel && newSel.has(g.n) ? " checked" : ""}> ` +
+        `Game ${g.n} <span class="muted">${hms(g.start_s)}</span></label>`).join("")
+      : `<span class="muted">No included games yet.</span>`;
+  }, force);
+  nmUpdate();
+}
+function nmUpdate() { $("nm-create").disabled = uiLock || !newSel || !newSel.size; }
+$("nm-games").addEventListener("change", (e) => {
+  if (!newSel) newSel = new Set();
+  const n = +e.target.value;
+  if (e.target.checked) newSel.add(n); else newSel.delete(n);
+  nmUpdate();
+});
+$("nm-create").onclick = async () => {
+  const games = [...(newSel || [])].filter((n) => recData && recData.games.some((g) => g.n === n && g.include)).sort((a, b) => a - b);
+  const name = $("nm-name").value.trim();
+  if (!games.length) { nmUpdate(); return; }
+  try {
+    const m = await post(`/api/recordings/${rid}/matches`, {name: name || null, games});
+    toast(`${m.name} created`, "ok", {href: `#/r/${rid}/m/${m.id}`, text: "Open it"});
+    $("nm-name").value = "";
+  } catch (e) { toast(e.message, "bad"); return; }
+  refreshRec(true);
+};
+$("rdel").onclick = async () => {
+  $("rmenu").open = false;
+  if (!await confirmBox("Delete this recording?", `<p><b>${esc(recData ? recTitle(recData) : rid)}</b>: the uploaded video, its games, ` +
+      `matches and all results are removed for good.</p>`, "Delete recording", {danger: true})) return;
+  try { await api(`/api/matches/${rid}`, {method: "DELETE"}); }
+  catch (e) { toast(e.message, "bad"); return; }
+  toast("Recording deleted"); refreshList(); location.hash = "";
+};
+
+// ---------------------------------------------------------------- match view
+const STAT_LABELS = [["score", "Score"], ["rally_length", "Rally length (touch counter)"], ["winning_shots", "Winning shots"],
+  ["smash_speed", "Smash speed"], ["movement", "Movement (distance run)"], ["heatmap", "Heatmap (a card after each game)"],
+  ["markers", "Player and shuttle markers"], ["trim_gaps", "Cut the pauses between rallies"]];
+let settingsSnap = "";
+async function openMatch(r, m) {
+  mode = "match"; rid = r; mid = m; cur = r; recData = null; matchData = null;
+  resetCourt();
+  $("msettings").dataset.key = ""; $("mvideobox").dataset.key = ""; $("mvideobox").innerHTML = "";
+  for (const k of ["mstatsbody", "mchapters"]) { $(k).dataset.sig = ""; $(k).innerHTML = ""; }
+  $("yt-url").dataset.key = ""; $("yt-del").checked = false; $("yt-title").value = ""; $("yt-desc").value = "";
+  showOnly("mview");
+  await refreshMatch();
+  refreshList();
+}
+async function refreshMatch() {
+  if (mode !== "match") return;
+  const tok = rt, r = rid, m = mid;
+  let rec, md;
+  try { [rec, md] = await Promise.all([api(`/api/recordings/${r}`), api(`/api/recordings/${r}/matches/${m}`)]); }
+  catch (e) {
+    if (tok !== rt) return;
+    if (e.status === 404) { toast(e.message, "bad"); location.hash = recData ? `#/r/${r}` : ""; }
+    else pollError(e, tok, () => refreshMatch());
+    return;
+  }
+  if (tok !== rt) return;
+  pollFails = 0;
+  recData = rec; matchData = md;
+  const id = `${r}.${m}`, st = md.status;
+  const included = md.games.filter((g) => g.include);
+  const busy = recLocked(rec);
+  uiLock = busy;
+  $("mlock").classList.toggle("hidden", !busy); $("mlock").textContent = LOCK_TEXT;
+  $("ms-save").disabled = busy; $("mdel").disabled = busy;
+  ytSaveUpdate();
+  $("mcrumb").innerHTML = `&lsaquo; <a href="#/r/${esc(r)}">${esc(recTitle(rec))}</a> / ${esc(md.name)}`;
+  $("mtitle").textContent = md.name;
+  $("mstate").textContent = st.state; $("mstate").className = "state " + st.state;
+  $("minfo").textContent = `${plural(included.length, "included game")} of ${md.games.length}`;
+  $("mlog").href = logUrl(id);
+  fillBanner($("mbanner"), st, id, [st.job === "render" ? "Making the match video" : st.job === "process" ? "Processing the match" : jobName(st.job)[0],
+    "games are processed one after the other, then the video is made"]);
+  // settings: filled once per match (and after Save), never while the user is editing them
+  if ($("msettings").dataset.key !== `${r}/${m}`) { $("msettings").dataset.key = `${r}/${m}`; fillSettings(md, rec); $("msettings").open = !md.files.includes("match.mp4"); }
+  renderAction(md, included, busy);
+  renderOutput(md);
+  renderMatchStats(md);
+  renderYoutube(md);
+  clearTimeout(timer);
+  if (busy) timer = setTimeout(() => { refreshMatch(); refreshList(); }, 3000);  // only while a job runs
+}
+
+function fillSettings(md, rec) {
+  $("ms-name").value = md.name;
+  const inMatch = new Set(md.games.map((g) => g.n));
+  $("ms-games").innerHTML = rec.games.map((g) =>
+    `<label class="${g.include ? "" : "dis"}"><input type="checkbox" value="${g.n}"${inMatch.has(g.n) ? " checked" : ""}${g.include ? "" : " disabled"}> ` +
+    `Game ${g.n}${g.label ? " - " + esc(g.label) : ""} <span class="muted">${hms(g.start_s)}</span>` +
+    `${g.include ? "" : ' <span class="muted">excluded in Games</span>'}</label>`).join("") || '<span class="muted">No games.</span>';
+  $("ms-stats").innerHTML = STAT_LABELS.map(([k, lab]) =>
+    `<label><input type="checkbox" data-stat="${k}"${md.stats[k] ? " checked" : ""}> ${esc(lab)}</label>`).join("");
+  $("ms-tb").value = md.stats.trim_before_s ?? 1; $("ms-ta").value = md.stats.trim_after_s ?? 1;
+  settingsSnap = JSON.stringify(readSettings());
+  $("ms-msg").textContent = "";
+}
+function readSettings() {
+  const stats = {};
+  for (const c of $("ms-stats").querySelectorAll("[data-stat]")) stats[c.dataset.stat] = c.checked;
+  stats.trim_before_s = parseFloat($("ms-tb").value) || 0; stats.trim_after_s = parseFloat($("ms-ta").value) || 0;
+  const games = [...$("ms-games").querySelectorAll("input:checked")].map((c) => +c.value).sort((a, b) => a - b);
+  return {name: $("ms-name").value.trim(), games, stats};
+}
+async function saveSettings() {
+  const body = readSettings();
+  if (!body.name) delete body.name;
+  try {
+    const md = await post(`/api/recordings/${rid}/matches/${mid}`, body);
+    matchData = md; fillSettings(md, recData);
+    $("ms-msg").textContent = "saved";
+    return true;
+  } catch (e) { $("ms-msg").textContent = e.message; toast(e.message, "bad"); return false; }
+}
+$("ms-save").onclick = async () => { if (await saveSettings()) { toast("Match settings saved"); refreshMatch(); } };
+
+function renderAction(md, included, busy) {
+  const todo = included.filter((g) => !g.processed || g.stale);
+  const proc = todo.length > 0;
+  $("mgames").innerHTML = included.map((g) => {
+    const [t, cls] = gameChip(g);
+    return `<a class="state ${cls}" href="#/g/${rid}.g${g.n}" style="text-decoration:none">Game ${g.n}: ${esc(t)}</a>`;
+  }).join("");
+  const nocourt = included.filter((g) => !g.calibrated);
+  $("mnote").innerHTML = !included.length ? "This match has no included games: tick one in Settings, or include a game in the Games tab."
+    : nocourt.length ? `Check the court of ${nocourt.map((g) => `<a href="#/g/${rid}.g${g.n}">game ${g.n}</a>`).join(", ")} first (Set up &rsaquo; Court).` : "";
+  const hasVideo = md.files.includes("match.mp4");
+  $("mgo").textContent = proc ? "Process match" : "Make the match video";
+  $("mgo").disabled = busy || !included.length;
+  $("mgohint").textContent = proc ? `Processes ${plural(todo.length, "game")} (${todo.map((g) => g.n).join(", ")}), then makes the match video.`
+    : hasVideo ? "Draws the video again with the settings above." : "All games are processed: only the video is left to make.";
+}
+$("mgo").onclick = async () => {
+  if (!matchData) return;
+  const included = matchData.games.filter((g) => g.include), proc = included.some((g) => !g.processed || g.stale);
+  let est;
+  try { est = await api(`/api/recordings/${rid}/matches/${mid}/estimate`); } catch (e) { toast(e.message, "bad"); return; }
+  const parts = [];
+  if (est.games_to_process.length) parts.push(`<p>Games to process: <b>${est.games_to_process.join(", ")}</b> - ${fmtDur(est.process_s)}.</p>` +
+      `<p>Then the match video - ${fmtDur(est.render_s)}.</p><p class="est"><b>Total ${fmtDur(est.total_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
+  else parts.push(`<p>Make the match video - <b>${fmtDur(est.render_s)}</b> <span class="muted">(${basisText(est.basis)})</span></p>`);
+  parts.push(`<p class="muted">You can leave this page: the progress shows at the top of the match.</p>`);
+  if (!await confirmBox(proc ? "Process the match?" : "Make the match video?", parts.join(""), proc ? "Process match" : "Make the match video")) return;
+  if (JSON.stringify(readSettings()) !== settingsSnap && !await saveSettings()) return;  // use what is on screen
+  try { await post(`/api/recordings/${rid}/matches/${mid}/${proc ? "process" : "render"}`); toast(proc ? "Processing the match" : "Making the match video"); }
+  catch (e) { jobError(e); return; }
+  refreshMatch();
+};
+
+function renderOutput(md) {
+  const box = $("mvideobox"), hasVideo = md.files.includes("match.mp4") && !md.local_deleted;
+  const key = `${rid}/${mid}/${hasVideo}/${md.local_deleted}/${md.youtube_url || ""}/${busyState(md.status) ? "busy" : md.status.updated}`;
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    const id = ytId(md.youtube_url);
+    box.innerHTML = (hasVideo ? `<video id="mvideo" class="mvideo" controls preload="metadata" src="/api/recordings/${rid}/matches/${mid}/files/match.mp4?v=${md.status.updated || 0}"></video>`
+      : md.local_deleted ? `<div class="muted">This app's copy of the video was deleted to save space. The statistics stay.</div>`
+      : `<div class="muted">The match video has not been made yet. Press Process match or Make the match video above.</div>`) +
+      (md.youtube_url ? (id ? `<div class="muted" style="margin-top:10px">On YouTube: <a href="${esc(md.youtube_url)}" target="_blank" rel="noopener">${esc(md.youtube_url)}</a></div>` +
+        `<iframe id="ytframe" class="ytframe" src="https://www.youtube-nocookie.com/embed/${id}" title="The match on YouTube" ` +
+        `allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`
+        : `<div style="margin-top:10px"><a href="${esc(md.youtube_url)}" target="_blank" rel="noopener">Watch on YouTube</a></div>`) : "");
+  }
+  const ch = (md.youtube && md.youtube.chapters) || [];
+  put($("mchapters"), JSON.stringify(ch) + hasVideo + (md.youtube_url || ""), (el) => {
+    el.innerHTML = ch.length ? `<div class="muted" style="margin-top:10px">Chapters</div>` +
+      ch.map((c) => `<button data-t="${c.t}"><b>${esc(hmsShort(c.t))}</b> ${esc(c.label)}</button>`).join("") : "";
+    for (const b of el.querySelectorAll("button")) b.onclick = () => {
+      const t = +b.dataset.t, v = $("mvideo"), f = $("ytframe");
+      if (v) { v.currentTime = t; v.play().catch(() => {}); v.scrollIntoView({behavior: "smooth", block: "nearest"}); }
+      else if (f) { f.src = `https://www.youtube-nocookie.com/embed/${ytId(md.youtube_url)}?start=${Math.floor(t)}&autoplay=1`; f.scrollIntoView({behavior: "smooth", block: "nearest"}); }
+    };
+  });
+}
+const hmsShort = (t) => { t = Math.round(t); const p = (x) => String(x).padStart(2, "0");
+  return t >= 3600 ? hms(t) : `${Math.floor(t / 60)}:${p(t % 60)}`; };
+
+function renderMatchStats(md) {
+  const ms = md.match_stats;
+  put($("mstatsbody"), JSON.stringify(ms) + rid, (el) => {
+    if (!ms) { el.innerHTML = `<div class="muted">No statistics yet. They appear after the match is processed and its video is made.</div>`; return; }
+    const num = (x, d = 0) => (typeof x === "number" ? x.toFixed(d) : "-");
+    const touches = (x) => (x && typeof x === "object" ? x.touches : x);
+    const games = (ms.games || []).map((g) => `<tr><td>Game ${g.n}${g.label ? " - " + esc(g.label) : ""}</td>` +
+      `<td>${g.score ? `${g.score.near} – ${g.score.far}` : "-"}</td><td>${esc(g.winner_side || "-")}</td><td>${g.rallies ?? "-"}</td>` +
+      `<td>${touches(g.longest_rally) ?? "-"}${touches(g.longest_rally) != null ? " touches" : ""}</td>` +
+      `<td><a href="#/g/${rid}.g${g.n}">Open game</a></td></tr>`).join("");
+    const pl = Object.entries(ms.players || {});
+    const players = pl.map(([name, p]) => `<tr><td>${esc(name)}</td><td>${p.games ?? "-"}</td><td>${p.games_won ?? "-"}</td>` +
+      `<td>${num(p.distance_m)} m</td><td>${p.winning_shots ?? "-"}</td><td>${p.smashes ?? "-"}</td>` +
+      `<td>${p.fastest_smash_kmh_est != null ? "~" + num(p.fastest_smash_kmh_est) + " km/h" : "-"}</td></tr>`).join("");
+    const t = ms.totals || {};
+    el.innerHTML = `<div class="tablewrap"><table><tr><th>Game</th><th title="Score, near – far">Score near–far</th><th>Winner side</th><th>Rallies</th><th>Longest rally</th><th></th></tr>` +
+      (games || `<tr><td colspan="6" class="muted">No games.</td></tr>`) + `</table></div>` +
+      (t.rallies != null ? `<div class="muted" style="margin-top:6px">${t.rallies} rallies in total` +
+        `${t.longest_rally ? `, longest ${t.longest_rally.touches} touches (game ${t.longest_rally.n})` : ""}.</div>` : "") +
+      `<h3 style="font-size:15px;margin:16px 0 6px">Players</h3>` +
+      (pl.length ? `<div class="tablewrap"><table><tr><th>Player</th><th>Games</th><th>Games won</th><th>Distance</th><th>Winning shots</th><th>Smashes</th><th>Fastest smash</th></tr>${players}</table></div>`
+        : `<div class="muted">Name the players in each game (Set up &rsaquo; Players) to get totals per player.</div>`) +
+      `<div class="row"><a href="/api/recordings/${rid}/matches/${mid}/files/match_stats.json" download="match_stats.json">Download match_stats.json</a></div>`;
+  });
+}
+
+function renderYoutube(md) {
+  const yt = md.youtube, hasVideo = md.files.includes("match.mp4") && !md.local_deleted;
+  $("ytgate").classList.toggle("hidden", !!yt);
+  $("ytbody").classList.toggle("hidden", !yt);
+  if (!yt) return;
+  const k = JSON.stringify(yt);
+  if ($("yt-title").dataset.k !== k) { $("yt-title").dataset.k = k; $("yt-title").value = yt.title || ""; $("yt-desc").value = yt.description || ""; }
+  const dl = $("yt-dl");
+  dl.classList.toggle("hidden", !hasVideo);
+  dl.href = `/api/recordings/${rid}/matches/${mid}/files/match.mp4`;
+  dl.download = `${(yt.title || "match").replace(/[^\w.-]+/g, "_")}.mp4`;
+  const u = $("yt-url");
+  if (u.dataset.key !== `${rid}/${mid}/${md.youtube_url || ""}` && document.activeElement !== u) {
+    u.dataset.key = `${rid}/${mid}/${md.youtube_url || ""}`; u.value = md.youtube_url || "";
+  }
+  $("yt-del").closest(".row").classList.toggle("hidden", md.local_deleted);
+}
+// saving the link with "delete the copies" changes the recording: locked while a job runs
+function ytSaveUpdate() { $("yt-save").disabled = uiLock && $("yt-del").checked; }
+$("yt-del").onchange = ytSaveUpdate;
+$("yt-copy-title").onclick = () => copyText($("yt-title").value, "Title");
+$("yt-copy-desc").onclick = () => copyText($("yt-desc").value, "Description");
+$("yt-save").onclick = async () => {
+  const url = $("yt-url").value.trim(), del = $("yt-del").checked;
+  if (!url) { toast("Paste the YouTube link first", "bad"); return; }
+  if (del && !await confirmBox("Delete the app's copies?",
+      `<p>The match video and the overlay and smash videos of its games are deleted from this app. The statistics stay. ` +
+      `Make sure the video is on YouTube first: the video cannot be made again without processing.</p>`, "Delete the copies", {danger: true})) return;
+  try {
+    await post(`/api/recordings/${rid}/matches/${mid}/youtube`, {url, delete_local: del});
+    toast(del ? "Link saved, copies deleted" : "Link saved");
+    $("yt-del").checked = false; $("yt-url").dataset.key = "";
+  } catch (e) { toast(e.message, "bad"); return; }
+  $("mvideobox").dataset.key = "";
+  refreshMatch();
+};
+$("mdel").onclick = async () => {
+  $("mmenu").open = false;
+  if (!await confirmBox("Delete this match?", `<p><b>${esc(matchData ? matchData.name : mid)}</b>: its video and statistics are removed. ` +
+      `The games and their results stay.</p>`, "Delete match", {danger: true})) return;
+  try { await api(`/api/recordings/${rid}/matches/${mid}`, {method: "DELETE"}); }
+  catch (e) { toast(e.message, "bad"); return; }
+  toast("Match deleted"); location.hash = `#/r/${rid}`;
+};
+
+// ---------------------------------------------------------------- New video dialog
+const dlg = $("newdlg");
+$("newmatch").onclick = () => { $("upmsg").textContent = ""; $("upmsg").className = "msg muted"; dlg.showModal(); };
+$("dlgclose").onclick = () => dlg.close();
+dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
+const dlgMsg = (txt, bad) => { $("upmsg").textContent = txt; $("upmsg").className = "msg " + (bad ? "bad" : "muted"); };
+const picked = () => { const f = $("file").files[0]; $("fname").textContent = f ? f.name : "mp4, mov, mkv or webm"; };
+$("file").onchange = picked;
+const drop = $("drop");
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = (e) => {
+  e.preventDefault(); drop.classList.remove("over");
+  if (e.dataTransfer.files.length) { $("file").files = e.dataTransfer.files; picked(); }
+};
+$("link").onkeydown = (e) => { if (e.key === "Enter") $("addlink").click(); };
 $("addlink").onclick = async () => {
   const url = $("link").value.trim();
-  if (!url) { $("upmsg").textContent = "paste a YouTube link first"; return; }
+  if (!url) { dlgMsg("Paste a YouTube link first", true); return; }
+  dlgMsg("Adding the link...");
   try {
-    const r = await post("/api/matches/youtube", {url});
-    $("upmsg").textContent = ""; $("link").value = ""; await select(r.id);
-  } catch (e) { $("upmsg").textContent = e.message; }
+    const r = await post("/api/recordings/youtube", {url});
+    dlgMsg(""); $("link").value = ""; dlg.close(); location.hash = `#/r/${r.id}`;
+    toast("Video added: downloading it");
+  } catch (e) { dlgMsg(e.message, true); }
 };
 $("upload").onclick = async () => {
   const f = $("file").files[0];
-  if (!f) { $("upmsg").textContent = "choose a video first"; return; }
-  $("upmsg").textContent = "uploading...";
+  if (!f) { dlgMsg("Choose a video first", true); return; }
+  dlgMsg("Uploading... keep this window open");
+  $("upload").disabled = true;
   const fd = new FormData(); fd.append("video", f);
   try {
-    const r = await api("/api/matches", {method: "POST", body: fd});
-    $("upmsg").textContent = ""; await select(r.id);
-  } catch (e) { $("upmsg").textContent = e.message; }
+    const r = await api("/api/recordings", {method: "POST", body: fd});
+    dlgMsg(""); $("file").value = ""; picked(); dlg.close(); location.hash = `#/r/${r.id}`;
+    toast("Video uploaded");
+  } catch (e) { dlgMsg(e.message, true); }
+  $("upload").disabled = false;
 };
-refreshList();
+
 api("/api/court").then((c) => { COURT = c; active = nextActive(); drawPoints(); });
+route();
 </script>
 </body>
 </html>

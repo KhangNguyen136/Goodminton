@@ -94,3 +94,36 @@ def test_tracknetv3_runs_on_a_few_frames():
     out = tr.track(frames, stk.background(frames))
     assert len(out.x) == len(out.peak) == 10
     assert np.all((out.peak >= 0) & (out.peak <= 1))
+
+
+def test_pick_blob_follows_the_trail_not_the_biggest_blob():
+    ours, other = (100.0, 50.0, 40.0), (400.0, 60.0, 60.0)  # a bigger blob on the next court
+    assert stk.pick_blob([ours, other], None) == (400.0, 60.0)
+    assert stk.pick_blob([ours, other], (96.0, 52.0)) == (100.0, 50.0)
+    tiny = (10.0, 10.0, 5.0)  # a speck is no candidate however near
+    assert stk.pick_blob([tiny, other], (12.0, 12.0)) == (400.0, 60.0)
+    assert stk.pick_blob([], (1.0, 1.0)) is None
+
+
+def test_pick_blob_returns_to_ours_after_taking_the_other_court():
+    other = (400.0, 60.0, 60.0)
+    ours_big = (110.0, 52.0, 90.0)
+    # ours was last seen at x=100; this frame only the other court's blob is there
+    assert stk.pick_blob([other], (100.0, 50.0)) == (400.0, 60.0)
+    # next frame ours is back and larger; the other court's shuttle flew on 70 px (beyond the
+    # gate of 0.08 x 512 = 41 px), so nothing near prev: the largest blob is ours
+    moved_other = (470.0, 60.0, 60.0)
+    assert stk.pick_blob([ours_big, moved_other], (400.0, 60.0)) == (110.0, 52.0)
+    # a blob inside the gate is still followed
+    assert stk.pick_blob([ours_big, (430.0, 60.0, 60.0)], (400.0, 60.0)) == (430.0, 60.0)
+    # more frames since prev widen the gate: 3 frames x 0.08 x 512 = 123 px
+    moved = (190.0, 50.0, 40.0)
+    assert stk.pick_blob([moved, other], (100.0, 50.0), since=1) == (400.0, 60.0)
+    assert stk.pick_blob([moved, other], (100.0, 50.0), since=3) == (190.0, 50.0)
+
+
+def test_locate_all_matches_locate_on_one_blob():
+    hm = np.zeros((stk.HEIGHT, stk.WIDTH), np.float32)
+    hm[40:48, 100:110] = 0.9
+    (x, y, a), = stk.locate_all(hm)
+    assert (x, y) == stk.locate(hm) and a == 80.0

@@ -70,7 +70,11 @@ def render_court_frame(H: np.ndarray, width: int, height: int, rng: np.random.Ge
     # two players moving
     for (x, y), color in zip(player_positions(t, player_offset), PLAYER_COLORS, strict=True):
         foot = geo.project(H, [(x, y)])[0]
-        hgt = 0.16 * height if y < cm.NET_Y else 0.09 * height
+        # a standing 1.75 m player through the clip's own camera (the height gate of the
+        # players stage checks box height against the floor point)
+        a_, b_ = geo.camera_from_homography(H, (width, height)).project3d(
+            [(x, y, 0.0), (x, y, 1.75)])
+        hgt = float(np.linalg.norm(b_ - a_))
         wdt = hgt * 0.35
         cv2.rectangle(img, (int(foot[0] - wdt / 2), int(foot[1] - hgt)), (int(foot[0] + wdt / 2),
                       int(foot[1])), color, -1)

@@ -451,3 +451,27 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     with a low lunge) has no trustworthy speed: the far player's foot point while jumping
     gives 13.4 m of floor distance, and the 3D fit is out of range.
   - The overlay panel shows the match number only (the video time was removed again).
+
+## Improvement plan: tried and not solved yet (Dec 2)
+
+Each item says what was tried and what to try next.
+
+- **Who hit it, from 3D.**
+  - Two tests on the 4 labelled clips, both failed:
+    - The sign of the shuttle's speed along the court, from a free 3D fit of the flight after each hit, was right 41/67 on ShuttleSet 44 (chance).
+    - Fitting the flight twice, once from each side's player to the other's, gave nearly equal errors (e.g. 11.8 px against 11.8 px). At a 1.5x margin it would change nothing; at 1.0x it breaks 16 correct hits to fix 1.
+  - From one camera behind the court, depth along the line of sight is too loose for either test.
+  - What shipped instead: one side "hitting twice" within 0.9 s, with a player of the other side within a wider reach (1 box width to the side) of the later hit, gives that hit to the other side instead of inferring a missed hit between (`HitParams.other_side_s`, `other_side_reach`). Broadcast doubles 82.9 s is fixed. On the labelled clips, touch error went 15 -> 14 and right player 160 -> 161/164. Also requiring the reassigned hit to pass the "toward the other half" direction check for its new side was tried: it lost ShuttleSet 44 at 94.33 s (the shuttle's speed right after a fast smash is too noisy) and fixed nothing, so it is not used.
+  - Next: racket or arm pose keypoints at the hit, or a learned stroke model.
+- **Smash speed has no ground truth.**
+  - Speeds now come from distance and flight time with air drag; on pro footage they are 150-380 km/h, with no near/far bias.
+  - The direct 3D launch fit (`kmh_launch_3d`, kept for comparison) depended on the side and the camera.
+  - Needs a clip with known speeds (a radar or a broadcast speed graphic) to calibrate both.
+- **Club hit recall fell from 0.82 to 0.77** after the player changes for jumps and hidden players (height gate, bystander rules). Not investigated: compare the hits lost on `exclubsingles` before and after.
+- **Game split (`split-games`) was tuned on one video.**
+  - The colour-change threshold (0.45) and the 60 s windows come from the 2-hour club recording only.
+  - A setup the phone returns to after a move gets a new id: it is not matched to the earlier one.
+  - The court proposal failed on 4 of its 7 setups, so their courts need clicking by hand.
+- **Other-court shuttles:** the free-fit tracklet filter drops flights that start well outside the court. A shuttle from the next court that flies inside our court's box in the picture is still kept.
+- **Per-player games won in a deciding game:** stats.py does not handle the change of ends at 11 in a deciding game. The near and far scores there mix both teams, so `winner_side`, and `games_won` in match_stats.json, can be wrong for that game. Fix: detect the change of ends (the players' sides swap between rallies) and split the score there.
+- **Phone video with a variable frame rate:** the overlay is written at the average rate, so the picture drifts against the sound inside a span. match-render stretches each span's audio to its video length, which keeps them in sync. Writing the overlay with the real frame times would remove the drift.

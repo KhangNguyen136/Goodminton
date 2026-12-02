@@ -209,3 +209,87 @@ def test_tag_players_queues_the_job(client, tmp_path):
     assert "--at=P1=160.0,90.0:An b" in job.steps[0] and "--at=P2=80.0,90.0" in job.steps[0]
     one = {"t": 0.5, "players": [{"id": "P1", "u": 0.5, "v": 0.5}]}
     assert client.post(f"/api/matches/{mid}/roster", json=one).status_code == 400
+
+
+def _split_match(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("club.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+    d = api.DATA / mid
+    (d / "match.json").write_text(json.dumps({"start_s": 0, "end_s": 1, "match_type": "singles",
+                                              "trim_gaps": True}))
+    (d / "setups.json").write_text(json.dumps({"setups": [
+        {"id": 1, "spans": [[0, 600]], "seconds": 600, "thumb": "setup_1.jpg", "guess_t": 300,
+         "calibrated": False},
+        {"id": 2, "spans": [[700, 900]], "seconds": 200, "thumb": None, "guess_t": 800,
+         "calibrated": False}], "moving": []}))
+    (d / "setup_1.jpg").write_bytes(b"jpg")
+    return mid, d
+
+
+def test_find_setups_queues(client, tmp_path):
+    mid, _ = _split_match(client, tmp_path)
+    assert client.post(f"/api/matches/{mid}/find-setups").status_code == 200
+    job = client.runner.jobs[-1]
+    assert job.name == "find-setups" and job.steps[0][0] == "split-games" and "--setups" in job.steps[0]
+
+
+def test_setup_calibration_is_saved_under_the_setup(client, tmp_path):
+    mid, d = _split_match(client, tmp_path)
+    pts = {n: [0.1 * (i + 1), 0.5 + 0.05 * i] for i, n in enumerate(api.CORNERS)}
+    bad = client.post(f"/api/matches/{mid}/setups/9/calibration", json={"t": 5, "points": pts})
+    assert bad.status_code == 404
+    ok = client.post(f"/api/matches/{mid}/setups/2/calibration", json={"t": 800.0, "points": pts})
+    assert ok.status_code == 200, ok.text
+    step = client.runner.jobs[-1].steps[0]
+    assert step[0] == "calibrate" and str((d / "setups" / "2").resolve()) in step
+    assert "--t=800.0" in step
+    # what the CLI would have left there: the list shows the setup as checked
+    s = client.get(f"/api/matches/{mid}/setups").json()["setups"]
+    assert [x["calibrated"] for x in s] == [False, False]
+    (d / "setups" / "2" / "calibration.json").write_text('{"t": 800.0}')
+    s = client.get(f"/api/matches/{mid}/setups").json()["setups"]
+    assert [x["calibrated"] for x in s] == [False, True] and s[1]["calibration"] == {"t": 800.0}
+    assert client.get(f"/api/matches/{mid}/setups/1/thumb").content == b"jpg"
+
+
+def test_split_games_needs_a_checked_court_then_queues(client, tmp_path):
+    mid, d = _split_match(client, tmp_path)
+    assert client.post(f"/api/matches/{mid}/split-games").status_code == 409
+    (d / "setups" / "1").mkdir(parents=True)
+    (d / "setups" / "1" / "calibration.json").write_text("{}")
+    assert client.post(f"/api/matches/{mid}/split-games").status_code == 200
+    job = client.runner.jobs[-1]
+    assert job.name == "split-games" and job.steps[0][0] == "split-games"
+
+
+def test_create_match_from_game_copies_the_setup_calibration(client, tmp_path):
+    mid, d = _split_match(client, tmp_path)
+    (d / "calibration.json").write_text('{"whole": "recording"}')  # not the one to copy
+    (d / "setups" / "2").mkdir(parents=True)
+    (d / "setups" / "2" / "calibration.json").write_text('{"setup": 2}')
+    (d / "games.json").write_text(json.dumps({"games": [
+        {"n": 1, "match": 1, "start_s": 10.0, "end_s": 400.0, "people": 4, "setup": 1,
+         "match_type_guess": "doubles", "same_players_as_previous": False,
+         "thumb": "game_1.jpg"},
+        {"n": 2, "match": 2, "start_s": 720.0, "end_s": 880.0, "people": 2, "setup": 2,
+         "match_type_guess": "singles", "same_players_as_previous": False, "thumb": None}]}))
+    (d / "game_1.jpg").write_bytes(b"jpg")
+    n_jobs = len(client.runner.jobs)
+    assert client.get(f"/api/matches/{mid}/games/1/thumb").content == b"jpg"
+    assert client.get(f"/api/matches/{mid}/games/3/thumb").status_code == 404
+    assert client.get(f"/api/matches/{mid}/games/x/thumb").status_code == 422
+    assert client.post(f"/api/matches/{mid}/games/3/create").status_code == 404
+    assert client.post(f"/api/matches/{mid}/games/1/create").status_code == 409  # setup 1 unchecked
+    r = client.post(f"/api/matches/{mid}/games/2/create")
+    assert r.status_code == 200
+    nd = api.DATA / r.json()["id"]
+    assert json.loads((nd / "calibration.json").read_text()) == {"setup": 2}
+    meta = json.loads((nd / "meta.json").read_text())
+    assert meta["parent"] == mid and meta["filename"].endswith("- game 2")
+    win = json.loads((nd / "match.json").read_text())
+    assert (win["start_s"], win["end_s"], win["match_type"]) == (720.0, 880.0, "singles")
+    assert win["trim_gaps"] is True  # other fields come from the parent
+    assert (nd / "video.json").exists()
+    assert (nd / "video.mp4").stat().st_size == (d / "video.mp4").stat().st_size
+    assert len(client.runner.jobs) == n_jobs  # nothing queued
+    assert meta["number"] > json.loads((d / "meta.json").read_text())["number"]

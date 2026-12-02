@@ -197,17 +197,30 @@ def test_launch_speed_gates():
     hs = _smash_hits()
     run = lambda fit: smashes.find(hs, [_rally(hs)], _pos, _no_landing,
                                    launch=lambda *a: fit)[0]
-    assert run(dict(_GOOD))["kmh_launch_est"] == 251
+    # the 3D fit is kept for comparison (kmh_launch_3d), behind its quality gates
+    assert run(dict(_GOOD))["kmh_launch_3d"] == 251
     late = run({**_GOOD, "first_ms": 200})
-    assert late["kmh_launch_est"] is None and late["launch_fit"]["first_ms"] == 200
-    assert run({**_GOOD, "points": 4})["kmh_launch_est"] is None
-    assert run({**_GOOD, "rms_frac": 0.03})["kmh_launch_est"] is None
-    assert run({**_GOOD, "start_z_m": 1.0})["kmh_launch_est"] is None
-    assert run({**_GOOD, "kmh": 500.0})["kmh_launch_est"] is None
-    assert run(None)["kmh_launch_est"] is None
+    assert late["kmh_launch_3d"] is None and late["launch_fit"]["first_ms"] == 200
+    assert run({**_GOOD, "points": 4})["kmh_launch_3d"] is None
+    assert run({**_GOOD, "rms_frac": 0.03})["kmh_launch_3d"] is None
+    assert run({**_GOOD, "start_z_m": 1.0})["kmh_launch_3d"] is None
+    assert run({**_GOOD, "kmh": 500.0})["kmh_launch_3d"] is None
+    assert run(None)["kmh_launch_3d"] is None
 
 
-def test_no_launch_callable_gives_no_launch_speed():
+def test_no_launch_callable_gives_no_3d_speed():
     hs = _smash_hits()
     x = smashes.find(hs, [_rally(hs)], _pos, _no_landing)[0]
-    assert x["kmh_launch_est"] is None and x["launch_fit"] is None
+    assert x["kmh_launch_3d"] is None and x["launch_fit"] is None
+
+
+def test_speed_off_the_racket_from_distance_and_time():
+    # 10 m feet to feet in 0.45 s: racket to racket hypot(9.2, 1.6) m; with drag (VT 6.8)
+    # v0 = VT^2/(g T) (exp(g L / VT^2) - 1) = 65.6 m/s
+    assert smashes.drag_launch_kmh(10.0, 0.45, "receiver") == 236
+    # symmetric: nothing depends on which side or the camera; longer or slower is slower
+    assert smashes.drag_launch_kmh(10.0, 0.6, "receiver") < 236
+    assert smashes.drag_launch_kmh(13.5, 0.4, "receiver") is None  # too long to trust
+    assert smashes.drag_launch_kmh(9.0, 0.2, "receiver") is None  # too short
+    hs = _smash_hits()
+    assert smashes.find(hs, [_rally(hs)], _pos, _no_landing)[0]["kmh_launch_est"] == 236

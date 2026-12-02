@@ -56,6 +56,9 @@ def test_whole_chain(tmp_path):
     assert s["rallies_total"] == len(r["rallies"])
     out = overlay.run(path, tmp_path, calib)
     assert out.stat().st_size > 0
+    ov = json.loads((tmp_path / "overlay.json").read_text())
+    assert ov["stats_mtime"] == (tmp_path / "stats.json").stat().st_mtime
+    assert ov["options"]["score"] is True and ov["options"]["movement"] is True
     assert json.loads((tmp_path / "stats.json").read_text())["players"]["near"]["distance_m"] > 0
 
 

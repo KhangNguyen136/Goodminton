@@ -5,7 +5,6 @@ import json
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-import pytest
 
 from stages import stats
 
@@ -118,7 +117,10 @@ def test_winning_shot_speed_from_hitter_to_landing(tmp_path):
     first = r["rallies"][0]
     assert first["winner"] == "far" and first["winning_shot_by"] == "far"
     assert first["winning_smash"]
-    assert first["winning_shot_kmh_est"] == pytest.approx(64.8, abs=1.0)
+    # the speed off the racket from 9 m in 0.5 s to the landing (smashes.drag_launch_kmh)
+    from stages.smashes import drag_launch_kmh
+
+    assert first["winning_shot_kmh_est"] == drag_launch_kmh(9.0, 0.5, "landing")
     assert r["players"]["far"]["fastest_winning_smash_kmh_est"] == first["winning_shot_kmh_est"]
     # the same winning shot played at waist height is not a smash: no speed
     hits = json.loads((tmp_path / "hits.json").read_text())
@@ -213,3 +215,36 @@ def test_user_confirmation_beats_view_blocked(tmp_path):
     _view(tmp_path, [(9.5, 0, 0.6)])
     edits.set_rally_winner(tmp_path, 0.0, "far")
     assert stats.run(tmp_path)["rallies"][0]["winner"] == "far"
+
+
+def test_speeds_off_the_racket_need_a_passing_net_check(tmp_path):
+    # the net is the 3D camera's independent check: off by more than 10 cm, no 3D speeds
+    assert stats.launch_off_reason(tmp_path) is None  # nothing measured: not blocked
+    (tmp_path / "calibration.json").write_text(json.dumps({"net_height_error_m": 0.04}))
+    assert stats.launch_off_reason(tmp_path) is None
+    (tmp_path / "calibration.json").write_text(json.dumps({"net_height_error_m": 0.20}))
+    assert "1.75 m" in stats.launch_off_reason(tmp_path)
+    # the median over the video (check.json) wins over the calibration frame
+    (tmp_path / "check.json").write_text(json.dumps({"median_net_height_error_m": 0.02}))
+    assert stats.launch_off_reason(tmp_path) is None
+
+
+def test_court_lost_spans_are_long_stretches_without_the_court():
+    from stages.cuts import court_lost_spans
+
+    def shot(a, b, kind):
+        return {"start_t": a, "end_t": b, "kind": kind}
+
+    shots = [shot(0, 20, "main"), shot(20, 24, "other"), shot(24, 40, "main"),
+             shot(40, 45, "other"), shot(45, 52, "other"), shot(52, 90, "main")]
+    # a 4 s replay is nothing; 40-52 s (two shots in a row) is a lost court
+    assert court_lost_spans(shots, 0.0, None) == [(40, 52)]
+    assert court_lost_spans(shots, 0.0, 47.0) == []  # only 7 s of it inside the window
+    assert court_lost_spans(shots, 46.0, None) == []  # 6 s
+
+
+def test_player_colors_match_the_overlay():
+    pc = stats.player_colors(["near_1", "far_2"], {"P2": {"name": "Lee"}})
+    assert pc["near_1"] == {"hex": "#ff8c00", "tag": "N1"}  # BGR (0, 140, 255)
+    assert pc["far_2"] == {"hex": "#145aff", "tag": "F2"}
+    assert pc["P2"] == {"hex": "#00dce6", "tag": "Lee"}

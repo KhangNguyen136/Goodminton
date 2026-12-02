@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import itertools
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -69,6 +69,11 @@ class HitParams:
     # clips unchanged. 0.7 was better there still (3), but two real flights between one
     # player's hits can take 0.6-0.7 s in a drive exchange, when the other hit is missed.
     double_s: float = 0.6
+    # same side twice within this, the later in reach of the other side too: the other side
+    # hit it (a far player's hit with the shuttle in front of a near player's head; broadcast
+    # doubles at 82.9 s: the far player's lift was given to near, and a far hit inferred)
+    other_side_s: float = 0.9
+    other_side_reach: float = 1.0  # reach_side for that check (broadcast 82.9 s: 0.62 wide)
     # hit clearly above the head (box heights from the top; negative = above): not a serve.
     # Not just "near the head": the near player is seen from behind and above, so a shuttle
     # in front of him at waist height shows up near his head in the image.
@@ -481,6 +486,23 @@ def above_frame_hits(t: np.ndarray, xy: np.ndarray, vis: np.ndarray, seg_hits: l
     return out
 
 
+def goes_toward_other_half(H_px, box, slot: str, v_out: np.ndarray, bh: float,
+                           p: HitParams) -> bool:
+    """A hit sends the shuttle toward the other half. Measured along the image direction of
+    "toward the other half" at the hitter's feet (court geometry): up the picture for the
+    near player from behind the court, sideways from beside it. Not used where that
+    direction points down the picture (the far player seen from behind: his lob rises while
+    coming toward the camera). bh: the hitter's box height."""
+    d = toward_other_half(H_px, box, side_of(slot)) if H_px is not None else None
+    if d is None:  # no geometry: the old rule, near player only
+        return not (side_of(slot) == "near" and v_out[1] > -p.min_up_box * bh)
+    if d[1] <= 0:  # toward the other half is up the picture (or sideways)
+        return float(np.dot(v_out, d)) >= p.min_up_box * bh
+    # partly down the picture: a rising shuttle works against that, so judge the sideways
+    # part of its motion only
+    return not (abs(d[0]) >= 0.5 and v_out[0] * np.sign(d[0]) < p.min_up_box * bh * abs(d[0]))
+
+
 def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParams,
            frame_h: float | None = None, low_camera: bool = False,
            seg_size: tuple[int, int] | None = None, camera=None) -> list[Hit]:
@@ -496,7 +518,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
     pt = np.array(players["t"])
     has_box = np.array([len(b) == 4 for b in players["box"]])
     hits: list[Hit] = []
-    turns: list[tuple] = []  # every turn near a player: (segment, t, kick, sides in reach)
+    turns: list[tuple] = []  # every turn near a player: (segment, t, kick, sides, slots in reach)
     for k, (a, b, H_seg) in enumerate(segments):
         H_px = (geo.scale_homography(np.asarray(H_seg), seg_size, (width, round(fh)))
                 if seg_size is not None and H_seg is not None else None)
@@ -516,7 +538,13 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
             # every player in reach, closest first: the first whose checks pass hit it
             reach = players_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()}, p,
                                      low_camera)
-            turns.append((k, float(t[i]), kick, {side_of(s) for s in reach}))
+            # wider reach for alternate's other-side check (an arm and racket held out sideways)
+            wide = players_in_reach(xy[i, 0], xy[i, 1], {s: v[:4] for s, v in boxes.items()},
+                                    replace(p, reach_side=p.other_side_reach), low_camera)
+            # No direction check on the new side here: tried (Dec 2), it lost ShuttleSet 44 at
+            # 94.33 s (v_out right after a fast smash is noise: touch error 14 -> 15, right
+            # player 161 -> 160) and fixed nothing. See REVIEW.md, improvement plan.
+            turns.append((k, float(t[i]), kick, {side_of(s) for s in reach}, wide))
             for who in reach:
                 # Speeds in the image shrink with distance: the far player is about half the
                 # near one's size, so thresholds are in that player's heights (box heights).
@@ -529,16 +557,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 # up the picture for the near player from behind the court, sideways from
                 # beside it. Not used where that direction points down the picture (the far
                 # player seen from behind: his lob rises while coming toward the camera).
-                d = toward_other_half(H_px, boxes[who], side_of(who)) if H_px is not None else None
-                if d is None:  # no geometry: the old rule, near player only
-                    if side_of(who) == "near" and v_out[1] > -p.min_up_box * bh:
-                        continue
-                elif d[1] <= 0:  # toward the other half is up the picture (or sideways)
-                    if float(np.dot(v_out, d)) < p.min_up_box * bh:
-                        continue
-                # partly down the picture: a rising shuttle works against that, so judge the
-                # sideways part of its motion only
-                elif abs(d[0]) >= 0.5 and v_out[0] * np.sign(d[0]) < p.min_up_box * bh * abs(d[0]):
+                if not goes_toward_other_half(H_px, boxes[who], who, v_out, bh, p):
                     continue
                 # A shuttle still rising (up the image) well above the player's head is a clear
                 # passing over him towards its top, not a hit: an overhead shot is played on a
@@ -559,7 +578,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                 lambda u0, u1: above_frame_side(camera, u0, u1))
             seg_hits += above_frame_hits(t, xy, vis, seg_hits, players, k, fh, p, side_for)
         hits.extend(sorted(seg_hits, key=lambda h: h.t))
-    return place_inferred(alternate(hits, p), turns)
+    return place_inferred(alternate(hits, p, turns), turns)
 
 
 def place_inferred(hits: list[Hit], turns: list[tuple], margin_s: float = 0.15) -> list[Hit]:
@@ -572,19 +591,20 @@ def place_inferred(hits: list[Hit], turns: list[tuple], margin_s: float = 0.15) 
         if not h.inferred or n == 0 or n + 1 >= len(hits):
             continue
         a, b = hits[n - 1].t, hits[n + 1].t
-        near = [(kick, tt) for seg, tt, kick, sides in turns
+        near = [(kick, tt) for seg, tt, kick, sides, _ in turns
                 if seg == h.segment and a + margin_s < tt < b - margin_s and h.player in sides]
         if near:
             h.t = max(near)[1]
     return hits
 
 
-def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:
+def alternate(hits: list[Hit], p: HitParams, turns: list[tuple] | None = None) -> list[Hit]:
     """Players hit in turn. Two hits in a row by the same player are, in order of checks:
     one hit seen twice (closer than double_s): keep the later; the top of a clear (the
     earlier is well above the player's head, closer than same_player_s): keep the later;
-    otherwise both real, and the other player's hit between them was missed: count it
-    (inferred, no position)."""
+    the later hit within other_side_s and a player of the other side also in reach there
+    (turns): that player hit it; otherwise both real, and the other player's hit between
+    them was missed: count it (inferred, no position)."""
     out: list[Hit] = []
     for h in hits:
         prev = out[-1] if out else None
@@ -602,6 +622,14 @@ def alternate(hits: list[Hit], p: HitParams) -> list[Hit]:
             out.append(h)
             continue
         other = "far" if h.player == "near" else "near"
+        if gap < p.other_side_s and not h.above_frame and turns:
+            slots = next((sl for seg, tt, _, _, sl in turns
+                          if seg == h.segment and abs(tt - h.t) < 1e-6), [])
+            mine = [s for s in slots if side_of(s) == other]
+            if mine:  # in reach of both sides: closest first picked ours, the order says theirs
+                h.player, h.slot = other, mine[0]
+                out.append(h)
+                continue
         out.append(Hit((prev.t + h.t) / 2, h.segment, other, float("nan"), float("nan"), 0.0,
                        inferred=True))
         out.append(h)

@@ -22,7 +22,7 @@ Stats, each with what it is based on:
   shot, to where the shuttle comes down (the last place it is seen after the shot, which
   is on the floor, so it maps exactly onto the court), over the flight time: a low estimate
   of its average speed (kmh_avg_est). The speed shown is kmh_launch_est, off the racket,
-  from a 3D fit of the flight (smashes.fit_launch), when the flight is seen well enough. The shot that won the rally keeps
+  from the flight's distance and time with air drag (smashes.drag_launch_kmh). The shot that won the rally keeps
   its own keys (winning_smash, winning_shot_kmh_est); a smash is "won_point" when it was
   the rally's last shot and its player won the rally.
 
@@ -161,6 +161,42 @@ def _landing_finder(out_dir: Path, max_flight_s: float = 3.0, max_gap_s: float =
     return find
 
 
+def court_lost(out_dir: Path) -> list[list[float]]:
+    """Stretches of the match window where the court is not in view (stages/cuts.py): no
+    stats there, and a court that moved to another one needs its own calibration."""
+    import match_window
+    from stages.cuts import court_lost_spans
+
+    path = out_dir / "segments.json"
+    if not path.exists():
+        return []
+    w = match_window.load(out_dir)
+    shots = json.loads(path.read_text())["shots"]
+    return [[round(a, 1), round(b, 1)] for a, b in court_lost_spans(shots, w.start_s, w.end_s)]
+
+
+def launch_off_reason(out_dir: Path) -> str | None:
+    """Why the 3D launch fit (kmh_launch_3d) is off for this match, None if it is on. The
+    speed off the racket (kmh_launch_est) uses floor distance and flight time, not the 3D
+    camera, so it is shown either way. The fit needs the 3D camera, and the net is its
+    independent check: measured through the camera it must be 1.55 m at the posts (within NET_HEIGHT_TOL_M). Off by more, the camera's focal
+    length or pose is wrong (a wide lens, points on the wrong lines), and so would every
+    3D speed be. check.json (median over the video) if the check ran, else the
+    calibration frame's own measure; no measure (net not found) does not block."""
+    from stages.calibrate import NET_HEIGHT_TOL_M
+
+    err = None
+    if (out_dir / "check.json").exists():
+        err = json.loads((out_dir / "check.json").read_text()).get("median_net_height_error_m")
+    if err is None and (out_dir / "calibration.json").exists():
+        err = json.loads((out_dir / "calibration.json").read_text()).get("net_height_error_m")
+    if err is None or abs(err) <= NET_HEIGHT_TOL_M:
+        return None
+    return (f"net measured {cm.NET_HEIGHT_POSTS + err:.2f} m (should be "
+            f"{cm.NET_HEIGHT_POSTS:.2f}): the 3D camera is off, so the 3D comparison fit "
+            f"is not shown")
+
+
 def _launch_fitter(out_dir: Path):
     """f(t_hit, t_end, start_xy, end) -> smashes.fit_launch's dict from the calibrated 3D
     camera and the cleaned shuttle track (gap-filled points left out: they are guesses).
@@ -247,6 +283,23 @@ def point_ends(out_dir: Path, rallies: list[dict], max_after_s: float = 3.0,
     return out
 
 
+def _hex(bgr) -> str:
+    return f"#{bgr[2]:02x}{bgr[1]:02x}{bgr[0]:02x}"
+
+
+def player_colors(slots: list[str], tagged: dict | None) -> dict:
+    """Every key the page may show (slots, tagged ids) -> {"hex", "tag"}: the colour and
+    tag the overlay video draws under that player."""
+    from stages.overlay import PID_COLOR
+    from stages.players import _SLOT_COLOR, SLOT_TAG
+
+    out = {s: {"hex": _hex(_SLOT_COLOR[s]), "tag": SLOT_TAG.get(s, s)}
+           for s in slots if s in _SLOT_COLOR}
+    for pid, v in (tagged or {}).items():
+        out[pid] = {"hex": _hex(PID_COLOR.get(pid, (150, 150, 150))), "tag": v["name"]}
+    return out
+
+
 def run(out_dir: Path) -> dict:
     hits = json.loads((out_dir / "hits.json").read_text())
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
@@ -277,8 +330,10 @@ def run(out_dir: Path) -> dict:
         return any(mains[k]["start_reason"] == "jump_cut" for k in range(a + 1, b + 1)
                    if k < len(mains))
 
+    launch_off = launch_off_reason(out_dir)
     smash_list = sm.find(hits["hits"], rallies, position=lambda s, t: player_at(players, s, t),
-                         landing=_landing_finder(out_dir), launch=_launch_fitter(out_dir))
+                         landing=_landing_finder(out_dir),
+                         launch=None if launch_off else _launch_fitter(out_dir))
     import roster as ro
 
     team = ro.load(out_dir)
@@ -340,6 +395,7 @@ def run(out_dir: Path) -> dict:
     smash_list.sort(key=lambda x: x["t"])
     fast = {s: [x["kmh_launch_est"] for x in smash_list if x["slot"] == s] for s in slots}
     fast_avg = {s: [x["kmh_avg_est"] for x in smash_list if x["slot"] == s] for s in slots}
+    tagged = _tagged(out_dir, players, out_rallies, smash_list)
     result = {
         "rallies": out_rallies,
         "smashes": smash_list,
@@ -358,13 +414,16 @@ def run(out_dir: Path) -> dict:
                         "fastest_smash_avg_kmh_est": max((v for v in fast_avg[s] if v is not None),
                                                          default=None)}
                     for s in slots},
-        "tagged_players": _tagged(out_dir, players, out_rallies, smash_list),
+        "tagged_players": tagged,
+        "player_colors": player_colors(slots, tagged),  # as drawn in the overlay video
+        "court_lost": court_lost(out_dir),  # [start, end] s inside the window, court not in view
+        "launch_off": launch_off,  # why no 3D launch fit (net check failed)
         "notes": "smashes: hits above the head that reach the other side in under 0.7 s at "
-                 "55 km/h or more on average; speed is the speed off the racket from a 3D fit "
-                 "of the shuttle's flight (gravity and air drag) through the calibrated "
-                 "camera, about +/-25% for one smash; when the flight is not seen well enough "
-                 "only the average over the flight (hitter to receiver or landing, a low "
-                 "estimate) is known",
+                 "55 km/h or more on average; speed is the speed off the racket from the "
+                 "flight's distance (racket to racket) and time with air drag, the same for "
+                 "both sides of the court, about +/-25% for one smash; when the flight is too "
+                 "long or short to trust only the average over the flight (hitter to receiver "
+                 "or landing, a low estimate) is known",
     }
     (out_dir / "stats.json").write_text(json.dumps(result, indent=1))
     return result

@@ -70,6 +70,25 @@ class CutsResult(BaseModel):
     params: dict
 
 
+def court_lost_spans(shots: list[dict], start_s: float, end_s: float | None,
+                     min_s: float = 8.0) -> list[tuple[float, float]]:
+    """Stretches of at least min_s inside the match window where the court is not in view
+    (shots that are not "main"): the camera moved to another court or away, or the court
+    was moved. Replays and close-ups are shorter. Shots are dicts as in segments.json."""
+    spans: list[list[float]] = []
+    for sh in shots:
+        if sh["kind"] == "main":
+            continue
+        a, b = max(sh["start_t"], start_s), sh["end_t"] if end_s is None else min(sh["end_t"], end_s)
+        if b <= a:
+            continue
+        if spans and a - spans[-1][1] < 0.5:  # touching shots are one stretch
+            spans[-1][1] = b
+        else:
+            spans.append([a, b])
+    return [(a, b) for a, b in spans if b - a >= min_s]
+
+
 def run(
     video: Path,
     out_dir: Path,

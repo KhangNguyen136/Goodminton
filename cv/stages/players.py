@@ -93,6 +93,13 @@ class PlayerParams:
     # (jump_max_s) outside the court + margin: a player passing in front of a seated
     # spectator behind the baseline overlaps them, and the slot must not move onto them.
     follow_iou: float = 0.4
+    # 3D height gate. A box's implied standing height (its pixel height over the pixel
+    # height of a 1.75 m pole at the same floor point, x 1.75) must fall in this range
+    # (metres). Measured on 4 videos, tracked players' implied height is 1.05-2.02 m
+    # (1st-99th percentile). A box much shorter than that for its foot point is someone
+    # whose feet are hidden or misplaced (another court's player seen past ours). A tracked
+    # player mid-jump (follow_iou) is kept anyway.
+    height_range_m: tuple[float, float] = (0.9, 2.6)
     # A slot held by someone standing outside the court lines (in the margin band) while a
     # person on that side whom no slot took stands inside the court: after switch_s the one
     # inside is the player. Club video 7.0-16 s: the far player jumped, the slot moved onto
@@ -102,6 +109,18 @@ class PlayerParams:
     # Tagged players (roster.json): a person whose colours are further than
     # max_look_dist from every tagged player is not a player (a spectator walking past,
     # an umpire). Same player 0.3-0.55, other people 0.8+ on the doubles clip.
+    # Officials and spectators sit 1 to 1.5 m outside the lines, inside margin_m. A player
+    # is not acquired from scratch further than acquire_margin_m outside the lines, and a
+    # slot that stays outside them (beyond acquire_margin_m) for away_max_s lets go. Doubles
+    # video 0 to 11 s: the far player hidden behind his partner, the slot took the umpire
+    # at 1.2 m beside the court and kept him; the real player never came back to it. So the
+    # same after a gap: the person in reach outside the lines is not the player returning.
+    acquire_margin_m: float = 0.5
+    away_max_s: float = 3.0
+    # A player hidden behind the partner (the partner's box covers hold_overlap of the
+    # last box seen) keeps the last position for up to hold_hidden_s instead of fill_max_s.
+    hold_hidden_s: float = 5.0
+    hold_overlap: float = 0.25
     max_look_dist: float = 0.7
     id_window_s: float = 1.0  # player ids are a majority vote over this window
 
@@ -127,6 +146,7 @@ class SlotTracker:
         self.last_box: np.ndarray | None = None
         self.outside_since: float | None = None  # following outside court + margin since
         self.rival_since: float | None = None  # outside the lines, a free player inside since
+        self.away_since: float | None = None  # outside the lines + acquire_margin_m since
         self.track = 0  # increments each time the player is (re)acquired
 
     def on_my_side(self, xy: np.ndarray) -> np.ndarray:
@@ -160,6 +180,11 @@ class SlotTracker:
             d = np.linalg.norm(xy[cand] - self.last_xy, axis=1)
             gate = self.p.max_speed_mps * (t - self.last_t) + self.p.gate_m
             ok = (d <= gate) | (iou[cand] >= self.p.follow_iou)
+            if t - self.last_t > 1.5 / self.p.fps:  # after a gap (hidden, missed) the only
+                # person in reach outside the lines is a bystander, not the player coming back
+                inside = np.array([cm.in_court(x, y, margin=self.p.acquire_margin_m)
+                                   for x, y in xy[cand]])
+                ok &= inside | (iou[cand] >= self.p.follow_iou)
             if not ok.any():
                 return None
             # closest in the gate first; a box-overlap-only match (far on the floor:
@@ -167,10 +192,23 @@ class SlotTracker:
             score = np.where(d[ok] <= gate, d[ok], gate + 1.0 - iou[cand][ok])
             i = int(cand[ok][np.argmin(score - 0.2 * conf[cand][ok])])
         else:
+            near = np.array([cm.in_court(x, y, margin=self.p.acquire_margin_m)
+                             for x, y in xy[cand]])
+            cand = cand[near]  # nobody standing outside the lines is taken as a new player
+            if not len(cand):
+                return None
             inside = np.array([cm.in_court(x, y) for x, y in xy[cand]])
             score = conf[cand] + self.p.in_court_bonus * inside
             i = int(cand[np.argmax(score)])
             self.track += 1
+        if cm.in_court(*xy[i], margin=self.p.acquire_margin_m):
+            self.away_since = None
+        elif self.away_since is None:
+            self.away_since = t
+        elif t - self.away_since > self.p.away_max_s:
+            self.last_xy = self.last_box = self.away_since = None  # a bystander: let go
+            self.last_t = -np.inf
+            return None
         self.last_xy, self.last_t = xy[i], t
         if cm.in_court(*xy[i], margin=self.p.margin_m):
             self.outside_since = None
@@ -210,6 +248,7 @@ class PlayersResult(BaseModel):
     frame_width: int | None = None  # size the boxes are in
     frame_height: int | None = None
     view_blocked_frames: int = 0  # frames with court_hidden >= VIEW_BLOCKED (view.parquet)
+    height_rejected: int = 0  # boxes dropped by the 3D height gate (PlayerParams.height_range_m)
 
 
 @dataclass
@@ -305,6 +344,33 @@ def foot_points(boxes: np.ndarray, H: np.ndarray, lift: float) -> np.ndarray:
     return geo.unproject(H, uv)
 
 
+def implied_height(cam: geo.Camera, xy, boxes, pole_m: float = 1.75) -> np.ndarray:
+    """Standing height (m) each box implies for its floor point: box pixel height over the
+    pixel length of a pole_m pole at (x, y), times pole_m. NaN where the pole is not
+    visible (behind the camera, degenerate)."""
+    xy = np.asarray(xy, float).reshape(-1, 2)
+    b = np.asarray(boxes, float).reshape(-1, 4)
+    out = np.full(len(b), np.nan)
+    for i, ((x, y), box) in enumerate(zip(xy, b, strict=True)):
+        a, c = cam.project3d([[x, y, 0.0], [x, y, pole_m]])
+        n = float(np.linalg.norm(c - a))
+        if np.isfinite(n) and n > 1e-6:
+            out[i] = (box[3] - box[1]) / n * pole_m
+    return out
+
+
+HEIGHT_GATE_EDGE_PX = 2.0  # a box this close to the frame bottom has its feet cut off
+
+
+def height_gate_bad(h: np.ndarray, boxes, frame_h: float, height_range: tuple[float, float],
+                    edge_px: float = HEIGHT_GATE_EDGE_PX) -> np.ndarray:
+    """Boxes whose implied height is outside the range. Skipped for a box whose bottom is
+    within edge_px of the frame bottom: the feet are cut off, so the height is not trusted."""
+    b = np.asarray(boxes, float).reshape(-1, 4)
+    bad = np.isfinite(h) & ((h < height_range[0]) | (h > height_range[1]))
+    return bad & ~(b[:, 3] >= frame_h - edge_px)
+
+
 def find_jumps(t: np.ndarray, boxes: np.ndarray, p: PlayerParams) -> np.ndarray:
     """Frames where the player is in the air (one track, time order): the box bottom
     rises above its running median, briefly, and comes back down: the peak must stand
@@ -354,10 +420,11 @@ def feet_hidden(box: np.ndarray, others: list[np.ndarray], pad: float = 0.02) ->
     return False
 
 
-def fill_gaps(t_all: np.ndarray, t: np.ndarray, xy: np.ndarray, max_gap_s: float
-              ) -> tuple[np.ndarray, np.ndarray]:
+def fill_gaps(t_all: np.ndarray, t: np.ndarray, xy: np.ndarray, max_gap_s: float,
+              long_gap_s: float = 0.0, long_ok=None) -> tuple[np.ndarray, np.ndarray]:
     """Times in t_all missing from t that sit in a gap no longer than max_gap_s between two
-    known positions, with positions on the straight line across the gap."""
+    known positions, with positions on the straight line across the gap. A gap up to
+    long_gap_s is filled too when long_ok(t_before, t_after) says so."""
     if len(t) < 2:
         return np.zeros(0), np.zeros((0, 2))
     known = np.isin(np.round(t_all, 4), np.round(t, 4))
@@ -365,11 +432,37 @@ def fill_gaps(t_all: np.ndarray, t: np.ndarray, xy: np.ndarray, max_gap_s: float
     j = np.searchsorted(t, cand)
     inside = (j > 0) & (j < len(t))
     cand, j = cand[inside], j[inside]
-    ok = t[j] - t[j - 1] <= max_gap_s
+    gap = t[j] - t[j - 1]
+    ok = gap <= max_gap_s
+    if long_ok is not None and long_gap_s > max_gap_s:
+        for g in np.unique(j[~ok & (gap <= long_gap_s)]):
+            if long_ok(float(t[g - 1]), float(t[g])):
+                ok |= j == g
     cand = cand[ok]
     if not len(cand):
         return cand, np.zeros((0, 2))
     return cand, np.column_stack([np.interp(cand, t, xy[:, k]) for k in (0, 1)])
+
+
+def covered_by(box: np.ndarray, others: list[np.ndarray]) -> float:
+    """Largest share of `box` that one of the other boxes covers (0 to 1)."""
+    area = max((box[2] - box[0]) * (box[3] - box[1]), 1e-9)
+    best = 0.0
+    for o in others:
+        w = min(box[2], o[2]) - max(box[0], o[0])
+        h = min(box[3], o[3]) - max(box[1], o[1])
+        if w > 0 and h > 0:
+            best = max(best, w * h / area)
+    return best
+
+
+def partner_of(slot: str) -> str | None:
+    """The teammate's slot in doubles (near_1 <-> near_2); None in singles."""
+    if slot.endswith("_1"):
+        return slot[:-1] + "2"
+    if slot.endswith("_2"):
+        return slot[:-1] + "1"
+    return None
 
 
 def bridge(t: np.ndarray, xy: np.ndarray, mask: np.ndarray) -> np.ndarray:
@@ -434,6 +527,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     trails: dict[str, list[tuple[float, float]]] = {s: [] for s in slots}
     t_start = time.perf_counter()
     video_seconds = 0.0
+    height_rejected = 0
     for k, (a, b, H_seg) in enumerate(segments):
         if max_seconds is not None and video_seconds >= max_seconds:
             break
@@ -441,7 +535,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
         video_seconds += end - a
         trackers = {s: SlotTracker(s, p) for s in slots}
         trails = {s: [] for s in slots}
-        H = crop = size = court_px = None
+        H = crop = size = court_px = cam = None
         # 0.9/fps: frame times are rounded, so exactly 1/fps would sometimes skip a frame
         for f in video_io.iter_frames(video, start_s=a, end_s=end, min_interval_s=0.9 / p.fps):
             img = f.image
@@ -450,11 +544,20 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
                 H = geo.scale_homography(H_seg, seg_size, size)
                 crop = crop_box(H, size, p.crop_margin_m, p.crop_head_room)
                 court_px = _court_polygon_px(H)
+                try:
+                    cam = geo.camera_from_homography(H, size)
+                except ValueError:
+                    cam = None  # no 3D camera for this segment: no height gate
             x0, y0, x1, y1 = crop
             boxes = detector.detect(img[y0:y1, x0:x1]).offset(x0, y0)
             frames_per_seg[k] += 1
             xy = geo.unproject(H, boxes.feet) if len(boxes) else np.zeros((0, 2))
             keep = np.array([cm.in_court(x, y, margin=p.margin_m) for x, y in xy], bool)
+            if cam is not None and len(boxes):
+                h = implied_height(cam, xy, boxes.xyxy)
+                bad = height_gate_bad(h, boxes.xyxy, img.shape[0], p.height_range_m)
+                height_rejected += int((keep & bad).sum())
+                keep &= ~bad
             for tr in trackers.values():  # a tracked player mid-jump, outside the margin
                 if len(boxes) and tr.following(f.t):
                     keep |= box_iou(boxes.xyxy, tr.last_box) >= p.follow_iou
@@ -529,6 +632,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
         seconds_per_video_second=round(elapsed / video_seconds, 2) if video_seconds else 0.0,
         params=asdict(p), frame_width=frame_size[0], frame_height=frame_size[1],
         view_blocked_frames=sum(1 for v in view if v[2] >= VIEW_BLOCKED),
+        height_rejected=height_rejected,
     )
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return result
@@ -541,7 +645,8 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     prev = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
     defaults = asdict(PlayerParams())
     detect_keys = ("fps", "margin_m", "crop_margin_m", "crop_head_room", "max_speed_mps",
-                   "gate_m", "lost_after_s", "in_court_bonus", "follow_iou")  # these shaped the detection
+                   "gate_m", "lost_after_s", "in_court_bonus", "follow_iou", "acquire_margin_m",
+                   "away_max_s", "height_range_m")  # these shaped the detection
     p = params or PlayerParams(**{**defaults, **{k: prev.params[k] for k in detect_keys
                                                  if k in prev.params}})
     segments, seg_size = _load_segments(out_dir, calib)
@@ -625,7 +730,26 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
                 r.airborne = bool(a)
             # every processed frame of this segment (either player found) is a time slot
             t_all = np.unique(np.round([r.t for r in seg_rows], 4))
-            t_fill, xy_fill = fill_gaps(t_all, t, xy, p.fill_max_s)
+            mate = sorted((r for r in seg_rows if r.slot == partner_of(s) and r.box),
+                          key=lambda r: r.t)
+            mate_t = np.array([r.t for r in mate])
+
+            def behind_partner(t0: float, t1: float, seen=seen, t=t, mate=mate, mate_t=mate_t) -> bool:
+                """Lost behind the teammate: his box covers the last box seen (or the first
+                one seen again) at the edge of the gap."""
+                if not len(mate_t):
+                    return False
+                for te, ref in ((t0, seen[int(np.searchsorted(t, t0))]),
+                                (t1, seen[int(np.searchsorted(t, t1))])):
+                    j = int(np.argmin(np.abs(mate_t - te)))
+                    if abs(mate_t[j] - te) <= 1.5 / p.fps and covered_by(
+                            np.asarray(ref.box, float), [np.asarray(mate[j].box, float)]
+                    ) >= p.hold_overlap:
+                        return True
+                return False
+
+            t_fill, xy_fill = fill_gaps(t_all, t, xy, p.fill_max_s, p.hold_hidden_s,
+                                        behind_partner)
             hidden_at = {round(r.t, 4): r for r in mine if r.hidden}
             filled: list[_Row] = []
             for tf, (x, y) in zip(t_fill, xy_fill, strict=True):
@@ -714,10 +838,12 @@ def _write_rows(rows: list[_Row], out_dir: Path) -> None:
 # Debug drawing
 
 # BGR. Not yellow: that is the shuttle in the overlay.
-_SLOT_COLOR = {"near": (0, 140, 255), "far": (255, 170, 40),  # orange, blue
-               # doubles: the near pair orange and red, the far pair blue and violet
-               "near_1": (0, 140, 255), "near_2": (60, 60, 235),
-               "far_1": (255, 170, 40), "far_2": (220, 90, 200)}
+# BGR, four colours told apart at a glance (not yellow: the shuttle; not green: club floors)
+_SLOT_COLOR = {"near": (0, 140, 255), "far": (220, 60, 220),  # orange, magenta
+               # doubles: orange, cyan on the near side; magenta, deep blue on the far side
+               "near_1": (0, 140, 255), "near_2": (230, 220, 0),
+               "far_1": (220, 60, 220), "far_2": (255, 90, 20)}
+SLOT_TAG = {"near": "N", "far": "F", "near_1": "N1", "near_2": "N2", "far_1": "F1", "far_2": "F2"}
 
 
 def minimap(trails: dict[str, list[tuple[float, float]]], scale: float = 22.0,

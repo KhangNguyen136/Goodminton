@@ -319,3 +319,75 @@ def test_jump_to_a_parked_spot_and_the_fill_from_it_are_removed():
     out = hs.clean_shuttle(sh, 1920)
     gone = ~np.isfinite(np.array(out["x"], float))
     assert gone[15:27].all() and not gone[:15].any() and not gone[27:].any()
+
+
+def test_same_side_twice_quickly_goes_to_the_other_side_in_reach():
+    # broadcast doubles 82.9 s: near_2 at 82.32, then the far player's lift in front of the
+    # near player's head, 0.61 s later. Far was in (wide) reach: his hit, nothing inferred.
+    p = hs.HitParams()
+    H = [hs.Hit(82.32, 0, "near", 0, 0, 2.0, height=0.1, slot="near_2"),
+         hs.Hit(82.93, 0, "near", 0, 0, 1.0, height=-0.3, slot="near_2")]
+    turns = [(0, 82.32, 2.0, {"near"}, ["near_2"]), (0, 82.93, 1.0, {"near"}, ["near_2", "far_1"])]
+    out = hs.alternate(H, p, turns)
+    assert [(h.player, h.slot, h.inferred) for h in out] == [
+        ("near", "near_2", False), ("far", "far_1", False)]
+    # no other-side player in reach, or a longer gap: the missed hit is inferred as before
+    lone = [(0, 82.32, 2.0, {"near"}, ["near_2"]), (0, 82.93, 1.0, {"near"}, ["near_2"])]
+    H2 = [hs.Hit(82.32, 0, "near", 0, 0, 2.0, height=0.1), hs.Hit(82.93, 0, "near", 0, 0, 1.0)]
+    assert [h.inferred for h in hs.alternate(H2, p, lone)] == [False, True, False]
+    H3 = [hs.Hit(82.32, 0, "near", 0, 0, 2.0, height=0.1), hs.Hit(83.5, 0, "near", 0, 0, 1.0)]
+    late = [(0, 82.32, 2.0, {"near"}, []), (0, 83.5, 1.0, {"near"}, ["near_1", "far_1"])]
+    assert [h.inferred for h in hs.alternate(H3, p, late)] == [False, True, False]
+
+
+def _rallies():
+    return [{"start_t": 1.0, "end_t": 4.0, "point_end_t": 4.5, "segment": 0, "hit_times": [1.0, 2.0, 4.0],
+             "winner": "near", "winning_shot_pid": None, "winning_shot_slot": "near_2",
+             "winning_shot_kmh_est": 280.0, "score_after": {"near": 1, "far": 0}}]
+
+
+def test_panel_lines_each_option():
+    from stages import overlay as ov
+
+    on = {k: True for k in ov.OPTION_KEYS}
+    smash = ["N2: 280 km/h (est.)"]
+    moved = {"N1": 152.4, "F1": 131.0}
+    r = _rallies()
+    full = ov.panel_lines(2.5, 0, r, on, "#3", smash, moved)
+    assert full == ["#3  Score (near-far): 0-0", "Rally 1   touches 2", "Moved: N1 152 m  F1 131 m",
+                    "N2: 280 km/h (est.)"]
+    after = ov.panel_lines(6.0, 0, r, on, "#3", [], None)
+    assert after == ["#3  Score (near-far): 1-0", "Point: near - winning shot N2 smash 280 km/h"]
+    # each toggle removes only its own lines; the tag stays on the first line
+    assert ov.panel_lines(2.5, 0, r, {**on, "score": False}, "#3", smash, moved)[0] == "#3"
+    assert not any("Score" in x for x in ov.panel_lines(2.5, 0, r, {**on, "score": False}, "", smash, moved))
+    assert not any("Rally" in x for x in ov.panel_lines(2.5, 0, r, {**on, "rally_length": False}, "#3", [], None))
+    assert not any("Moved" in x for x in ov.panel_lines(2.5, 0, r, {**on, "movement": False}, "#3", [], moved))
+    assert ov.panel_lines(2.5, 0, r, {**on, "smash_speed": False}, "#3", smash, None)[-1] != smash[0]
+    no_speed = ov.panel_lines(6.0, 0, r, {**on, "smash_speed": False}, "#3", [], None)
+    assert no_speed[-1] == "Point: near - winning shot N2"
+    assert len(ov.panel_lines(6.0, 0, r, {**on, "winning_shots": False}, "#3", [], None)) == 1
+    off = {k: False for k in ov.OPTION_KEYS}
+    assert ov.panel_lines(2.5, 0, r, off, "#3", smash, moved) == ["#3"]
+    assert ov.panel_lines(2.5, 0, r, off, "", smash, moved) == []
+
+
+def test_effective_options_and_cumulative_distance(tmp_path):
+    import json
+
+    from stages import overlay as ov
+    from stages.stats import distance_by_pid
+
+    assert all(ov.effective_options(tmp_path)[k] for k in ov.OPTION_KEYS)  # nothing: all on
+    (tmp_path / "render.json").write_text(json.dumps({"score": False, "trim_gaps": True,
+                                                      "trim_before_s": 2.0}))
+    o = ov.effective_options(tmp_path)
+    assert o["score"] is False and o["markers"] is True
+    assert o["trim_gaps"] is True and o["trim_before_s"] == 2.0 and o["trim_after_s"] == 1.0
+    t = [0.0, 0.1, 0.2, 1.0, 1.1, 0.0, 0.1]
+    pl = {"t": t, "x": [0, 1, 2, 5, 6, 0, 0], "y": [0] * 7,
+          "slot": ["near"] * 5 + ["far"] * 2, "pid": ["P1"] * 5 + ["P2"] * 2}
+    cum = ov.cumulative_distance(pl, {"P1": "Khang", "P2": "Tuan"})
+    assert ov.moved_at(cum, 0.15)["Khang"] == 1.0 and ov.moved_at(cum, 2.0)["Khang"] == 3.0  # gap breaks
+    assert ov.moved_at(cum, 2.0)["Khang"] == distance_by_pid(pl)["P1"]
+    assert list(ov.moved_at(ov.cumulative_distance({**pl, "pid": [""] * 7}), 2.0)) == ["F", "N"]

@@ -126,7 +126,9 @@ def calibrate(
     set_: Annotated[list[str] | None, typer.Option("--set", help="NAME=U,V in pixels; skips the window")] = None,
     refine: Annotated[bool, typer.Option(help="Snap the model to the white lines")] = True,
 ) -> None:
-    """Click court keypoints on a frame (or pass them with --set) and fit the homography."""
+    """Click court keypoints on a frame (or pass them with --set) and fit the homography.
+
+    For a camera setup of a long recording (split-games --setups) use --out <dir>/setups/<id>."""
     from stages import calibrate as st
 
     names = st.POINT_SETS.get(points) or [p.strip() for p in points.split(",") if p.strip()]
@@ -334,14 +336,18 @@ def _launch_reason(fit: dict | None) -> str:
 
 def _echo_smashes(r: dict) -> None:
     """One line per smash of a stats.json dict."""
+    if r.get("launch_off"):
+        typer.echo(f"  {r['launch_off']}")
     for x in r.get("smashes", []):
         who = x.get("name") or x["slot"]
         sp, launch = x["kmh_avg_est"], x.get("kmh_launch_est")
         avg = f"avg ~{sp:.0f} km/h" if sp is not None else "avg unknown"
         if launch is not None:
-            speed = f"~{launch:.0f} km/h off the racket (3D, +/-25%), {avg}"
+            d3 = x.get("kmh_launch_3d")
+            speed = (f"~{launch:.0f} km/h off the racket (distance and time, +/-25%), {avg}"
+                     + (f", 3D fit {d3:.0f}" if d3 else ""))
         else:
-            speed = f"launch not measured ({_launch_reason(x.get('launch_fit'))}), {avg}"
+            speed = f"speed unknown (flight too long or short to trust), {avg}"
         typer.echo(f"  smash {x['t']:7.2f}s  {who:<8} {speed}"
                    f"{'  won the point' if x.get('won_point') else ''}")
 
@@ -375,6 +381,39 @@ def smashes(
 
 
 @app.command()
+def heatmap(
+    video: VideoArg,
+    out: OutOpt = None,
+) -> None:
+    """Heatmap per player: where each stood during rallies (heatmap.png, heatmap.json)."""
+    from stages import heatmap as hm
+
+    out_dir = _out(video, out)
+    r = hm.run(out_dir)
+    for g in r["groups"]:
+        typer.echo(f"  {g['name']:<14} {g['side']:<5} {g['seconds']:7.1f} s in rallies")
+    typer.echo(f"wrote {out_dir / 'heatmap.png'}")
+
+
+@app.command()
+def shuttle3d(
+    video: VideoArg,
+    out: OutOpt = None,
+) -> None:
+    """Keep the shuttle in our rallies and on 3D flights (shuttle3d.parquet, shuttle3d.json)."""
+    from stages import shuttle3d as s3
+
+    out_dir = _out(video, out)
+    r = s3.run(out_dir)
+    typer.echo(f"{r['flights']} flights, {r['fitted']} fitted, {r['accepted']} accepted; "
+               f"{r['points_seen']} points seen, {r['in_play']} in play, "
+               f"{r['out_of_play_dropped']} out of play and {r['outliers_dropped']} outliers "
+               f"dropped; median rms {r['median_rms_px']} px"
+               f"{'' if r['camera'] else ' (no camera: rally rule only)'}")
+    typer.echo(f"wrote {out_dir / 'shuttle3d.json'}")
+
+
+@app.command()
 def stats(
     video: VideoArg,
     out: OutOpt = None,
@@ -404,6 +443,9 @@ def stats(
                f"{r['rallies_total']} rallies, {r['rallies_needing_confirmation']} need "
                f"confirmation; longest {lg['touches'] if lg else 0} touches -> "
                f"{out_dir / 'stats.json'}")
+    for a, b in r.get("court_lost", []):
+        typer.echo(f"  court not in view {a:.0f}-{b:.0f} s: no stats there; if the match moved "
+                   f"to another court, add it as its own match with its own window and court")
 
 
 @app.command()
@@ -417,6 +459,22 @@ def overlay(
 
     out_dir = _out(video, out)
     path = st.run(video, out_dir, _load_calibration(out_dir, calib))
+    typer.echo(f"-> {path}")
+
+
+@app.command("match-render")
+def match_render(
+    recording_dir: Annotated[Path, typer.Argument(help="Recording folder (has recording.json)")],
+    match: Annotated[str, typer.Option("--match", help="Match id in recording.json, e.g. m1")],
+) -> None:
+    """One video of a match's included games, original sound, chapters; match stats."""
+    from stages import match_render as st
+
+    try:
+        path = st.run(recording_dir, match)
+    except (RuntimeError, KeyError, ValueError, FileNotFoundError) as e:
+        typer.echo(f"match-render: {e}", err=True)
+        raise typer.Exit(1) from e
     typer.echo(f"-> {path}")
 
 
@@ -471,6 +529,80 @@ def start(
         secs = sum(b - a for k in kept if k for a, b in [k])
         typer.echo(f"{sum(k is not None for k in kept)} of {len(shots)} main-camera segments "
                    f"inside it, {secs:.1f}s")
+
+
+@app.command("split-games")
+def split_games(
+    video: VideoArg,
+    out: OutOpt = None,
+    setups: Annotated[bool, typer.Option(
+        "--setups", help="Only find the camera setups (setups.json), no person detection")] = False,
+    detector: Annotated[str, typer.Option(help="rfdetr-nano|small|medium|large")] = "rfdetr-nano",
+    step: Annotated[float, typer.Option(help="Seconds between samples")] = 2.0,
+    from_s: Annotated[float, typer.Option("--from", help="Start second")] = 0.0,
+    to_s: Annotated[float | None, typer.Option("--to", help="End second")] = None,
+    resplit: Annotated[bool, typer.Option(
+        help="Only redo the grouping/split from the saved scan (no decoding or detection)")] = False,
+    break_s: Annotated[float | None, typer.Option(help="Gap that ends a game (s)")] = None,
+    min_game: Annotated[float | None, typer.Option(help="Shortest game kept (s)")] = None,
+    smooth: Annotated[int | None, typer.Option(help="Median filter over N samples")] = None,
+    change_sim: Annotated[float | None, typer.Option(help="--setups: view change below this")] = None,
+    same_sim: Annotated[float | None, typer.Option(help="--setups: same setup from this")] = None,
+    min_setup: Annotated[float | None, typer.Option(help="--setups: shortest setup (s)")] = None,
+) -> None:
+    """Split a long recording into games, in two phases (not part of `run`).
+
+    1. `split-games VIDEO --out D --setups` finds the camera setups (the phone may be moved
+    during a recording; a setup that comes back keeps its id) and proposes a court for each.
+    Check each court once: calibrate VIDEO --out D/setups/<id> --t T --set NAME=U,V ... (or on
+    the page).
+    2. `split-games VIDEO --out D` scans for games inside the stretches of the setups whose
+    court is checked (games.json); it fails if none is."""
+    from stages import games as st
+
+    out_dir = _out(video, out)
+
+    def hms(t: float) -> str:
+        t = round(t)
+        return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}"
+
+    if setups:
+        params = {k: v for k, v in (("change_sim", change_sim), ("same_sim", same_sim),
+                                    ("min_setup_s", min_setup)) if v is not None}
+        if resplit:
+            r = st.regroup_setups(out_dir, **params)
+        else:
+            r = st.run_setups(video, out_dir, step_s=step, start_s=from_s, end_s=to_s, **params)
+        for s in r["setups"]:
+            spans = ", ".join(f"{hms(a)}-{hms(b)}" for a, b in s["spans"])
+            typer.echo(f"setup {s['id']}: {hms(s['seconds'])} in total: {spans}"
+                       f"{'' if s['calibrated'] else '  (court not checked)'}")
+        typer.echo(f"{len(r['setups'])} setups, {len(r['moving'])} moving stretches "
+                   f"-> {out_dir / 'setups.json'}")
+        return
+
+    params = {k: v for k, v in (("break_s", break_s), ("min_game_s", min_game),
+                                ("smooth", smooth)) if v is not None}
+    try:
+        if resplit:
+            r = st.resplit(out_dir, **params)
+        else:
+            from detectors import make_detector
+
+            st.calibrated_spans(out_dir, from_s, to_s)  # fail before loading the model
+            det = make_detector(detector, threshold=0.3)
+            typer.echo(f"{det.name} on {getattr(det, 'device', '?')}")
+            r = st.run(video, out_dir, det, step, start_s=from_s, end_s=to_s, **params)
+    except (FileNotFoundError, ValueError) as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    for g in r["games"]:
+        same = "same players" if g["same_players_as_previous"] else "new players"
+        typer.echo(f"game {g['n']} (match {g['match']}, setup {g['setup']}): "
+                   f"{hms(g['start_s'])}-{hms(g['end_s'])}, {g['people']} people, {same}")
+    for k in r["skipped"]:
+        typer.echo(f"setup {k['setup']}: {k['reason']}")
+    typer.echo(f"{len(r['games'])} games from {r['samples']} samples -> {out_dir / 'games.json'}")
 
 
 @app.command("tag-players")
@@ -650,7 +782,9 @@ def run(
         ("shuttle", lambda: shuttle(video, out_dir, calib=None, tracker=tracker, seconds=None,
                                     debug=debug)),
         ("hits", lambda: hits(video, out_dir, calib=None, evaluate=False)),
+        ("shuttle3d", lambda: shuttle3d(video, out_dir)),
         ("stats", lambda: stats(video, out_dir)),
+        ("heatmap", lambda: heatmap(video, out_dir)),
         ("overlay", lambda: overlay(video, out_dir, calib=None)),
     ]
     for name, step in steps:

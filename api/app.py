@@ -15,12 +15,17 @@ import importlib.util
 import json
 import os
 import queue
+import re
 import shutil
+import signal
+import statistics
 import subprocess
 import sys
 import threading
 import time
+import traceback
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated, Protocol
@@ -53,7 +58,38 @@ RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hi
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
                 "source.json", "labels.json", "roster.json", "roster.png",
-                "overlay_times.json", "smashes.mp4"}
+                "overlay_times.json", "smashes.mp4", "heatmap.png", "heatmap.json",
+                "games.json", "setups.json", "render.json"}
+
+
+# ---------------------------------------------------------------------------------------
+# Ids and folders
+
+ID_RE = re.compile(r"^[0-9a-z]+(\.(g|m)[0-9]+)?$")
+LONG_S = 1200  # a recording longer than this (s) is not one game: the user finds the games
+RATE_DEFAULTS = {"process": 12.0, "find-setups": 0.15, "split-games": 0.3, "match-render": 0.5}
+CLI_PREFIX = ["uv", "run", "python", "-W", "ignore", "-m", "cli"]
+
+
+def path_of(item_id: str) -> Path:
+    """The folder of a recording / old match (`rid`), game (`rid.g<n>`) or match of a
+    recording (`rid.m<k>`), whether or not it exists. Ids that do not match the pattern are
+    refused with 404, so nothing outside DATA can be reached."""
+    if not ID_RE.match(item_id):
+        raise HTTPException(404, "no such match")
+    rid, _, rest = item_id.partition(".")
+    if not rest:
+        return DATA / rid
+    if rest[0] == "g":
+        return DATA / rid / "games" / rest[1:]
+    return DATA / rid / "matches" / f"m{rest[1:]}"
+
+
+def folder(match_id: str) -> Path:
+    d = path_of(match_id)
+    if not d.is_dir():
+        raise HTTPException(404, "no such match")
+    return d
 
 
 # ---------------------------------------------------------------------------------------
@@ -62,70 +98,239 @@ RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hi
 
 @dataclass
 class Job:
-    match_id: str
+    match_id: str  # the target: its status.json and job.log (an id, see path_of)
     name: str  # what the user sees: ingest, calibrate, process, ...
-    steps: list[list[str]]  # cv CLI argument lists, run in order
+    # cv CLI argument lists, run in order; or {"args": [...], "target": id, "label": "game 3",
+    # "kind": "process", "video_s": 120.0}: a step with its own target (status running, then
+    # done or failed, around it) and a rate to record
+    steps: list
+    video_s: float = 0.0  # video seconds the job covers (for the rates behind estimates)
+    on_done: Callable[[], None] | None = None  # run in the API process after success
+    cancelled: bool = False
 
 
 class Runner(Protocol):
     def submit(self, job: Job) -> None: ...
+
+    def cancel(self, target_id: str) -> bool: ...
+
+
+def _step_args(step) -> list[str]:
+    return step["args"] if isinstance(step, dict) else step
 
 
 @dataclass
 class CliRunner:
     """One worker thread; each step is `python -m cli ...` in cv/, output to job.log."""
 
+    prefix: list[str] = field(default_factory=lambda: list(CLI_PREFIX))
     q: queue.Queue = field(default_factory=queue.Queue)
 
     def __post_init__(self):
+        self.lock = threading.Lock()
+        self.current: Job | None = None
+        self.current_target: str | None = None  # the running step's own target
+        self.proc: subprocess.Popen | None = None
         threading.Thread(target=self._work, daemon=True).start()
 
     def submit(self, job: Job) -> None:
-        set_status(job.match_id, state="queued", job=job.name)
+        set_status(job.match_id, state="queued", job=job.name, started=None, finished=None,
+                   step=None)
         self.q.put(job)
+
+    def cancel(self, target_id: str) -> bool:
+        """Drop the queued jobs of this target and kill the running one (its process tree).
+        False when there was nothing to cancel."""
+        found = False
+        with self.lock:
+            for job in list(self.q.queue):
+                if job.match_id == target_id and not job.cancelled:
+                    job.cancelled = True
+                    found = True
+                    set_status(job.match_id, state="cancelled", job=job.name,
+                               finished=time.time())
+            cur = self.current
+            if cur is not None and (cur.match_id == target_id
+                                    or self.current_target == target_id):
+                cur.cancelled = True
+                found = True
+                if self.proc is not None:
+                    kill_tree(self.proc)
+        return found
 
     def _work(self) -> None:
         while True:
             job = self.q.get()
-            folder = DATA / job.match_id
-            log = folder / "job.log"
-            set_status(job.match_id, state="running", job=job.name)
-            ok = True
-            with open(log, "a", encoding="utf-8") as f:
-                f.write(f"\n=== {job.name} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
-                for args in job.steps:
-                    if "{video}" in args:  # a step after the download
-                        try:
-                            v = str(video_of(folder).resolve())
-                        except HTTPException:
-                            ok = False
-                            break
-                        args = [v if a == "{video}" else a for a in args]
-                    f.write(f"$ cli {' '.join(args)}\n")
-                    f.flush()
-                    # the API's own virtualenv must not leak into the cv project's
-                    env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
-                    r = subprocess.run(["uv", "run", "python", "-W", "ignore", "-m", "cli", *args],
-                                       check=False, cwd=CV_DIR, env=env, stdout=f,
-                                       stderr=subprocess.STDOUT)
-                    if r.returncode != 0:
+            with self.lock:
+                if job.cancelled:  # dropped while queued (status already set)
+                    continue
+                self.current = job
+            try:
+                self._run(job)
+            except Exception:  # noqa: BLE001  never let the worker thread die
+                set_status(job.match_id, state="failed", job=job.name, finished=time.time())
+            finally:
+                with self.lock:
+                    self.current, self.current_target, self.proc = None, None, None
+
+    def _run(self, job: Job) -> None:
+        folder_ = path_of(job.match_id)
+        log = folder_ / "job.log"
+        started = time.time()
+        set_status(job.match_id, state="running", job=job.name, started=started,
+                   finished=None, step=None)
+        ok = True
+        per_step_rates = any(isinstance(s, dict) and s.get("kind") for s in job.steps)
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"\n=== {job.name} {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            for i, step in enumerate(job.steps, 1):
+                if job.cancelled:
+                    break
+                args = list(_step_args(step))
+                target = step.get("target") if isinstance(step, dict) else None
+                label = step.get("label") if isinstance(step, dict) else None
+                if len(job.steps) > 1:
+                    set_status(job.match_id, step=f"{i}/{len(job.steps)}"
+                               + (f": {label}" if label else ""))
+                if "{video}" in args:  # a step after the download
+                    try:
+                        v = str(video_of(folder_).resolve())
+                    except HTTPException:
                         ok = False
                         break
-            set_status(job.match_id, state="done" if ok else "failed", job=job.name)
+                    args = [v if a == "{video}" else a for a in args]
+                if target:
+                    set_status(target, state="running", job=job.name, started=time.time(),
+                               finished=None, step=None)
+                f.write(f"$ cli {' '.join(args)}\n")
+                f.flush()
+                t0 = time.time()
+                rc = self._spawn(job, target, args, f)
+                if target:
+                    set_status(target, finished=time.time(),
+                               state="cancelled" if job.cancelled
+                               else "done" if rc == 0 else "failed")
+                if rc != 0:
+                    ok = False
+                    break
+                if per_step_rates and isinstance(step, dict) and step.get("kind"):
+                    record_rate(step["kind"], time.time() - t0, step.get("video_s", 0.0))
+        end = time.time()
+        if job.cancelled:
+            set_status(job.match_id, state="cancelled", job=job.name, finished=end)
+            return
+        if ok and not per_step_rates:
+            record_rate(job.name, end - started, job.video_s)
+        if ok and job.on_done is not None:
+            try:
+                job.on_done()
+            except Exception:  # noqa: BLE001  a failed callback fails the job, logged
+                with open(log, "a", encoding="utf-8") as f:
+                    f.write(traceback.format_exc())
+                ok = False
+        set_status(job.match_id, state="done" if ok else "failed", job=job.name,
+                   finished=time.time())
+
+    def _spawn(self, job: Job, target: str | None, args: list[str], f) -> int:
+        # the API's own virtualenv must not leak into the cv project's
+        env = {k: v for k, v in os.environ.items() if k != "VIRTUAL_ENV"}
+        extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+                 else {"start_new_session": True})  # own group: cancel kills the whole tree
+        try:
+            proc = subprocess.Popen([*self.prefix, *args], cwd=CV_DIR, env=env, stdout=f,
+                                    stderr=subprocess.STDOUT, **extra)
+        except Exception:  # noqa: BLE001  no such program, no permission, ...: the step fails
+            f.write(traceback.format_exc())
+            f.flush()
+            return 127
+        with self.lock:
+            self.proc, self.current_target = proc, target
+            if job.cancelled:  # cancelled between the steps
+                kill_tree(proc)
+        rc = proc.wait()
+        with self.lock:
+            self.proc, self.current_target = None, None
+        return rc
+
+
+def kill_tree(proc: subprocess.Popen) -> None:
+    """Kill a subprocess and everything it started (uv run -> python -> workers)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False,
+                           capture_output=True)
+        else:
+            os.killpg(proc.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError, OSError):
+        pass
 
 
 def status_path(match_id: str) -> Path:
-    return DATA / match_id / "status.json"
+    return path_of(match_id) / "status.json"
 
 
 def get_status(match_id: str) -> dict:
     p = status_path(match_id)
-    return json.loads(p.read_text()) if p.exists() else {"state": "idle"}
+    if not p.exists():
+        return {"state": "idle"}
+    try:
+        return json.loads(p.read_text())
+    except ValueError:  # read while being written
+        return {"state": "idle"}
+
+
+_STATUS_LOCK = threading.Lock()
 
 
 def set_status(match_id: str, **kw) -> None:
-    s = {**get_status(match_id), **kw, "updated": time.time()}
-    status_path(match_id).write_text(json.dumps(s))
+    p = status_path(match_id)
+    if not p.parent.is_dir():  # deleted while a job was running
+        return
+    with _STATUS_LOCK:
+        s = {**get_status(match_id), **kw, "updated": time.time()}
+        tmp = p.with_name("status.json.tmp")
+        tmp.write_text(json.dumps(s))
+        os.replace(tmp, p)
+
+
+def _write_atomic(p: Path, text: str) -> None:
+    """Write to a temp file in the same folder, then replace: a reader (the page polling)
+    never sees half a file."""
+    tmp = p.with_name(f"{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, p)
+
+
+# ---------------------------------------------------------------------------------------
+# Rates and estimates: wall seconds per video second, the last 10 successful runs per kind
+
+_RATES_LOCK = threading.Lock()
+
+
+def _rates() -> dict:
+    p = DATA / "rates.json"
+    try:
+        return json.loads(p.read_text()) if p.exists() else {}
+    except ValueError:
+        return {}
+
+
+def record_rate(kind: str, wall_s: float, video_s: float) -> None:
+    if kind not in RATE_DEFAULTS or video_s <= 0 or wall_s <= 0:
+        return
+    with _RATES_LOCK:
+        rates = _rates()
+        rates[kind] = [*rates.get(kind, []), wall_s / video_s][-10:]
+        DATA.mkdir(parents=True, exist_ok=True)
+        (DATA / "rates.json").write_text(json.dumps(rates))
+
+
+def estimate(kind: str, seconds: float) -> dict:
+    runs = _rates().get(kind, [])
+    if runs:
+        return {"seconds": statistics.median(runs) * seconds, "basis": "measured",
+                "runs": len(runs)}
+    return {"seconds": RATE_DEFAULTS[kind] * seconds, "basis": "default", "runs": 0}
 
 
 # ---------------------------------------------------------------------------------------
@@ -135,17 +340,35 @@ app = FastAPI(title="shuttle-stats MVP")
 app.state.runner = None  # created on first use, so tests can put a fake one in first
 
 
+def reset_interrupted() -> list[str]:
+    """Jobs queued or running when the server stopped will never finish (the queue lives in
+    this process): mark them failed so the page offers to run them again instead of
+    showing "running" forever. Returns the ids changed."""
+    changed = []
+    if not DATA.exists():
+        return changed
+    for p in [*DATA.glob("*/status.json"), *DATA.glob("*/games/*/status.json"),
+              *DATA.glob("*/matches/*/status.json")]:
+        rel = p.parent.relative_to(DATA).parts
+        item = rel[0] if len(rel) == 1 else f"{rel[0]}.{'g' if rel[1] == 'games' else ''}{rel[2]}"
+        if not ID_RE.match(item):
+            continue
+        if get_status(item).get("state") in ("queued", "running"):
+            set_status(item, state="failed", finished=time.time(),
+                       step="interrupted: the server was restarted")
+            changed.append(item)
+    return changed
+
+
+@app.on_event("startup")
+def _on_startup() -> None:
+    reset_interrupted()
+
+
 def runner() -> Runner:
     if app.state.runner is None:
         app.state.runner = CliRunner()
     return app.state.runner
-
-
-def folder(match_id: str) -> Path:
-    d = DATA / match_id
-    if not match_id.isalnum() or not d.is_dir():
-        raise HTTPException(404, "no such match")
-    return d
 
 
 def video_of(d: Path) -> Path:
@@ -167,7 +390,9 @@ def court() -> dict:
     return {"width": cm.COURT_WIDTH, "length": cm.COURT_LENGTH, "net_y": cm.NET_Y,
             "keypoints": {n: k.xy for n, k in cm.KEYPOINTS.items()},
             "segments": [[s.start, s.end] for s in cm.SEGMENTS],
-            "corners": list(cm.OUTER_CORNERS)}
+            "corners": list(cm.OUTER_CORNERS),
+            # the net's top (for the 3D check drawn on the court preview)
+            "net_height_posts": cm.NET_HEIGHT_POSTS, "net_height_center": cm.NET_HEIGHT_CENTER}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -251,8 +476,10 @@ def list_matches() -> list[dict]:
     for d in sorted(DATA.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
         if (d / "meta.json").exists():
             meta = json.loads((d / "meta.json").read_text())
+            if meta.get("kind"):  # recordings have their own list
+                continue
             if (d / "source.json").exists():
-                meta["filename"] = json.loads((d / "source.json").read_text()).get("title")                     or meta["filename"]
+                meta["filename"] = _read_json(d / "source.json").get("title") or meta["filename"]
             out.append({**meta, "status": get_status(d.name)})
     out.sort(key=lambda m: -m.get("number", 0))  # newest first, in a fixed order
     return out
@@ -268,8 +495,10 @@ def get_match(match_id: str) -> dict:
 
     number_matches()  # a match made before numbering gets its number here too
     meta = read("meta.json")
+    if meta is None:  # a match of a recording (rid.m1) has no meta.json: not a match here
+        raise HTTPException(404, "no such match")
     src = read("source.json")
-    if src and src.get("title"):  # downloaded: show the video's title
+    if src and src.get("title") and meta.get("kind") != "game":  # downloaded: show the title
         meta["filename"] = src["title"]
     return {**meta, "status": get_status(match_id), "video": read("video.json"),
             "calibration": read("calibration.json"), "window": read("match.json"),
@@ -348,9 +577,10 @@ class CalibrationIn(BaseModel):
     points: dict[str, tuple[float, float]]  # corner name -> (u, v) normalized 0..1
 
 
-@app.post("/api/matches/{match_id}/calibration")
-def calibrate(match_id: str, body: CalibrationIn) -> dict:
-    d = folder(match_id)
+def _queue_calibration(match_id: str, d: Path, out: Path, body: CalibrationIn,
+                       check: bool, on_done: Callable[[], None] | None = None) -> dict:
+    """Queue `calibrate` (and `check`) for the court points clicked on the frame at body.t;
+    the result goes to the folder `out` (the match, or one of its camera setups)."""
     info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
     if info is None:
         raise HTTPException(409, "video not ingested yet")
@@ -365,10 +595,19 @@ def calibrate(match_id: str, body: CalibrationIn) -> dict:
                                  "line: add a point on another line")
     w, h = info["width"], info["height"]
     sets = [f"--set={n}={u * w:.1f},{v * h:.1f}" for n, (u, v) in body.points.items()]
-    runner().submit(Job(match_id, "calibrate",
-                        [["calibrate", *cli_paths(d), f"--t={body.t}", *sets],
-                         ["check", *cli_paths(d)]]))
+    paths = [str(video_of(d).resolve()), "--out", str(out.resolve())]
+    steps = [["calibrate", *paths, f"--t={body.t}", *sets]]
+    if check:
+        steps.append(["check", *paths])
+    runner().submit(Job(match_id, "calibrate", steps, on_done=on_done))
     return {"queued": "calibrate"}
+
+
+@app.post("/api/matches/{match_id}/calibration")
+def calibrate(match_id: str, body: CalibrationIn) -> dict:
+    d = folder(match_id)
+    _lock_game(match_id)
+    return _queue_calibration(match_id, d, d, body, check=True)
 
 
 class WindowIn(BaseModel):
@@ -380,6 +619,7 @@ class WindowIn(BaseModel):
 @app.post("/api/matches/{match_id}/window")
 def window(match_id: str, body: WindowIn) -> dict:
     d = folder(match_id)
+    _lock_game(match_id)
     if body.end is not None and body.end <= body.start:
         raise HTTPException(400, "the end must be after the start")
     if body.match_type not in ("singles", "doubles"):
@@ -387,18 +627,167 @@ def window(match_id: str, body: WindowIn) -> dict:
     args = ["start", *cli_paths(d), f"--at={body.start}", f"--{body.match_type}"]
     if body.end is not None:
         args.append(f"--end={body.end}")
-    # then find the court inside the window for the user to check
-    runner().submit(Job(match_id, "window", [args, ["detect-court", *cli_paths(d)]]))
+    is_game = (_read_json(d / "meta.json") or {}).get("kind") == "game"
+    steps = [args]
+    if not (is_game and (d / "calibration.json").exists()):
+        # then find the court inside the window for the user to check (a game that has its
+        # camera setup's court keeps it)
+        steps.append(["detect-court", *cli_paths(d)])
+    if is_game:  # the list's entry, match.json and the change time (its results are stale)
+        _set_game_window(d, body.start, body.end, body.match_type)
+    runner().submit(Job(match_id, "window", steps))
     return {"queued": "window"}
 
 
 @app.post("/api/matches/{match_id}/process")
 def process(match_id: str) -> dict:
     d = folder(match_id)
+    _lock_game(match_id)
     if not (d / "calibration.json").exists():
         raise HTTPException(409, "calibrate first")
-    runner().submit(Job(match_id, "process", [["run", *cli_paths(d)]]))
+    runner().submit(Job(match_id, "process", [["run", *cli_paths(d)]], video_s=_window_s(d)))
     return {"queued": "process"}
+
+
+@app.post("/api/matches/{match_id}/find-setups")
+def find_setups(match_id: str) -> dict:
+    """Phase 1 of splitting a long recording: find the camera setups (setups.json)."""
+    d = folder(match_id)
+    _lock_recording(d)
+    runner().submit(Job(match_id, "find-setups", [["split-games", *cli_paths(d), "--setups"]],
+                        video_s=_duration(d)))
+    return {"queued": "find-setups"}
+
+
+def _setup_dir(d: Path, k: int) -> Path:
+    return d / "setups" / str(k)
+
+
+def _read_json(p: Path):
+    return json.loads(p.read_text()) if p.exists() else None
+
+
+def _setups_view(d: Path) -> dict | None:
+    data = _read_json(d / "setups.json")
+    if data is None:
+        return None
+    for s in data["setups"]:
+        sd = _setup_dir(d, s["id"])
+        s["calibration"] = _read_json(sd / "calibration.json")
+        s["calibrated"] = s["calibration"] is not None
+        s["court_guess"] = _read_json(sd / "court_guess.json")
+    return data
+
+
+@app.get("/api/matches/{match_id}/setups")
+def list_setups(match_id: str) -> dict:
+    """The camera setups of a long recording, each with the proposed court (guess) and the
+    court the user checked (calibration), if any."""
+    data = _setups_view(folder(match_id))
+    if data is None:
+        raise HTTPException(404, "no camera setups found yet")
+    return data
+
+
+def _setup(d: Path, k: int) -> dict:
+    s = next((s for s in (_read_json(d / "setups.json") or {}).get("setups", [])
+              if s["id"] == k), None)
+    if s is None:
+        raise HTTPException(404, "no such camera setup")
+    return s
+
+
+@app.get("/api/matches/{match_id}/setups/{k}/thumb")
+def setup_thumb(match_id: str, k: int) -> FileResponse:
+    d = folder(match_id)
+    _setup(d, k)
+    thumb = d / f"setup_{k}.jpg"
+    if not thumb.exists():
+        raise HTTPException(404, "no thumbnail")
+    return FileResponse(thumb)
+
+
+@app.post("/api/matches/{match_id}/setups/{k}/calibration")
+def calibrate_setup(match_id: str, k: int, body: CalibrationIn) -> dict:
+    """The court check of one camera setup: calibration.json in setups/<k>/."""
+    d = folder(match_id)
+    _lock_recording(d)
+    _setup(d, k)
+    sd = _setup_dir(d, k)
+    sd.mkdir(parents=True, exist_ok=True)
+    done = (lambda: _copy_setup_calibration(match_id, k)) if _is_recording(d) else None
+    return _queue_calibration(match_id, d, sd, body, check=False, on_done=done)
+
+
+@app.post("/api/matches/{match_id}/split-games")
+def split_games(match_id: str) -> dict:
+    """Phase 2: find the games inside the setups whose court is checked (games.json)."""
+    d = folder(match_id)
+    _lock_recording(d)
+    setups = (_read_json(d / "setups.json") or {}).get("setups", [])
+    if not any((_setup_dir(d, s["id"]) / "calibration.json").exists() for s in setups):
+        raise HTTPException(409, "check the court of at least one camera setup first")
+    done = (lambda: _after_split(match_id)) if _is_recording(d) else None
+    runner().submit(Job(match_id, "split-games", [["split-games", *cli_paths(d)]],
+                        video_s=_duration(d), on_done=done))
+    return {"queued": "split-games"}
+
+
+def _game(d: Path, n: int) -> dict:
+    f = d / "games.json"
+    if not f.exists():
+        raise HTTPException(404, "no games found yet")
+    g = next((g for g in json.loads(f.read_text())["games"] if g["n"] == n), None)
+    if g is None:
+        raise HTTPException(404, "no such game")
+    return g
+
+
+@app.get("/api/matches/{match_id}/games/{n}/thumb")
+def game_thumb(match_id: str, n: int) -> FileResponse:
+    d = folder(match_id)
+    if _is_recording(d):  # game n of the user's list (its own copy of the proposal's picture)
+        thumb = d / "games" / str(n) / "thumb.jpg"
+        if not thumb.exists():
+            raise HTTPException(404, "no thumbnail")
+        return FileResponse(thumb)
+    _game(d, n)
+    thumb = d / f"game_{n}.jpg"
+    if not thumb.exists():
+        raise HTTPException(404, "no thumbnail")
+    return FileResponse(thumb)
+
+
+@app.post("/api/matches/{match_id}/games/{n}/create")
+def create_game_match(match_id: str, n: int) -> dict:
+    """A new match for one game of a long recording: the same video (hard-linked, no copy),
+    the court check of the camera setup the game was filmed in (setups/<k>/calibration.json)
+    and a window set to the game. The user checks the court and presses process as for any
+    match; nothing is queued here."""
+    d = folder(match_id)
+    game = _game(d, n)
+    cal = _setup_dir(d, game.get("setup", 0)) / "calibration.json"
+    if not cal.exists():
+        raise HTTPException(409, "the court of this game's camera setup is not checked")
+    parent_meta = json.loads((d / "meta.json").read_text()) if (d / "meta.json").exists() else {}
+    title = parent_meta.get("filename", match_id)
+    if (d / "source.json").exists():
+        title = json.loads((d / "source.json").read_text()).get("title") or title
+    new_id = uuid.uuid4().hex[:12]
+    nd = DATA / new_id
+    nd.mkdir(parents=True)
+    link_video_files(d, nd)
+    shutil.copy2(cal, nd / "calibration.json")
+    window = json.loads((d / "match.json").read_text()) if (d / "match.json").exists() else {}
+    window.update(start_s=game["start_s"], end_s=game["end_s"],
+                  match_type=game["match_type_guess"])
+    (nd / "match.json").write_text(json.dumps(window))
+    (nd / "meta.json").write_text(json.dumps({
+        "id": new_id, "filename": f"{title} - game {n}", "url": parent_meta.get("url"),
+        "created": time.time(), "parent": match_id}))
+    number_matches()
+    set_status(new_id, state="idle")
+    return {"id": new_id}
 
 
 class VideoOptionsIn(BaseModel):
@@ -412,6 +801,7 @@ def video_options(match_id: str, body: VideoOptionsIn) -> dict:
     """Overlay video options (cut the pauses between rallies); re-renders the video if the
     match was processed."""
     d = folder(match_id)
+    _lock_game(match_id)
     if not (0 <= body.before_s <= 10 and 0 <= body.after_s <= 10):
         raise HTTPException(400, "keep 0 to 10 s before and after each rally")
     steps = [["video-options", *cli_paths(d), "--trim-gaps" if body.trim_gaps else "--no-trim-gaps",
@@ -439,6 +829,7 @@ def tag_players(match_id: str, body: RosterIn) -> dict:
     """Tag the players: a click on each one on the frame at t (the job finds the person
     under each click and keeps what they look like)."""
     d = folder(match_id)
+    _lock_game(match_id)
     info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
     if info is None:
         raise HTTPException(409, "video not ingested yet")
@@ -464,6 +855,7 @@ class WinnerIn(BaseModel):
 @app.post("/api/matches/{match_id}/rallies/winner")
 def set_winner(match_id: str, body: WinnerIn) -> dict:
     d = folder(match_id)
+    _lock_game(match_id)
     if body.winner not in ("near", "far", None):
         raise HTTPException(400, "winner must be near, far or null")
     runner().submit(Job(match_id, "confirm", [["confirm", *cli_paths(d),
@@ -475,6 +867,7 @@ def set_winner(match_id: str, body: WinnerIn) -> dict:
 @app.post("/api/matches/{match_id}/undo")
 def undo(match_id: str) -> dict:
     d = folder(match_id)
+    _lock_game(match_id)
     runner().submit(Job(match_id, "undo", [["undo", *cli_paths(d)]]))
     return {"queued": "undo"}
 
@@ -484,7 +877,9 @@ def delete_match(match_id: str) -> dict:
     """Remove an uploaded match: its copy of the video and every result (the page asks the
     user to confirm first). Refused while a job for it is queued or running."""
     d = folder(match_id)
-    if get_status(match_id).get("state") in ("queued", "running"):
+    if "." in match_id:
+        raise HTTPException(409, "remove a game or match through its recording")
+    if get_status(match_id).get("state") in ("queued", "running") or _recording_busy(d):
         raise HTTPException(409, "a job is running for this match")
     shutil.rmtree(d)
     return {"deleted": match_id}
@@ -496,3 +891,688 @@ def result_file(match_id: str, name: str) -> FileResponse:
     if name not in RESULT_FILES or not (d / name).exists():
         raise HTTPException(404, "no such file")
     return FileResponse(d / name)
+
+
+# ---------------------------------------------------------------------------------------
+# Recordings, games and matches (docs/RECORDINGS.md)
+
+DEFAULT_STATS = {"score": True, "rally_length": True, "winning_shots": True,
+                 "smash_speed": True, "movement": True, "heatmap": True, "markers": True,
+                 "trim_gaps": False, "trim_before_s": 1.0, "trim_after_s": 1.0}
+MATCH_FILES = {"match.mp4", "match_stats.json", "youtube.json", "match_times.json"}
+_REC_LOCK = threading.RLock()  # recording.json is read, changed and written back
+
+
+def _is_recording(d: Path) -> bool:
+    return (_read_json(d / "meta.json") or {}).get("kind") == "recording"
+
+
+def _duration(d: Path) -> float:
+    return float((_read_json(d / "video.json") or {}).get("duration_s") or 0.0)
+
+
+def _window_s(d: Path) -> float:
+    """Video seconds inside the match window (what a process run covers)."""
+    w = _read_json(d / "match.json") or {}
+    end = w.get("end_s")
+    return max(0.0, (_duration(d) if end is None else end) - (w.get("start_s") or 0.0))
+
+
+def _busy(item_id: str) -> bool:
+    return get_status(item_id).get("state") in ("queued", "running")
+
+
+def _recording_busy(d: Path) -> bool:
+    """A job is queued or running for the recording itself, any of its games or matches."""
+    if _busy(d.name):
+        return True
+    for sub, tag in (("games", ".g"), ("matches", ".")):
+        for p in (d / sub).iterdir() if (d / sub).is_dir() else []:
+            if _busy(f"{d.name}{tag}{p.name}"):
+                return True
+    return False
+
+
+BUSY_MSG = "a job is running for this recording: wait for it or cancel it"
+
+
+def _lock_recording(d: Path) -> None:
+    """409 while a job is queued or running for this recording (a recording only: an old
+    match is unchanged)."""
+    if _is_recording(d) and _recording_busy(d):
+        raise HTTPException(409, BUSY_MSG)
+
+
+def _lock_game(match_id: str) -> None:
+    """409 when match_id is a game whose recording has a job queued or running."""
+    rid, _, rest = match_id.partition(".")
+    if rest.startswith("g") and _recording_busy(DATA / rid):
+        raise HTTPException(409, BUSY_MSG)
+
+
+def link_video_files(src_dir: Path, dst_dir: Path) -> None:
+    """The video (hard-linked, no copy; copied when linking fails) and the ingest outputs."""
+    src = video_of(src_dir)
+    try:
+        os.link(src, dst_dir / src.name)
+    except OSError:
+        shutil.copy2(src, dst_dir / src.name)
+    for name in ("source.json", "video.json", "frames.parquet"):
+        if (src_dir / name).exists():
+            shutil.copy2(src_dir / name, dst_dir / name)
+
+
+def _title(d: Path) -> str:
+    meta = _read_json(d / "meta.json") or {}
+    return (_read_json(d / "source.json") or {}).get("title") or meta.get("filename", d.name)
+
+
+# -- recordings -------------------------------------------------------------------------
+
+
+def _rec(d: Path) -> dict:
+    return _read_json(d / "recording.json") or {"next_n": 1, "next_m": 1, "games": [],
+                                                 "matches": []}
+
+
+def _save_rec(d: Path, rec: dict) -> None:
+    _write_atomic(d / "recording.json", json.dumps(rec, indent=1))
+
+
+def _recording(rid: str) -> Path:
+    d = folder(rid)
+    if "." in rid or not _is_recording(d):
+        raise HTTPException(404, "no such recording")
+    return d
+
+
+def _new_recording(filename: str, url: str | None = None) -> tuple[str, Path]:
+    rid = uuid.uuid4().hex[:12]
+    d = DATA / rid
+    d.mkdir(parents=True)
+    meta = {"id": rid, "kind": "recording", "filename": filename, "created": time.time()}
+    if url:
+        meta["url"] = url
+    (d / "meta.json").write_text(json.dumps(meta))
+    _save_rec(d, _rec(d))
+    number_matches()
+    set_status(rid, state="idle")
+    return rid, d
+
+
+@app.post("/api/recordings")
+def create_recording(video: Annotated[UploadFile, File()]) -> dict:
+    ext = Path(video.filename or "video.mp4").suffix.lower() or ".mp4"
+    if ext not in VIDEO_EXTS:
+        raise HTTPException(400, "upload an .mp4, .mov or .mkv video")
+    rid, d = _new_recording(video.filename or f"video{ext}")
+    with open(d / f"video{ext}", "wb") as f:
+        shutil.copyfileobj(video.file, f)
+    runner().submit(Job(rid, "ingest", [["ingest", *cli_paths(d)]],
+                        on_done=lambda: _after_ingest(rid)))
+    return {"id": rid}
+
+
+@app.post("/api/recordings/youtube")
+def create_recording_from_link(body: LinkIn) -> dict:
+    url = body.url.strip()
+    if not _cv_download.is_youtube(url):
+        raise HTTPException(400, "paste a YouTube link (youtube.com or youtu.be)")
+    rid, d = _new_recording(url, url)
+    out = str(d.resolve())
+    runner().submit(Job(rid, "download", [["download", url, "--out", out],
+                                          ["ingest", "{video}", "--out", out]],
+                        on_done=lambda: _after_ingest(rid)))
+    return {"id": rid}
+
+
+def _after_ingest(rid: str) -> None:
+    """A short video is one game and one match; a long one waits for "Find the games"."""
+    d = DATA / rid
+    dur = _duration(d)
+    with _REC_LOCK:
+        rec = _rec(d)
+        if rec["games"] or not 0 < dur <= LONG_S:
+            return
+        game = _add_game(d, rec, 0.0, dur, None, "singles", "whole")
+        _add_match(d, rec, None, [game["n"]], None, auto=True)
+        _save_rec(d, rec)
+
+
+# -- games ------------------------------------------------------------------------------
+
+
+def _write_window(gd: Path, **kw) -> None:
+    """match.json of a game: the window, keeping its trim fields (as `cli start` does)."""
+    w = {"start_s": 0.0, "end_s": None, "match_type": "singles", "trim_gaps": False,
+         "trim_before_s": 1.0, "trim_after_s": 1.0, **(_read_json(gd / "match.json") or {}),
+         **kw}
+    _write_atomic(gd / "match.json", json.dumps(w, indent=2))
+
+
+def _touch_window(gd: Path) -> None:
+    meta = _read_json(gd / "meta.json") or {}
+    meta["window_changed"] = time.time()
+    _write_atomic(gd / "meta.json", json.dumps(meta))
+
+
+def _set_game_window(gd: Path, start_s: float, end_s: float | None, match_type: str) -> None:
+    """A window saved through the match endpoints: match.json, the change time, and the
+    game's entry in its recording's list."""
+    meta = _read_json(gd / "meta.json") or {}
+    rd = gd.parent.parent
+    with _REC_LOCK:
+        if end_s is None:
+            end_s = _duration(rd) or None
+        _write_window(gd, start_s=start_s, end_s=end_s, match_type=match_type)
+        _touch_window(gd)
+        rec = _rec(rd)
+        g = next((g for g in rec["games"] if g["n"] == meta.get("n")), None)
+        if g is not None:
+            g.update(start_s=start_s, end_s=end_s if end_s is not None else g["end_s"],
+                     match_type=match_type)
+            _save_rec(rd, rec)
+
+
+def _add_game(d: Path, rec: dict, start_s: float, end_s: float, setup: int | None,
+              match_type: str, source: str, **extra) -> dict:
+    """A new game in the list and its run folder (caller holds _REC_LOCK and saves rec)."""
+    n = rec["next_n"]
+    rec["next_n"] = n + 1
+    game = {"n": n, "start_s": start_s, "end_s": end_s, "setup": setup,
+            "match_type": match_type, "include": True, "label": "", "source": source,
+            "people": None, "same_players_as_previous": False, "suggested_match": None,
+            **extra}
+    rec["games"].append(game)
+    gd = d / "games" / str(n)
+    gd.mkdir(parents=True)
+    link_video_files(d, gd)
+    (gd / "meta.json").write_text(json.dumps({
+        "id": f"{d.name}.g{n}", "kind": "game", "recording": d.name, "n": n,
+        "filename": f"{_title(d)} - game {n}", "window_changed": time.time()}))
+    _write_window(gd, start_s=start_s, end_s=end_s, match_type=match_type)
+    cal = d / "setups" / str(setup) / "calibration.json"
+    if setup is not None and cal.exists():
+        shutil.copy2(cal, gd / "calibration.json")
+    set_status(f"{d.name}.g{n}", state="idle")
+    return game
+
+
+def _mtime(p: Path) -> float:
+    return p.stat().st_mtime if p.exists() else 0.0
+
+
+def _game_view(d: Path, g: dict) -> dict:
+    gd = d / "games" / str(g["n"])
+    gid = f"{d.name}.g{g['n']}"
+    processed = (gd / "stats.json").exists()
+    changed = (_read_json(gd / "meta.json") or {}).get("window_changed") or 0.0
+    stale = processed and _mtime(gd / "stats.json") < max(
+        _mtime(gd / "calibration.json"), _mtime(gd / "roster.json"), changed)
+    roster = _read_json(gd / "roster.json") or {}
+    return {**g, "id": gid, "status": get_status(gid),
+            "calibrated": (gd / "calibration.json").exists(), "processed": processed,
+            "stale": stale, "window": _read_json(gd / "match.json"),
+            "roster": [p["name"] for p in roster.get("players", []) if p.get("name")],
+            "thumb": (gd / "thumb.jpg").exists()}
+
+
+def _copy_setup_calibration(rid: str, k: int) -> None:
+    """A setup's court was checked: every game of that setup without a court gets it."""
+    d = DATA / rid
+    cal = _setup_dir(d, k) / "calibration.json"
+    if not cal.exists():
+        return
+    with _REC_LOCK:
+        for g in _rec(d)["games"]:
+            gd = d / "games" / str(g["n"])
+            if g.get("setup") == k and gd.is_dir() and not (gd / "calibration.json").exists():
+                shutil.copy2(cal, gd / "calibration.json")
+
+
+def _after_split(rid: str) -> None:
+    """Rebuild the game list from games.json (the proposals): processed and manual games
+    stay, the other split games are replaced, proposals mostly inside a kept game are
+    dropped, matches lose games that are gone, and matches are suggested when there are
+    none yet."""
+    d = DATA / rid
+    proposals = (_read_json(d / "games.json") or {}).get("games", [])
+    with _REC_LOCK:
+        rec = _rec(d)
+        kept, gone = [], []
+        for g in rec["games"]:
+            gid = f"{rid}.g{g['n']}"
+            gd = d / "games" / str(g["n"])
+            # a "whole" game the user has used (court, players or results) is kept like a
+            # manual one; an untouched one is replaced by the proposals
+            used = g["source"] == "whole" and any(
+                (gd / f).exists() for f in ("calibration.json", "roster.json", "stats.json"))
+            if (g["source"] == "manual" or used or (gd / "stats.json").exists()
+                    or _busy(gid)):
+                kept.append(g)
+            else:
+                gone.append(g)
+        for g in gone:
+            shutil.rmtree(d / "games" / str(g["n"]), ignore_errors=True)
+        rec["games"] = kept
+        new = []
+        for p in proposals:
+            length = p["end_s"] - p["start_s"]
+            if any(min(p["end_s"], k["end_s"]) - max(p["start_s"], k["start_s"]) > length / 2
+                   for k in kept):
+                continue
+            g = _add_game(d, rec, p["start_s"], p["end_s"], p.get("setup"),
+                          p.get("match_type_guess", "singles"), "split",
+                          people=p.get("people"), suggested_match=p.get("match"),
+                          same_players_as_previous=p.get("same_players_as_previous", False),
+                          proposal=p["n"])
+            thumb = d / f"game_{p['n']}.jpg"
+            if thumb.exists():
+                shutil.copy2(thumb, d / "games" / str(g["n"]) / "thumb.jpg")
+            new.append(g)
+        have = {g["n"] for g in rec["games"]}
+        for m in rec["matches"]:
+            m["games"] = [n for n in m["games"] if n in have]
+        for m in [m for m in rec["matches"] if m.get("auto") and not m["games"]]:
+            shutil.rmtree(d / "matches" / m["id"], ignore_errors=True)  # made by us, now empty
+            rec["matches"].remove(m)
+        if not rec["matches"]:
+            for key in dict.fromkeys(g["suggested_match"] for g in new):
+                _add_match(d, rec, None, [g["n"] for g in new if g["suggested_match"] == key],
+                           None, auto=True)
+        _save_rec(d, rec)
+
+
+def _check_window(start_s: float, end_s: float, match_type: str, duration: float) -> None:
+    if start_s < 0 or end_s <= start_s:
+        raise HTTPException(400, "the end must be after the start")
+    if duration and start_s >= duration:
+        raise HTTPException(400, "the start is after the end of the video")
+    if match_type not in ("singles", "doubles"):
+        raise HTTPException(400, "match_type is singles or doubles")
+
+
+class GameIn(BaseModel):
+    start_s: float
+    end_s: float
+    setup: int | None = None
+    match_type: str = "singles"
+
+
+class GameEdit(BaseModel):
+    include: bool | None = None
+    start_s: float | None = None
+    end_s: float | None = None
+    match_type: str | None = None
+    label: str | None = None
+
+
+def _game_entry(rec: dict, n: int) -> dict:
+    g = next((g for g in rec["games"] if g["n"] == n), None)
+    if g is None:
+        raise HTTPException(404, "no such game")
+    return g
+
+
+@app.post("/api/recordings/{rid}/games")
+def add_game(rid: str, body: GameIn) -> dict:
+    d = _recording(rid)
+    _lock_recording(d)
+    if not (d / "video.json").exists():
+        raise HTTPException(409, "video not ingested yet")
+    _check_window(body.start_s, body.end_s, body.match_type, _duration(d))
+    if body.setup is not None and not any(
+            s["id"] == body.setup for s in (_read_json(d / "setups.json") or {}).get("setups", [])):
+        raise HTTPException(400, "no such camera setup")
+    with _REC_LOCK:
+        rec = _rec(d)
+        g = _add_game(d, rec, body.start_s, min(body.end_s, _duration(d) or body.end_s),
+                      body.setup, body.match_type, "manual")
+        _save_rec(d, rec)
+    return _game_view(d, g)
+
+
+@app.post("/api/recordings/{rid}/games/{n}")
+def edit_game(rid: str, n: int, body: GameEdit) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        g = _game_entry(rec, n)
+        gd = d / "games" / str(n)
+        retime = any(v is not None for v in (body.start_s, body.end_s, body.match_type))
+        if retime:
+            start = g["start_s"] if body.start_s is None else body.start_s
+            end = g["end_s"] if body.end_s is None else body.end_s
+            mtype = g["match_type"] if body.match_type is None else body.match_type
+            _check_window(start, end, mtype, _duration(d))
+            g.update(start_s=start, end_s=end, match_type=mtype)
+            _write_window(gd, start_s=start, end_s=end, match_type=mtype)
+            _touch_window(gd)
+        if body.include is not None:
+            g["include"] = body.include
+        if body.label is not None:
+            g["label"] = body.label
+        _save_rec(d, rec)
+    return _game_view(d, g)
+
+
+@app.delete("/api/recordings/{rid}/games/{n}")
+def delete_game(rid: str, n: int) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        rec = _rec(d)
+        _game_entry(rec, n)
+        _lock_recording(d)
+        shutil.rmtree(d / "games" / str(n), ignore_errors=True)
+        rec["games"] = [g for g in rec["games"] if g["n"] != n]
+        for m in rec["matches"]:
+            m["games"] = [x for x in m["games"] if x != n]
+        _save_rec(d, rec)
+    return {"deleted": f"{rid}.g{n}"}
+
+
+# -- matches ----------------------------------------------------------------------------
+
+
+def _merge_stats(base: dict, new: dict | None) -> dict:
+    out = dict(base)
+    for k, v in (new or {}).items():
+        if k not in DEFAULT_STATS:
+            raise HTTPException(400, f"unknown statistic: {k}")
+        if isinstance(DEFAULT_STATS[k], bool):
+            if not isinstance(v, bool):
+                raise HTTPException(400, f"{k} is true or false")
+        elif isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 10:
+            raise HTTPException(400, "keep 0 to 10 s before and after each rally")
+        out[k] = v
+    return out
+
+
+def _check_games(rec: dict, games: list[int]) -> list[int]:
+    if not games:
+        raise HTTPException(400, "pick at least one game")
+    for n in games:
+        _game_entry(rec, n)
+    return list(dict.fromkeys(games))
+
+
+def _add_match(d: Path, rec: dict, name: str | None, games: list[int],
+               stats: dict | None, auto: bool = False) -> dict:
+    k = rec["next_m"]
+    rec["next_m"] = k + 1
+    m = {"id": f"m{k}", "name": name or f"Match {k}", "games": games,
+         "stats": _merge_stats(DEFAULT_STATS, stats), "youtube_url": None,
+         "local_deleted": False, "created": time.time()}
+    if auto:  # made by the app (ingest, suggestions), not by the user
+        m["auto"] = True
+    rec["matches"].append(m)
+    (d / "matches" / m["id"]).mkdir(parents=True)
+    set_status(f"{d.name}.{m['id']}", state="idle")
+    return m
+
+
+def _match_entry(rec: dict, m: str) -> dict:
+    e = next((e for e in rec["matches"] if e["id"] == m), None)
+    if e is None:
+        raise HTTPException(404, "no such match")
+    return e
+
+
+def _match_view(d: Path, rec: dict, e: dict) -> dict:
+    md = d / "matches" / e["id"]
+    games = [_game_view(d, g) for n in e["games"] for g in rec["games"] if g["n"] == n]
+    return {"id": e["id"], "name": e["name"], "games": games, "stats": e["stats"],
+            "status": get_status(f"{d.name}.{e['id']}"),
+            "files": sorted(p.name for p in md.iterdir() if p.name in MATCH_FILES),
+            "match_stats": _read_json(md / "match_stats.json"),
+            "youtube": _read_json(md / "youtube.json"),
+            "match_times": _read_json(md / "match_times.json"),
+            "youtube_url": e.get("youtube_url"), "local_deleted": e.get("local_deleted", False)}
+
+
+def _match_summary(d: Path, e: dict) -> dict:
+    """A match in the recording's list: its game numbers, no results."""
+    md = d / "matches" / e["id"]
+    return {**e, "status": get_status(f"{d.name}.{e['id']}"),
+            "files": sorted(p.name for p in md.iterdir() if p.name in MATCH_FILES)}
+
+
+class MatchIn(BaseModel):
+    name: str | None = None
+    games: list[int]
+    stats: dict | None = None
+
+
+class MatchEdit(BaseModel):
+    name: str | None = None
+    games: list[int] | None = None
+    stats: dict | None = None
+
+
+class YoutubeIn(BaseModel):
+    url: str
+    delete_local: bool = False
+
+
+@app.post("/api/recordings/{rid}/matches")
+def create_recording_match(rid: str, body: MatchIn) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        games = _check_games(rec, body.games)
+        e = _add_match(d, rec, body.name, games, body.stats)
+        _save_rec(d, rec)
+        return _match_view(d, rec, e)
+
+
+@app.post("/api/recordings/{rid}/matches/{m}")
+def edit_recording_match(rid: str, m: str, body: MatchEdit) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        e = _match_entry(rec, m)
+        if body.games is not None:
+            e["games"] = _check_games(rec, body.games)
+        if body.name is not None:
+            e["name"] = body.name
+        if body.stats is not None:
+            e["stats"] = _merge_stats(e["stats"], body.stats)
+        _save_rec(d, rec)
+        return _match_view(d, rec, e)
+
+
+@app.delete("/api/recordings/{rid}/matches/{m}")
+def delete_recording_match(rid: str, m: str) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        rec = _rec(d)
+        _match_entry(rec, m)
+        _lock_recording(d)
+        shutil.rmtree(d / "matches" / m, ignore_errors=True)
+        rec["matches"] = [e for e in rec["matches"] if e["id"] != m]
+        _save_rec(d, rec)
+    return {"deleted": f"{rid}.{m}"}
+
+
+@app.get("/api/recordings/{rid}/matches/{m}")
+def get_recording_match(rid: str, m: str) -> dict:
+    d = _recording(rid)
+    rec = _rec(d)
+    return _match_view(d, rec, _match_entry(rec, m))
+
+
+def _included(rec: dict, e: dict) -> list[dict]:
+    return [g for n in e["games"] for g in rec["games"] if g["n"] == n and g["include"]]
+
+
+def _plan(d: Path, rec: dict, e: dict) -> tuple[list[dict], list[dict]]:
+    """The included games, and those of them to process (not processed, or stale)."""
+    games = _included(rec, e)
+    todo = [g for g in games if not (v := _game_view(d, g))["processed"] or v["stale"]]
+    return games, todo
+
+
+def _game_s(g: dict) -> float:
+    return max(0.0, g["end_s"] - g["start_s"])
+
+
+@app.get("/api/recordings/{rid}/matches/{m}/estimate")
+def estimate_recording_match(rid: str, m: str) -> dict:
+    d = _recording(rid)
+    rec = _rec(d)
+    games, todo = _plan(d, rec, _match_entry(rec, m))
+    proc = estimate("process", sum(_game_s(g) for g in todo))
+    render = estimate("match-render", sum(_game_s(g) for g in games))
+    measured = render["basis"] == "measured" and (not todo or proc["basis"] == "measured")
+    return {"games_to_process": [g["n"] for g in todo], "process_s": proc["seconds"],
+            "render_s": render["seconds"], "total_s": proc["seconds"] + render["seconds"],
+            "basis": "measured" if measured else "default"}
+
+
+def _queue_match(rid: str, m: str, process: bool) -> dict:
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        e = _match_entry(rec, m)
+        games, todo = _plan(d, rec, e)
+        if not games:
+            raise HTTPException(409, "the match has no included games")
+        for g in games:
+            gd = d / "games" / str(g["n"])
+            if process and not (gd / "calibration.json").exists():
+                raise HTTPException(409, f"check the court of game {g['n']} first")
+            if not process and not _game_view(d, g)["processed"]:
+                raise HTTPException(409, f"process game {g['n']} first")
+        stats = e["stats"]
+        for g in games:  # what to draw, and the trim options cv/ reads from match.json
+            gd = d / "games" / str(g["n"])
+            _write_atomic(gd / "render.json", json.dumps(stats))
+            _write_window(gd, trim_gaps=stats["trim_gaps"],
+                          trim_before_s=stats["trim_before_s"],
+                          trim_after_s=stats["trim_after_s"])
+        steps = []
+        if process:
+            steps = [{"args": ["run", *cli_paths(d / "games" / str(g["n"]))],
+                      "target": f"{rid}.g{g['n']}", "label": f"game {g['n']}",
+                      "kind": "process", "video_s": _game_s(g)} for g in todo]
+        steps.append({"args": ["match-render", str(d.resolve()), "--match", m],
+                      "label": "render", "kind": "match-render",
+                      "video_s": sum(_game_s(g) for g in games)})
+        name = "process" if process else "render"
+        runner().submit(Job(f"{rid}.{m}", name, steps,
+                            on_done=lambda: _after_match_job(rid, m)))
+    return {"queued": name}
+
+
+def _after_match_job(rid: str, m: str) -> None:
+    """A match was processed or rendered: when match.mp4 is there again, it is no longer
+    deleted from this computer."""
+    d = DATA / rid
+    if not (d / "matches" / m / "match.mp4").exists():
+        return
+    with _REC_LOCK:
+        rec = _rec(d)
+        e = next((e for e in rec["matches"] if e["id"] == m), None)
+        if e is not None and e.get("local_deleted"):
+            e["local_deleted"] = False
+            _save_rec(d, rec)
+
+
+@app.post("/api/recordings/{rid}/matches/{m}/process")
+def process_recording_match(rid: str, m: str) -> dict:
+    return _queue_match(rid, m, process=True)
+
+
+@app.post("/api/recordings/{rid}/matches/{m}/render")
+def render_recording_match(rid: str, m: str) -> dict:
+    return _queue_match(rid, m, process=False)
+
+
+@app.get("/api/recordings/{rid}/matches/{m}/files/{name}")
+def recording_match_file(rid: str, m: str, name: str) -> FileResponse:
+    d = _recording(rid)
+    _match_entry(_rec(d), m)
+    p = d / "matches" / m / name
+    if name not in MATCH_FILES or not p.exists():
+        raise HTTPException(404, "no such file")
+    return FileResponse(p)
+
+
+@app.post("/api/recordings/{rid}/matches/{m}/youtube")
+def match_youtube(rid: str, m: str, body: YoutubeIn) -> dict:
+    d = _recording(rid)
+    url = body.url.strip()
+    if not _cv_download.is_youtube(url):
+        raise HTTPException(400, "paste a YouTube link (youtube.com or youtu.be)")
+    with _REC_LOCK:
+        if body.delete_local:
+            _lock_recording(d)
+        rec = _rec(d)
+        e = _match_entry(rec, m)
+        e["youtube_url"] = url
+        if body.delete_local:
+            gone = [d / "matches" / m / "match.mp4"]
+            for g in _included(rec, e):
+                gone += [d / "games" / str(g["n"]) / n for n in ("overlay.mp4", "smashes.mp4")]
+            for p in gone:
+                p.unlink(missing_ok=True)
+            e["local_deleted"] = True
+        _save_rec(d, rec)
+    return {"youtube_url": url, "local_deleted": e["local_deleted"]}
+
+
+# -- recording lists, jobs ---------------------------------------------------------------
+
+
+@app.get("/api/recordings")
+def list_recordings() -> list[dict]:
+    if not DATA.exists():
+        return []
+    number_matches()
+    out = []
+    for d in DATA.iterdir():
+        meta = _read_json(d / "meta.json") if d.is_dir() else None
+        if not meta or meta.get("kind") != "recording":
+            continue
+        rec = _rec(d)
+        dur = _duration(d)
+        out.append({**meta, "filename": (_read_json(d / "source.json") or {}).get("title")
+                    or meta["filename"], "status": get_status(d.name),
+                    "duration_s": dur or None, "long": dur > LONG_S,
+                    "games": len(rec["games"]), "matches": len(rec["matches"])})
+    out.sort(key=lambda r: -r.get("number", 0))
+    return out
+
+
+@app.get("/api/recordings/{rid}")
+def get_recording(rid: str) -> dict:
+    d = _recording(rid)
+    number_matches()
+    meta = _read_json(d / "meta.json")
+    meta["filename"] = (_read_json(d / "source.json") or {}).get("title") or meta["filename"]
+    rec = _rec(d)
+    dur = _duration(d)
+    return {**meta, "meta": meta, "status": get_status(rid), "video": _read_json(d / "video.json"),
+            "long": dur > LONG_S, "setups": _setups_view(d),
+            "games": [_game_view(d, g) for g in rec["games"]],
+            "skipped": (_read_json(d / "games.json") or {}).get("skipped", []),
+            "matches": [_match_summary(d, e) for e in rec["matches"]]}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel_job(job_id: str) -> dict:
+    path_of(job_id)  # a bad id is a 404 like anywhere else
+    if not runner().cancel(job_id):
+        raise HTTPException(404, "nothing to cancel")
+    return {"cancelled": job_id}
+
+
+@app.get("/api/estimate")
+def get_estimate(kind: str, seconds: float = 0.0) -> dict:
+    if kind not in RATE_DEFAULTS:
+        raise HTTPException(400, f"kind is one of {', '.join(RATE_DEFAULTS)}")
+    return estimate(kind, max(0.0, seconds))

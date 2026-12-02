@@ -39,3 +39,28 @@ folder (`source: hand`, players are court sides). Then, from `cv/`:
 rally starts and touches per rally against the labels; `cli smashes` does the same for
 smashes when some hits are marked as smashes. The page does not show the
 pipeline's hits, so the labels stay independent.
+
+## Recordings, games and matches
+
+Design and JSON shapes: docs/RECORDINGS.md. Every new upload or link is a *recording*
+(`POST /api/recordings`, `POST /api/recordings/youtube`); only its ingest runs by itself.
+A video of 20 minutes or less (`LONG_S`) then gets one game and one match; a longer one
+waits for find-setups, a court check per setup and split-games. Old matches (no `kind` in
+meta.json) stay in `GET /api/matches` with the old view.
+
+- Ids: `<rid>`, `<rid>.g<n>` (a game, run folder `<rid>/games/<n>/`), `<rid>.m<k>` (a match,
+  `<rid>/matches/m<k>/`). Every `/api/matches/{id}/...` endpoint accepts a game id;
+  `DELETE` on a game id is 409 (remove it through the recording).
+- Recordings: `GET /api/recordings`, `GET /api/recordings/{rid}` (games with `processed`
+  and `stale`, setups, matches); games: `POST .../games`, `POST|DELETE .../games/{n}`.
+- Matches: `POST .../matches`, `GET|POST|DELETE .../matches/{m}`, `GET .../estimate`,
+  `POST .../process` (the games not processed or stale, then `match-render`), `POST .../render`,
+  `GET .../files/{name}`, `POST .../youtube` (`delete_local` frees the disk).
+- Jobs: `POST /api/jobs/{id}/cancel` drops a queued job or kills the running one's process
+  group (404 when there is nothing to cancel). Status has `state` (idle, queued, running,
+  done, failed, cancelled), `started`, `finished` and `step` ("2/4: game 3").
+- Estimates: `GET /api/estimate?kind=&seconds=` (kinds `process`, `find-setups`,
+  `split-games`, `match-render`) from the median of the last 10 successful runs, kept in
+  `data/rates.json` (wall seconds per video second), or built-in defaults.
+- `CliRunner(prefix=[...])` sets the command a step runs (default `uv run python -m cli`),
+  which the tests use to run a short real subprocess.

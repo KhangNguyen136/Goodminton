@@ -76,6 +76,9 @@ def ensemble_weight(seq_len: int) -> np.ndarray:
     return w / w.sum()
 
 
+RECENT_FRAMES = 5  # a position this recent steers which blob is the shuttle
+
+
 def locate(heatmap: np.ndarray, threshold: float = 0.5) -> tuple[float, float] | None:
     """Center of the bounding box of the largest blob above threshold (TrackNetV3's rule)."""
     mask = (heatmap > threshold).astype(np.uint8)
@@ -84,6 +87,45 @@ def locate(heatmap: np.ndarray, threshold: float = 0.5) -> tuple[float, float] |
     cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     x, y, w, h = max((cv2.boundingRect(c) for c in cnts), key=lambda r: r[2] * r[3])
     return float(int(x + w / 2)), float(int(y + h / 2))
+
+
+def locate_all(heatmap: np.ndarray, threshold: float = 0.5) -> list[tuple[float, float, float]]:
+    """Every blob above threshold as (x, y, area), the same center as locate()."""
+    mask = (heatmap > threshold).astype(np.uint8)
+    if not mask.any():
+        return []
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in cnts:
+        x, y, w, h = cv2.boundingRect(c)
+        out.append((float(int(x + w / 2)), float(int(y + h / 2)), float(w * h)))
+    return out
+
+
+JUMP_GATE = 0.08  # of the frame width per frame since the last position
+JUMP_GATE_MAX = 0.25  # cap, of the frame width
+
+
+def pick_blob(blobs: list[tuple[float, float, float]], prev: tuple[float, float] | None,
+              similar: float = 0.4, since: int = 1, width: float = WIDTH
+              ) -> tuple[float, float] | None:
+    """The shuttle among the blobs of one frame. TrackNet takes the largest, which jumps to
+    a second court's shuttle (or a bright spot) whenever that one is bigger for a frame.
+    With a recent position, take the blob nearest to it among those at least `similar` x
+    as large as the largest, if it is within a jump gate of it (JUMP_GATE x width per frame
+    since `prev`, at most JUMP_GATE_MAX x width); otherwise the largest."""
+    if not blobs:
+        return None
+    big = max(b[2] for b in blobs)
+    top = [b for b in blobs if b[2] >= similar * big]
+    if prev is None or len(top) == 1:
+        b = max(top, key=lambda b: b[2])
+    else:
+        b = min(top, key=lambda b: (b[0] - prev[0]) ** 2 + (b[1] - prev[1]) ** 2)
+        gate = min(JUMP_GATE * max(since, 1), JUMP_GATE_MAX) * width
+        if math.hypot(b[0] - prev[0], b[1] - prev[1]) > gate:
+            b = max(top, key=lambda b: b[2])
+    return b[0], b[1]
 
 
 def inpaint_mask(y: np.ndarray, vis: np.ndarray, th_h: float, max_gap: int | None = None
@@ -239,10 +281,13 @@ class TrackNetV3Tracker:
         x = np.zeros(n)
         y = np.zeros(n)
         vis = np.zeros(n, int)
+        prev, prev_i = None, -99
         for i in range(n):
-            p = locate(hm[i])
+            recent = i - prev_i <= RECENT_FRAMES
+            p = pick_blob(locate_all(hm[i]), prev if recent else None, since=i - prev_i)
             if p is not None and not (p[0] == 0 and p[1] == 0):
                 x[i], y[i], vis[i] = p[0], p[1], 1
+                prev, prev_i = p, i
         peak = hm.reshape(n, -1).max(axis=1)
         x_raw = np.where(vis == 1, x, np.nan)
         y_raw = np.where(vis == 1, y, np.nan)
