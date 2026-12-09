@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Expo doctor
+        working-directory: mobile
+        run: npx expo-doctor
+
+  python-parity:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+      # Only numpy, OpenCV and pytest: the full cv/ deps pull torch. OpenCV is not pinned: the
+      # parity test allows the ~2e-5 differences between OpenCV versions in fitted homographies.
+      - name: Parity and geometry tests
+        working-directory: cv
+        run: >
+          uv run --no-project --python 3.12
+          --with numpy --with opencv-python-headless --with pytest
+          pytest tests/test_shared_fixtures.py tests/test_court_model.py tests/test_geometry.py
+      - name: Ruff
+        working-directory: cv
+        run: uvx ruff check .

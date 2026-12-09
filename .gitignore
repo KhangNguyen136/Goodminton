@@ -48,3 +48,9 @@ Thumbs.db
 
 # API: uploaded matches and their results (videos, often copyrighted or personal)
 api/data/
+
+# Expo / React Native (mobile/ uses Continuous Native Generation: android/ and ios/ are generated)
+.expo/
+mobile/android/
+mobile/ios/
+*.tsbuildinfo

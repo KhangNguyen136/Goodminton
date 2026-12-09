@@ -1,0 +1,39 @@
+{
+  "expo": {
+    "name": "shuttle-stats",
+    "slug": "shuttle-stats",
+    "version": "1.0.0",
+    "orientation": "landscape",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.shuttlestats.app",
+      "infoPlist": {
+        "NSCameraUsageDescription": "shuttle-stats records your badminton match with the main camera.",
+        "NSMicrophoneUsageDescription": "shuttle-stats records the match sound together with the video."
+      }
+    },
+    "android": {
+      "package": "com.shuttlestats.app",
+      "permissions": ["android.permission.CAMERA", "android.permission.RECORD_AUDIO"],
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-dev-client",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow shuttle-stats to read your recorded matches.",
+          "savePhotosPermission": "Allow shuttle-stats to save recorded matches to your library."
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,92 @@
+name: Mobile build
+
+on:
+  push:
+    paths: &paths
+      - mobile/**
+      - packages/**
+      - package.json
+      - package-lock.json
+      - .github/workflows/mobile-build.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      ios:
+        description: Also compile the iOS app (macOS runner, 10x minutes)
+        type: boolean
+        default: false
+
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+      - run: npm ci
+      - name: Generate native project
+        working-directory: mobile
+        run: npx expo prebuild --platform android --no-install
+      # arm64 only: much faster, and covers phones from the last several years.
+      # Release build is signed with the debug key by Expo's template (testing only).
+      - name: Build release APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shuttle-stats-android-apk
+          path: mobile/android/app/build/outputs/apk/release/*.apk
+          retention-days: 14
+
+  # Manual only: macOS minutes cost 10x on private repos.
+  ios:
+    if: github.event_name == 'workflow_dispatch' && inputs.ios
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      # CocoaPods fails with a Unicode error without a UTF-8 locale.
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - run: xcodebuild -version
+      - run: npm ci
+      - name: Generate native project
+        working-directory: mobile
+        run: npx expo prebuild --platform ios --no-install
+      - name: Pod install
+        working-directory: mobile/ios
+        run: pod install
+      - name: Build (simulator, no signing)
+        working-directory: mobile/ios
+        run: |
+          set -eo pipefail
+          workspace=$(ls -d *.xcworkspace | head -n 1)
+          scheme="${workspace%.xcworkspace}"
+          xcodebuild -workspace "$workspace" -scheme "$scheme" \
+            -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -n 200

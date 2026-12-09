@@ -1,0 +1,18 @@
+{
+  "name": "@shuttle-stats/shared",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Court model, homography and data types shared by the mobile and web apps (TypeScript port of cv/court_model.py and cv/geometry.py).",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}
