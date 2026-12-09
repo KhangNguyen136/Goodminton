@@ -100,6 +100,35 @@ def front_players(feet: Feet, t: float, segment: int):
     return max(near, key=lambda p: p[1]), min(far, key=lambda p: p[1])
 
 
+# Serve court from the front players just before the serve. Read at the latest of these times
+# before the rally's first hit where the two front players stand clearly on opposite sides of
+# the centre line (each at least CLEAR_FROM_CENTRE_M from it): a serve seen late (its return is
+# the first hit) needs an earlier moment. Against hand serve labels (Dec 9): clear readings
+# right on 20/22 points of match 8 game 3, 24/24 of game 1, 6/6 of ShuttleSet m44, 3/5 of m13;
+# not clear (same side of the centre line, read at 0.15 s) 4/8, 9/10, 2/2. The serve set-up
+# moment used before was right on 19/27 and 27/30 points of games 3 and 1: it is often found
+# before the players have settled, or not at all.
+READ_BEFORE_S = (0.15, 0.3, 0.5, 0.8)
+CLEAR_FROM_CENTRE_M = 0.10
+
+
+def serve_court(feet: Feet, t_first: float, segment: int) -> tuple[str, bool] | None:
+    """(parity, clear) of the serving side's score from the diagonal of the front players
+    before a rally's first hit at t_first (score_rules.diagonal_parity), or None if a half has
+    no player then. clear: read where both stand on opposite sides of the centre line."""
+    from score_rules import diagonal_parity
+
+    for off in READ_BEFORE_S:
+        fp = front_players(feet, t_first - off, segment)
+        if fp is None:
+            continue
+        a, b = fp[0][0] - cm.COURT_WIDTH / 2, fp[1][0] - cm.COURT_WIDTH / 2
+        if a * b < 0 and min(abs(a), abs(b)) >= CLEAR_FROM_CENTRE_M:
+            return diagonal_parity(fp[0][0], fp[1][0]), True
+    fp = front_players(feet, t_first - READ_BEFORE_S[0], segment)
+    return (diagonal_parity(fp[0][0], fp[1][0]), False) if fp is not None else None
+
+
 def is_setup(feet: Feet, t0: float, segment: int, hit_times: np.ndarray,
              p: SetupParams | None = None) -> bool:
     """Is t0 a serve set-up: no hit in [t0 - quiet_s, t0 - quiet_end_s], every seen player

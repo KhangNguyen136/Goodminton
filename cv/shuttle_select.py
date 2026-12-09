@@ -12,6 +12,9 @@ choice can be made afterwards, over time, without the model:
    other (a rally is one shuttle path). A tracklet that does not link to the one chosen
    before it costs BREAK points, so a short intruder is not worth a jump but a long
    tracklet (our shuttle after a smash too blurred to see) is.
+   With player boxes (players.parquet) a blob outside every player zone weighs W_OUT in a
+   tracklet's value and an unchosen tracklet mostly outside is not filled in: another
+   court's shuttle is not near our players (see player_zones).
 3. reselect: redo x, y, x_raw, visible and the gap filling from the chosen blobs, and add
    `chain`: the id of the run of linked tracklets a row belongs to (-1: none). A point
    of another chain is another shuttle, or play that has stopped.
@@ -51,12 +54,106 @@ CHAIN_GAP_S = 1.0  # a tracklet links to one that ended at most this long before
 VMAX_FRAC = 2.0  # of the width per second: fastest plausible jump between two tracklets
 #                  (a hit or smash turns the shuttle and can hide it for a few frames)
 
+# -- player zones: which shuttle is on our court ------------------------------------------
+ZONE_DT_S = 0.07  # player boxes within this of a shuttle time count (players run at 15 fps)
+ZONE_SIDE = 0.75  # box heights added to each side of a box
+ZONE_ABOVE = 0.9  # box heights above a box's top (shape "box")
+ZONE_BELOW = 0.1  # box heights below the lowest box bottom (shape "between")
+ZONE_SHAPE = "between"  # "box" or "between" (see point_in_zone). Share of points in the zone,
+#   ours (accepted flights of shuttle3d) / theirs (its "other_court" points), Dec 2026:
+#   match 8 games 1, 3, 5 (doubles, corner camera): box 97/55, 99/61, 91/61 %; between
+#   99/55, 99/61, 99/61 %. Ours only, no other court: doubles side 86 -> 100 %, club singles
+#   72 -> 98 %, ShuttleSet m44 87 -> 100 %. Same share of theirs, more of ours: "between".
+#   Per tracklet theirs is split: about half of them 0 % in the zone, the rest 100 % (a
+#   neighbouring shuttle on a line of sight through our players), which only a depth cue
+#   would catch.
+W_OUT = 0.25  # weight of a tracklet point outside every zone, against 1 inside. Match 8, rallies
+#   after / before (game 3: 3 labelled split gaps joined, game 5, game 1; none of the 12 real
+#   pauses ends up inside a rally): 0 -> 1/3, 54/58, 43/44; 0.25 -> 2/3, 55/58, 42/44;
+#   0.5 -> 2/3, 55/58, 43/44. Labelled examples: identical at 0, 0.25 and 0.5. 0 joins only 1
+#   of the 3 splits (a tracklet wholly outside is worth nothing, even where ours briefly is).
+FILL_MIN_SHARE = 0.5  # of its points that must be in a zone for an unchosen tracklet's run to
+#   be kept by the fill-in (0.25 gave the same rallies and hits on every clip)
+
 
 def _frame_dt(t: np.ndarray) -> float:
     """Typical time between frames of one segment (median), 1/30 s if it has fewer than 2."""
     d = np.diff(t)
     d = d[d > 0]
     return float(np.median(d)) if len(d) else 1 / 30
+
+
+class PlayerZones:
+    """Our players' boxes per segment, in shuttle pixels, for lookups by time."""
+
+    def __init__(self, per_segment: dict[int, tuple[np.ndarray, np.ndarray]]):
+        self.per_segment = per_segment
+
+    def boxes_at(self, segment: int, t: float) -> np.ndarray:
+        """(m, 4) boxes x1, y1, x2, y2 within ZONE_DT_S of t (m may be 0)."""
+        if segment not in self.per_segment:
+            return np.zeros((0, 4))
+        ts, boxes = self.per_segment[segment]
+        a = np.searchsorted(ts, t - ZONE_DT_S, "left")
+        b = np.searchsorted(ts, t + ZONE_DT_S, "right")
+        return boxes[a:b]
+
+
+def player_zones(out_dir: Path, width: float) -> PlayerZones | None:
+    """Player boxes from players.parquet (rows with a box; filled rows have none), scaled
+    from players.json's frame width to the shuttle frame `width`. None if there is no
+    players.parquet."""
+    path = Path(out_dir) / "players.parquet"
+    if not path.exists():
+        return None
+    cols = ["t", "segment", "box"]
+    if not set(cols) <= set(pq.read_schema(path).names):
+        return None
+    d = pq.read_table(path, columns=cols).to_pydict()
+    meta_path = Path(out_dir) / "players.json"
+    pw = json.loads(meta_path.read_text()).get("frame_width") if meta_path.exists() else None
+    k = width / pw if pw else 1.0
+    rows: dict[int, list] = {}
+    for t, s, b in zip(d["t"], d["segment"], d["box"]):
+        if b is not None and len(b) == 4:
+            rows.setdefault(int(s), []).append((t, *b))
+    out = {}
+    for s, r in rows.items():
+        a = np.array(r, float)
+        a = a[np.argsort(a[:, 0], kind="stable")]
+        out[s] = (a[:, 0], a[:, 1:] * k)
+    return PlayerZones(out)
+
+
+def point_in_zone(boxes: np.ndarray, x: float, y: float, shape: str = ZONE_SHAPE) -> bool:
+    """Is the pixel (x, y) in a player zone, given the boxes (m, 4) at that time? No boxes:
+    True (no evidence against). Shape "box": a player's box widened by ZONE_SIDE heights each
+    side, from ZONE_ABOVE heights above its top to its bottom. Shape "between": any y above
+    the lowest box bottom + ZONE_BELOW heights, x between the outer players' widened edges
+    (our shuttle flies between our players and may leave the top of the frame)."""
+    if len(boxes) == 0:
+        return True
+    h = boxes[:, 3] - boxes[:, 1]
+    if shape == "between":
+        return bool(np.min(boxes[:, 0] - ZONE_SIDE * h) <= x <= np.max(boxes[:, 2] + ZONE_SIDE * h)
+                    and y <= np.max(boxes[:, 3] + ZONE_BELOW * h))
+    return bool(np.any((boxes[:, 0] - ZONE_SIDE * h <= x) & (x <= boxes[:, 2] + ZONE_SIDE * h)
+                       & (boxes[:, 1] - ZONE_ABOVE * h <= y) & (y <= boxes[:, 3])))
+
+
+def in_zone(zones: PlayerZones, segment: int, t: np.ndarray, bx: list, by: list,
+            shape: str = ZONE_SHAPE) -> list[np.ndarray]:
+    """Per row, a boolean per blob: does it lie in a player zone at that time."""
+    out = []
+    for r in range(len(t)):
+        nb = len(bx[r]) if bx[r] is not None else 0
+        if nb == 0:
+            out.append(np.zeros(0, bool))
+            continue
+        boxes = zones.boxes_at(segment, float(t[r]))
+        out.append(np.array([point_in_zone(boxes, bx[r][b], by[r][b], shape)
+                             for b in range(nb)], bool))
+    return out
 
 
 def link_tracklets(t: np.ndarray, bx: list, by: list, width: float) -> list[np.ndarray]:
@@ -118,7 +215,8 @@ def link_tracklets(t: np.ndarray, bx: list, by: list, width: float) -> list[np.n
 
 
 def choose_chain(t: np.ndarray, bx: list, by: list, tracklets: list[np.ndarray],
-                 width: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                 width: float, zone: list[np.ndarray] | None = None
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Our shuttle among the tracklets of one segment.
 
     Picks a set of tracklets that do not overlap in time (at most one frame) and
@@ -133,6 +231,11 @@ def choose_chain(t: np.ndarray, bx: list, by: list, tracklets: list[np.ndarray],
     tracklet that ended before Q starts, minus BREAK, kept as a running maximum, and
     (c) the best score of a linking predecessor, checked only among those that ended within
     CHAIN_GAP_S. Cost: the number of tracklets times the ones in a 1 s window.
+
+    zone (from in_zone, per row a boolean per blob) makes a tracklet's value n_in +
+    W_OUT * n_out instead of its size, and the fill-in keeps an unchosen run only if at least
+    FILL_MIN_SHARE of its points are in a zone: another court's shuttle is not near our
+    players. None: sizes, every run kept.
 
     Returns (x, y, chain), each (len(t),): the chosen blob's centre per row (NaN where
     none), and a chain id (runs of linked chosen tracklets, 0, 1, 2, ...; -1 where none).
@@ -150,7 +253,12 @@ def choose_chain(t: np.ndarray, bx: list, by: list, tracklets: list[np.ndarray],
     en = np.array([t[tr[-1, 0]] for tr in tracklets])
     first = np.array([[bx[tr[0, 0]][tr[0, 1]], by[tr[0, 0]][tr[0, 1]]] for tr in tracklets])
     last = np.array([[bx[tr[-1, 0]][tr[-1, 1]], by[tr[-1, 0]][tr[-1, 1]]] for tr in tracklets])
-    size = np.array([len(tr) for tr in tracklets])
+    if zone is None:
+        size = np.array([len(tr) for tr in tracklets], float)
+        inz = None
+    else:
+        inz = [np.array([zone[r][b] for r, b in tr], bool) for tr in tracklets]
+        size = np.array([z.sum() + W_OUT * (~z).sum() for z in inz])
     order = np.argsort(st, kind="stable")
 
     def links(j: int, i: int) -> bool:
@@ -204,9 +312,11 @@ def choose_chain(t: np.ndarray, bx: list, by: list, tracklets: list[np.ndarray],
 
     for q in parts:
         take(q[:, 0])
-    for i in sorted(set(range(m)) - set(picked), key=lambda q: -size[q]):
+    for i in sorted(set(range(m)) - set(picked), key=lambda q: -len(tracklets[q])):
         tr = tracklets[i]
         for run in _runs(~taken[tr[:, 0]]):
+            if inz is not None and inz[i][run].mean() < FILL_MIN_SHARE:
+                continue
             parts.append(tr[run])
             take(tr[run, 0])
     p_st = np.array([t[q[0, 0]] for q in parts])
@@ -251,13 +361,17 @@ def _runs(mask: np.ndarray) -> list[np.ndarray]:
     return np.split(idx, np.nonzero(np.diff(idx) > 1)[0] + 1) if len(idx) else []
 
 
-def select_segment(t: np.ndarray, bx: list, by: list, width: float
+def select_segment(t: np.ndarray, bx: list, by: list, width: float,
+                   zones: PlayerZones | None = None, segment: int = 0
                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """link_tracklets then choose_chain for one segment: (x, y, chain) per row."""
-    return choose_chain(t, bx, by, link_tracklets(t, bx, by, width), width)
+    """link_tracklets then choose_chain for one segment: (x, y, chain) per row. With
+    zones (player_zones) the blobs far from our players weigh W_OUT."""
+    zone = in_zone(zones, segment, t, bx, by) if zones is not None else None
+    return choose_chain(t, bx, by, link_tracklets(t, bx, by, width), width, zone)
 
 
-def reselect(out_dir: Path, tracker, size: tuple[int, int] | None = None) -> list[dict] | None:
+def reselect(out_dir: Path, tracker, size: tuple[int, int] | None = None,
+             use_zones: bool = True) -> list[dict] | None:
     """Choose our shuttle again from the blobs saved in shuttle.parquet, no model run for
     detection. Per segment: select_segment, then x_raw, y_raw and visible from the chosen
     blobs, then the tracker's gap filling (`tracker._inpaint`, which works in tracker input
@@ -265,7 +379,8 @@ def reselect(out_dir: Path, tracker, size: tuple[int, int] | None = None) -> lis
     rows get the chain of the chosen points on both sides when they agree (a hit often
     hides the shuttle for a few frames). Every other column is kept as it was, and shuttle.json's seen shares are updated.
 
-    size: (frame width, height) in pixels, default from shuttle.json.
+    size: (frame width, height) in pixels, default from shuttle.json. use_zones: weigh blobs
+    by player zones when players.parquet exists (False: the choice by motion alone).
 
     Returns one dict per segment (segment, frames, seen, inpainted, chains), or None, with
     the file unchanged, when it has no bx/by columns (written before blobs were stored)."""
@@ -279,6 +394,7 @@ def reselect(out_dir: Path, tracker, size: tuple[int, int] | None = None) -> lis
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     width, height = size or (meta["frame_width"], meta["frame_height"])
     sx, sy = WIDTH / width, HEIGHT / height
+    zones = player_zones(out_dir, width) if use_zones else None
     d = table.to_pydict()
     t = np.asarray(d["t"], float)
     seg = np.asarray(d["segment"])
@@ -296,7 +412,7 @@ def reselect(out_dir: Path, tracker, size: tuple[int, int] | None = None) -> lis
         rows = rows[np.argsort(t[rows], kind="stable")]
         ts = t[rows]
         cx, cy, ch = select_segment(ts, [d["bx"][r] for r in rows], [d["by"][r] for r in rows],
-                                    width)
+                                    width, zones, int(k))
         vis = np.isfinite(cx)
         xr, yr = cx.copy(), cy.copy()
         fx, fy, fl = xr.copy(), yr.copy(), np.zeros(len(rows), bool)

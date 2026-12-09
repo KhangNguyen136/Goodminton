@@ -777,17 +777,22 @@ def label_serves(
     start: Annotated[int | None, typer.Option(
         help="Rally to begin at, e.g. 1 to review labels already made (default: the first "
         "unlabelled one)")] = None,
+    rallies: Annotated[str | None, typer.Option(
+        help="Only these rallies, e.g. 1,5,10,12,36 (the others are not shown)")] = None,
 ) -> None:
     """Watch the seconds before each rally and press who served and from which court
     (ground truth for score-eval). Needs hits.json. Saved after every answer; run again
-    to resume. To review existing labels: --start 1, then Enter keeps a label."""
+    to resume. To review existing labels: --start 1, then Enter keeps a label; to fix a
+    few: --rallies 5,10,12."""
     from stages import serve_labels as st
 
     out_dir = _out(video, out)
     if not (out_dir / "hits.json").exists():
         typer.echo(f"No hits.json in {out_dir}. Run `hits` first.", err=True)
         raise typer.Exit(1)
-    data = st.label(video, out_dir, _load_calibration(out_dir, calib), start_rally=start)
+    only = [int(k) for k in rallies.replace(" ", "").split(",") if k] if rallies else None
+    data = st.label(video, out_dir, _load_calibration(out_dir, calib), start_rally=start,
+                    only=only)
     typer.echo(f"{len(data.labels) if data else 0} rallies labelled -> {out_dir / st.LABEL_FILE}")
 
 
@@ -875,6 +880,10 @@ def score_eval(video: VideoArg, out: OutOpt = None) -> None:
     typer.echo(f"  labels: score {r['label_score']['near']}-{r['label_score']['far']} (near-far), "
                f"{c['inconsistent']}/{c['checked']} inconsistent with the serve rule"
                + (f" (rallies {c['inconsistent_rallies']})" if c["inconsistent"] else ""))
+    if c["missing_total"]:
+        where = ", ".join(f"before rally {m['before_rally']} ({'+'.join(m['winners'])} won)"
+                          for m in c["missing_points"])
+        typer.echo(f"  labels imply {c['missing_total']} point(s) never found as a rally: {where}")
     typer.echo(f"-> {out_dir / st.EVAL_FILE}")
 
 

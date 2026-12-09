@@ -28,12 +28,106 @@ winners on the page; the numbers below say how often they will need to.
   usual), but game 1's own end jumped more (3.5x), so it is a setting, not automatic.
 - Player positions: near player 20 cm median error, far 27 cm (broadcast clicks); far
   players on low or corner cameras read too far (distance moved too high).
+- Second pass, Dec 9 afternoon. The user reviewed games 1, 2, 7 and 9 on the page:
+  "improved, not exact; wrap up, revisit only with a better idea". All of match 8 was
+  rerun with these changes:
+  - shuttle selection weighted by our players' zone (Parked 1);
+  - winner from where the last shot landed, with margins from the camera's resolution
+    and none near the net;
+  - hit anchors for hidden players (gaps of 1.5 s or more);
+  - unseen points in the score search (Parked 2);
+  - serve court read just before the first hit (Parked 2);
+  - the hand-over before a game's first serve treated as not a point;
+  - a game of a recording must end at 21 / 2 clear / 30 (soft: game 7, cut short, stays
+    13-11);
+  - the overlay numbers and announces counted points only and draws the shuttle during
+    points only (LOOK 4).
+  Match 8 now: 21-16, 24-22, 21-16, 21-12, 25-23, 21-18, 13-11, 21-14, 25-27. Against
+  the user's game 3 serve labels: serve court 23/28 right. Winners on games 1 and 3
+  (Dec 9 hits): 12/15 and 10/14.
+  Still wrong in the user's review, by cause:
+  - Touches of short points are inflated: false hits right after the serve, handling
+    after the point, inferred hits (game 7).
+  - A point is swallowed when the next serve comes under 3 s after it ends and the
+    server stands on the centre line, so no set-up is found (game 7 at 58 s).
+  - Close-together "rallies": 10-29 per game, but 12 of 17 labelled ones are real
+    points, so closeness is no cue.
+  - Another court's shuttle can still be chosen inside a point: from a corner camera the
+    near players' zone reaches the next court.
+  - Backups of the outputs before this pass: games/N/backup_dec9/, matches/m8/backup_dec9/.
 
 **Parked** (ranked; the details stay in the sections below):
 1. Other courts' shuttles on club footage: false hits, false smashes, rallies split in
-   play. Next: the hits as anchors for the shuttle (Improvement plan).
+   play. Dec 9, partly done:
+   - What changed: shuttle_select weighs each blob by whether it lies in the span of our
+     players' boxes (W_OUT 0.25 outside; the fill-in only keeps tracklets at least half
+     inside).
+   - Why our players: from a corner camera every line of sight crosses our court, so image
+     position rejects nothing, and the tracker's blob size is the same near and far (no
+     depth).
+   - Results on copies:
+     - Game 3: 2 of the 3 labelled splits joined.
+     - Labelled examples: unchanged (hit recall and precision identical).
+     - Hits in games 1, 3 and 5: +1, +19, +36; rallies: -2, 0, -3.
+     - Checked by eye: at 4 of 5 new hits the new choice is our shuttle at our players,
+       where the old one was on a neighbouring court. "Gone" hits are mostly the same
+       point at a shifted time.
+   - Not fixed:
+     - About half of the other-court tracklets lie on a line of sight through our
+       players. These need depth: the 3D hitter-to-receiver check.
+     - Game 3 gained one split (1259.3-1261.6 s), and hits inside real pauses went from
+       13 to 16.
+   - Saved runs need `cli shuttle --reselect`, then hits, anchor, shuttle3d and stats.
 2. A point with no detected rally (a serve fault) shifts the serve-rule search (game 3).
+   Dec 9, built:
+   - What it does: score_rules.solve may insert up to 2 unseen points before a rally.
+     Each costs MISS_COST 1.0 and is only allowed when the gap since the last rally is
+     6 s or more. Rallies record `missing_before`.
+   - Results against the user's labels for game 3 (tuned there): servers 21/30 -> 24/30,
+     winners 19/28 -> 23/28; one point inserted, before rally 31. Game 1 (Claude's
+     labels): none inserted, unchanged. At a cost of 1.5 or more nothing is ever
+     inserted; at 0.5 or less it inserts 9 or more and the winners get worse. One game
+     decides this.
+   - What it misses: the point the labels imply (near, before rally 4), because the
+     serve-court readings (70% right on game 3) are too noisy to pay for it.
+   - score-eval's label check uses the same search. An unseen point costs more than one
+     label conflict, so it is inferred only where it settles two or more labels. On
+     game 3 two explanations cost the same (a near point early, or a far point before
+     rally 18); the tracked server positions favour the first, which leaves rallies 5, 10
+     and 12 as label mistakes.
+   Serve-court reading (Dec 9): read from the front players just before the rally's first
+   hit (setups.serve_court: the latest of 0.15-0.8 s before it where they stand clearly on
+   opposite sides of the centre line) instead of at the serve set-up moment.
+   - Serve courts right: game 3 19/27 -> 23/28; game 1 27/29 -> 32/33. The clear readings
+     alone: 20/22, 24/24, ShuttleSet m44 6/6, m13 3/5.
+   - The score did not follow. At today's weights, game 3's servers went 22 -> 20/28 with
+     winners 19/24 either way; game 1 went 25 -> 26/31 servers, 22 -> 23/28 winners.
+   - Now most server errors come from the other observation: after a missed far serve, the
+     first detected hit is the near pair's return, read as the serve with weight 2.0
+     (rallies 1, 3, 7, 18, 19, 33, 36 of game 3).
+   - Re-tuning the weights with the new reading pulled the two games in opposite
+     directions (game 1 up to 31/31 servers while game 3 dropped to 18/28), so the
+     weights were left as they were.
+   - Next lever: tell a missed far serve from a real near serve before trusting the first
+     hit.
 3. Club hit recall 0.77-0.79 (0.82 before the Dec 1-2 player changes); not investigated.
+   User review of match 8 game 7 (Dec 9), times in the game video (source = video +
+   3664.8 s):
+   - Short points: rallies 1 and 2 were 2 touches each but show 6 and 4.
+     - In rally 1: a false "far" hit 0.28 s after the serve.
+     - Hits after the point ended (handling at 3.68 and 4.93 s), not trimmed.
+     - Inferred hits filling in the alternation.
+     Next: count only hits with flight evidence for short points, and trim handling after
+     a landing.
+   - Rally 3 (27.2-60.0 s, 30 touches) swallowed the next point, a near serve at 58.17 s.
+     - The pause before that serve is 2.6 s, under the 3 s rally gap.
+     - No serve set-up is found: the near server stands 1-8 cm right of the centre line,
+       and is_setup wants 10 cm.
+     - Relaxing it (opposite sides, 0.5 or 0.8 m apart in total) still did not split it,
+       and lost game 3's winners (10/14 -> 5/11 or 7/12).
+     - The rally-length banner shows at the detected end (60.7 s), after the swallowed
+       point.
+   - The shuttle tested after rally 3 (63.9-65.4 s) is already "not a point".
 4. Landing rule: margins chosen on the rallies they are scored on; serve faults not judged;
    a missed last hit gives the wrong hitter; landings lost on the way down.
 5. Distance moved from low or corner cameras reads high (far player): report the near
@@ -54,8 +148,8 @@ winners on the page; the numbers below say how often they will need to.
 
 **Player analysis: choices made in the plan, to confirm** (docs/PLAN.md, Player analysis;
 decided with you: doubles first, for players and coaches)
-1. Tips come from templates filled with the numbers, not from a language model, so no
-   number is ever invented. A model could rephrase later.
+1. Tips are templates filled with the numbers first. A language model may rephrase them
+   later (A4), only if code checks that every number in its text appears in the finding.
 2. Comparisons use this player's own matches only: won vs lost points, other situations,
    the partner, the opponents in their near games, earlier sessions. No textbook or pro
    reference values (other cameras have other biases).
@@ -72,6 +166,22 @@ decided with you: doubles first, for players and coaches)
 8. RTMPose is about 7x cheaper than ViTPose-B on a CPU, but its weights are pre-trained on
    AI Challenger: that licence needs checking. Until then ViTPose-B, with full sessions
    on a cloud GPU.
+
+**AI review of uncertain decisions: to confirm** (docs/PLAN.md, that section; added Dec 9)
+1. **Decided with you (Dec 9):** frames go to the Anthropic API for our own recordings
+   whose players gave consent. Off by default for uploaded videos and broadcast footage
+   (copyrighted, private testing only) until the privacy rules are settled.
+2. Claude only reviews decisions the code marks unsure, never every frame. It checks a
+   rendered picture of the proposal; geometry and timing stay in code.
+3. A kind of question ships only where the judge beats the rule on labelled data, and
+   only at the confidence levels that measured well (stated confidence is not trusted).
+4. Check sets must not be Claude-made: the match 8 serve labels need your review before
+   they can score R3.
+5. Opus 5.5 for once-per-recording checks (court, boundaries); Haiku 5.5 tested against
+   Opus for per-rally serve questions.
+6. Order: a shared label step (serve label review, match 8 game and ends truth table,
+   A1 labels), then A1 and R0-R1 in parallel; R2 and R3 before A4 (tips to players),
+   since won-vs-lost comparisons need right winners and ends.
 
 **Housekeeping**
 - Every game of recording 2b2dc186e95f (match 8) was rerun on Dec 9 (hits, anchor,

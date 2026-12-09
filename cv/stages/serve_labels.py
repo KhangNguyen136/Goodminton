@@ -11,7 +11,8 @@ quit and resumed (skipped rallies are asked again).
 
 `evaluate` compares stats.json with the labels: point vs not-a-point, the solved server,
 the serve-court parity observation, and each point's winner (the server of the next
-labelled point). It also checks the labels against the rule themselves.
+labelled point). It also checks the labels against the rule themselves, allowing points
+the pipeline never found as a rally (score_rules unseen points) and reporting where.
 
 Outputs:
     serve_labels.json  {video, labels: [{rally, start_t, not_point, server, court}]}
@@ -32,6 +33,7 @@ import numpy as np
 from pydantic import BaseModel
 
 import geometry as geo
+import score_rules
 import video_io
 from stages.calibrate import BANNER_H, Calibration, _screen_size, draw_court
 from stages.players import _load_segments
@@ -45,6 +47,14 @@ LEAD_S = 6.0  # seconds played before a rally's start
 TAIL_S = 6.0  # ...and after it (up to the rally's end): a rally that starts with the
 #               shuttle handed back has its real serve a few seconds later
 START_TOL_S = 0.05  # a label matches a stats rally if the start times agree this closely
+# The labels' own check (_solve_labels): a label counts as much as ten of any other cost. An
+# unseen point (the tool never shows a point that was not detected as a rally) costs more than
+# one label conflict, so it is inferred only where it settles two or more labels (a side's
+# serve courts all flipping from there on), and a single odd label stays a conflict to check.
+# At 3 (below one conflict) game 3's labels got 6 unseen points and 0 conflicts, hiding the
+# labels that tracking and the rule both disagree with (rallies 5, 10, 12; Dec 9).
+LABEL_W = 10.0
+LABEL_MISS_COST = 15.0
 
 
 class ServeLabel(BaseModel):
@@ -119,11 +129,13 @@ def _load_clip(video: Path, lo: float, hi: float, H_seg: np.ndarray, seg_size: t
     return clip
 
 
-def label(video: Path, out_dir: Path, calib: Calibration, start_rally: int | None = None
-          ) -> ServeLabels | None:
+def label(video: Path, out_dir: Path, calib: Calibration, start_rally: int | None = None,
+          only: list[int] | None = None) -> ServeLabels | None:
     """Play the lead-up to each rally in a loop and take key presses (see module doc).
     start_rally: 1-based rally to begin at (default: the first one not labelled yet), to
-    review labels already made; Enter or k keeps the shown label and moves on."""
+    review labels already made; Enter or k keeps the shown label and moves on. only:
+    1-based rallies to visit, in that order, and no others (fixing a few labels without
+    stepping through the rest; each rally's clip takes seconds to decode)."""
     hits = json.loads((out_dir / "hits.json").read_text())
     rallies = hits["rallies"]
     segments, seg_size = _load_segments(out_dir, calib)
@@ -140,13 +152,19 @@ def label(video: Path, out_dir: Path, calib: Calibration, start_rally: int | Non
         data.labels = sorted(done.values(), key=lambda x: x.rally)
         data.save(path)
 
-    i = (start_rally - 1 if start_rally else
-         next((j for j in range(n) if j + 1 not in done), n))
+    if only:
+        order = [k - 1 for k in only if 1 <= k <= n]
+        pos = 0
+    else:
+        order = list(range(n))
+        pos = (start_rally - 1 if start_rally else
+               next((j for j in range(n) if j + 1 not in done), n))
     notes_path = out_dir / "serve_labels_notes.json"  # who labelled, and how sure, per rally
     confidence = (json.loads(notes_path.read_text()).get("confidence", {})
                   if notes_path.exists() else {})
     try:
-        while 0 <= i < n:
+        while 0 <= pos < len(order):
+            i = order[pos]
             r = rallies[i]
             start = float(r["start_t"])
             prev_end = float(rallies[i - 1]["end_t"]) if i > 0 else 0.0
@@ -155,14 +173,15 @@ def label(video: Path, out_dir: Path, calib: Calibration, start_rally: int | Non
             clip = _load_clip(video, max(lo, 0.0), hi, segments[r["segment"]][2],
                               seg_size, max_w, max_h)
             if not clip:
-                i += 1
+                pos += 1
                 continue
             stage = "who"
             server: Side | None = None
             existing = done.get(i + 1)
             note = confidence.get(str(i + 1))
             title = (f"Rally {i + 1} of {n}, t = {start:.1f} s{_describe(existing)}"
-                     + (f" ({note})" if note and existing else ""))
+                     + (f" ({note})" if note and existing else "")
+                     + (f" [{pos + 1}/{len(order)} to review]" if only else ""))
             helps = {
                 "who": "who serves? n = near, f = far | x = not a new point (shuttle handed "
                        "back, or the rally goes on) | Enter/k = keep the current label | s = unsure, "
@@ -222,7 +241,7 @@ def label(video: Path, out_dir: Path, calib: Calibration, start_rally: int | Non
                     break  # a key was handled: leave the clip loop (replay or move on)
             if move == "quit":
                 return data
-            i = max(0, i - 1) if move == "back" else i + 1 if move == "next" else i
+            pos = max(0, pos - 1) if move == "back" else pos + 1 if move == "next" else pos
     finally:
         try:
             cv2.destroyWindow(win)
@@ -235,9 +254,34 @@ def _rate(ok: int, total: int) -> float | None:
     return round(ok / total, 4) if total else None
 
 
-def _true_winners(labels: dict[int, ServeLabel], n: int) -> dict[int, Side]:
+def _solve_labels(labels: dict[int, ServeLabel], n: int) -> list[dict]:
+    """score_rules.solve on the labels themselves: the cheapest game that explains them, with
+    unseen points (a point the pipeline never found as a rally) where the serve rule needs one.
+    A labelled point has its server and serve court (right = even) as heavy observations and
+    cannot be skipped; a not_point label is fixed as not a point; an unlabelled rally is free
+    to be either, with no observation. One dict per rally, see score_rules.solve."""
+    obs = []
+    for k in range(1, n + 1):
+        lb = labels.get(k)
+        if lb is None:
+            obs.append(score_rules.PointObs(skip_cost=0.5, miss_cost=LABEL_MISS_COST))
+        elif lb.not_point:
+            obs.append(score_rules.PointObs(skip_cost=0.0, point_w=100.0,
+                                            miss_cost=LABEL_MISS_COST))
+        else:
+            obs.append(score_rules.PointObs(
+                server=lb.server, server_w=LABEL_W, skip_cost=100.0, miss_cost=LABEL_MISS_COST,
+                parity=None if lb.court is None else "even" if lb.court == "right" else "odd",
+                parity_w=LABEL_W))
+    return score_rules.solve(obs, after_game_cost=LABEL_W)
+
+
+def _true_winners(labels: dict[int, ServeLabel], n: int,
+                  missing: frozenset[int] = frozenset()) -> dict[int, Side]:
     """True winner of each labelled point: the server of the next labelled point, when
-    every rally in between is labelled (as not a point). Keys are 1-based rally numbers."""
+    every rally in between is labelled (as not a point). Keys are 1-based rally numbers.
+    missing: rallies with an unseen point just before them; one between a point and the next
+    labelled point means that server is not this point's winner, so it has no true winner."""
     out: dict[int, Side] = {}
     for j in range(1, n + 1):
         lb = labels.get(j)
@@ -245,7 +289,7 @@ def _true_winners(labels: dict[int, ServeLabel], n: int) -> dict[int, Side]:
             continue
         for k in range(j + 1, n + 1):
             nxt = labels.get(k)
-            if nxt is None:
+            if nxt is None or k in missing:
                 break
             if nxt.not_point:
                 continue
@@ -310,8 +354,12 @@ def evaluate(out_dir: Path) -> dict:
         par_total += 1
         par_ok += obs == ("even" if lb.court == "right" else "odd")
 
+    # the labels against the rule, allowing unseen points
+    solved = _solve_labels(matched, n)
+    missing = {k: sol["missing_winners"] for k, sol in enumerate(solved, 1) if sol["missing_before"]}
+
     # winners: the server of the next labelled point
-    truth = _true_winners(matched, n)
+    truth = _true_winners(matched, n, frozenset(missing))
     win_total = win_ok = win_none = 0
     for k, w in truth.items():
         got = srallies[k - 1].get("winner")
@@ -321,17 +369,20 @@ def evaluate(out_dir: Path) -> dict:
         win_total += 1
         win_ok += got == w
 
-    # label-only score and consistency with the serve rule. The score starts 0-0 at the
-    # first labelled point; it is unknown after a point whose winner is unknown.
+    # label-only score (starts 0-0 at the first labelled point; unknown after a point whose
+    # winner is unknown) and the labels' consistency with the serve rule: a labelled point whose
+    # server or serve court the cheapest explanation (_solve_labels) still contradicts
     score = {"near": 0, "far": 0}
     known = True
     inconsistent: list[int] = []
     checked = 0
     for k in sorted(points):
         lb = points[k]
-        if known and lb.server is not None and lb.court is not None:
+        sol = solved[k - 1]
+        if lb.server is not None and lb.court is not None:
             checked += 1
-            if (score[lb.server] % 2 == 0) != (lb.court == "right"):
+            own = sol["score_before"][lb.server]
+            if sol["server"] != lb.server or (own % 2 == 0) != (lb.court == "right"):
                 inconsistent.append(k)
         if k in truth:
             score[truth[k]] += 1
@@ -357,7 +408,10 @@ def evaluate(out_dir: Path) -> dict:
         "label_score": {"near": score["near"], "far": score["far"],
                         "complete": known and bool(points)},
         "label_consistency": {"checked": checked, "inconsistent": len(inconsistent),
-                              "inconsistent_rallies": inconsistent},
+                              "inconsistent_rallies": inconsistent,
+                              "missing_points": [{"before_rally": k, "winners": w}
+                                                 for k, w in missing.items()],
+                              "missing_total": sum(len(w) for w in missing.values())},
     }
     (out_dir / EVAL_FILE).write_text(json.dumps(result, indent=2))
     return result

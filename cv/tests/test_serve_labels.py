@@ -22,7 +22,7 @@ def test_labels_follow_their_rally_after_a_rerun(tmp_path):
     # put back a missed serve in the second one, which now starts 0.5 s earlier
     L = sl.ServeLabel
     sl.ServeLabels(video="v", labels=[L(rally=1, start_t=1.0, server="near", court="right"),
-                                      L(rally=2, start_t=10.0, server="far", court="right")]
+                                      L(rally=2, start_t=10.0, server="far", court="left")]
                    ).save(tmp_path / sl.LABEL_FILE)
     rallies = [{"start_t": 0.2, "hit_times": [0.2, 0.6], "point": False},
                {"start_t": 1.0, "hit_times": [1.0, 1.8], "point": True, "server_solved": "near",
@@ -85,9 +85,10 @@ def test_evaluate(tmp_path):
     assert r["winner_accuracy"]["total"] == 2 and r["winner_accuracy"]["correct"] == 1
     # label-only score: near wins point 1; point 2 won by far; then unknown
     assert (r["label_score"]["near"], r["label_score"]["far"]) == (1, 1)
-    # consistency: 1 near 0 even right ok; 2 near 1 odd left ok; 4 far has 1, odd,
-    # labelled left: ok. 6 unknown score. Score unknown after point 4, so nothing wrong
-    assert r["label_consistency"]["checked"] == 3
+    # consistency (the labels solved with unseen points allowed): 1 near 0 even right ok; 2
+    # near 1 odd left ok; 4 far 1 odd left ok; 6 near right: near has 2 after rally 5 if it
+    # won, which is free. Four labelled points with a server and court, none contradicted
+    assert r["label_consistency"]["checked"] == 4
     assert r["label_consistency"]["inconsistent"] == 0
     assert (tmp_path / sl.EVAL_FILE).exists()
 
@@ -104,8 +105,32 @@ def test_evaluate_inconsistent_labels_and_old_stats(tmp_path):
     (tmp_path / "stats.json").write_text(json.dumps(_stats(old)))
     r = sl.evaluate(tmp_path)
     assert r["has_new_keys"] is False
-    # 2: near has 1 point, so right is wrong; 3: far won point 2 (server of 3), has 1
-    assert r["label_consistency"]["inconsistent_rallies"] == [2, 3]
+    # near serves right at 0 and again right (needs an even score), then far serves right:
+    # each unseen point would settle one label only, which costs more than leaving it a
+    # conflict (LABEL_MISS_COST > LABEL_W), so both odd labels are reported for checking
+    c = r["label_consistency"]
+    assert c["missing_total"] == 0 and c["inconsistent"] == 2
+    assert c["inconsistent_rallies"] == [2, 3]
     assert r["server_accuracy"]["total"] == 0 and r["server_accuracy"]["unsolved"] == 3
     assert r["point_accuracy"]["correct"] == 3
-    assert r["winner_accuracy"]["total"] == 2 and r["winner_accuracy"]["correct"] == 1
+    assert r["winner_accuracy"]["known_true_winners"] == 2
+
+
+def test_evaluate_labels_that_need_one_unseen_point(tmp_path):
+    # far serves right at 0 and wins; far serves right again: its score is 1 (odd) unless a
+    # point it won was never found as a rally between the two
+    L = sl.ServeLabel
+    sl.ServeLabels(video="v", labels=[
+        L(rally=1, start_t=1.0, server="far", court="right"),
+        L(rally=2, start_t=9.0, server="far", court="right"),
+        L(rally=3, start_t=17.0, server="far", court="left"),  # far has 3: odd
+    ]).save(tmp_path / sl.LABEL_FILE)
+    rallies = [{"start_t": t, "point": True, "server_solved": "far", "winner": "far"}
+               for t in (1.0, 9.0, 17.0)]
+    (tmp_path / "stats.json").write_text(json.dumps(_stats(rallies)))
+    c = sl.evaluate(tmp_path)["label_consistency"]
+    assert c["missing_total"] == 1 and c["inconsistent"] == 0 and c["checked"] == 3
+    assert c["missing_points"] == [{"before_rally": 2, "winners": ["far"]}]
+    r = json.loads((tmp_path / sl.EVAL_FILE).read_text())
+    # the server of rally 2 is not the winner of point 1 (an unseen point comes between)
+    assert r["winner_accuracy"]["known_true_winners"] == 1  # point 2 -> far (rally 3)
