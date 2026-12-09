@@ -17,6 +17,12 @@
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
   video { width: 100%; border-radius: 6px; background: #000; display: block; }
+  #stage { position: relative; }
+  #stage.landing video { cursor: crosshair; }
+  #ring { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; }
+  #banner { display: none; margin-bottom: 8px; padding: 6px 10px; border-radius: 6px;
+            background: #fff4d6; border: 1px solid #e6c36a; font-weight: 600; }
+  #list .l { padding: 0 6px 2px 18px; font-size: 13px; }
   button { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px;
            background: #fff; cursor: pointer; }
   button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
@@ -51,7 +57,11 @@
 </header>
 <main>
   <section class="card">
-    <video id="v" preload="auto" muted playsinline></video>
+    <div id="banner">Pause on the frame where the shuttle touches the floor, then click it: click = in, Shift+click = out, <kbd>X</kbd> = not seen (<kbd>Esc</kbd> to cancel)</div>
+    <div id="stage">
+      <video id="v" preload="auto" muted playsinline></video>
+      <canvas id="ring"></canvas>
+    </div>
     <div class="row">
       <button id="play">Play</button>
       <span>Speed</span>
@@ -68,7 +78,10 @@
       <kbd>Shift</kbd>+arrows 0.5 s &nbsp; <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
       <kbd>S</kbd> mark the hit at this moment as a smash (again to unmark) &nbsp;
       <kbd>T</kbd> move the selected mark to now &nbsp; <kbd>Del</kbd> delete the selected mark &nbsp;
-      <kbd>Z</kbd> undo the last mark.
+      <kbd>Z</kbd> undo the last mark &nbsp;
+      <kbd>L</kbd> mark where the shuttle landed for the selected "point over" (or the last one
+      before now): pause on the frame it touches the floor, then click it (Shift+click = out,
+      <kbd>X</kbd> = not seen).
       <br>"Near" is the player on the half closer to the camera. A rally is every hit since the last
       "point over"; hits after the last "point over" are an unfinished rally (winner unknown).
       The pipeline's own hits are not shown, so these labels stay independent.
@@ -86,6 +99,7 @@ const v = $("v");
 let marks = [];      // {t, kind: "hit" | "end", player (hit) | winner (end)}
 let undo = [];       // marks in the order they were added
 let sel = null, dirty = false, fps = 30, win = {start: 0, end: null};
+let landMode = null; // the "point over" mark waiting for a landing click
 
 const fmt = (t) => t.toFixed(3);
 function flash(text, cls = "") { $("flash").className = cls; $("flash").textContent = text; }
@@ -117,17 +131,59 @@ function render() {
     const w = r.winner ? `<span class="${r.winner}">${r.winner} won</span>` : `<span class="muted">not finished</span>`;
     html += `<div class="r">Rally ${i + 1}: ${r.strokes.length} touches, ${w}</div>`;
     for (const h of r.strokes) html += row(h, `<span><span class="${h.player}">${h.player}</span>${h.shot ? '<span class="tag">SMASH</span>' : ""}</span>`);
-    if (r.end) html += row(r.end, `<b>point over</b>`);
+    if (r.end) html += row(r.end, `<b>point over</b>`) + landRow(r.end);
   });
   for (const m of marks.filter((m) => m.kind === "end" && !rs.some((r) => r.end === m)))
-    html += row(m, `<b>point over</b> <span class="muted">(no hits before it)</span>`);
+    html += row(m, `<b>point over</b> <span class="muted">(no hits before it)</span>`) + landRow(m);
   $("list").innerHTML = html;
+  drawRing();
   for (const el of $("list").querySelectorAll(".h")) el.onclick = () => {
     sel = marks[+el.dataset.i]; v.pause(); v.currentTime = sel.t; render();
   };
 }
 function row(m, label) {
   return `<div class="h ${m === sel ? "cur" : ""}" data-i="${marks.indexOf(m)}">${label}<span>${fmt(m.t)}</span></div>`;
+}
+
+function landRow(m) {
+  const g = m.landing;
+  const text = !g ? "landing: press L" : g.call === "unseen" ? "landing not seen"
+    : `landed ${g.call} (${fmt(g.t)} s)`;
+  return `<div class="l muted">${text}</div>`;
+}
+
+// Where the video frame is inside the (letterboxed) element, in CSS pixels.
+function frameBox() {
+  const cw = v.clientWidth, ch = v.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh || !cw || !ch) return null;
+  const k = Math.min(cw / vw, ch / vh), w = vw * k, h = vh * k;
+  return {x: (cw - w) / 2, y: (ch - h) / 2, w, h};
+}
+function drawRing() {
+  const c = $("ring"), cw = v.clientWidth, ch = v.clientHeight;
+  if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
+  const g = c.getContext("2d"); g.clearRect(0, 0, cw, ch);
+  const box = frameBox(); if (!box) return;
+  for (const m of marks) {
+    const l = m.landing;
+    if (m.kind !== "end" || !l || l.u == null || Math.abs(v.currentTime - l.t) > 0.15) continue;
+    g.strokeStyle = l.call === "in" ? "#16a34a" : "#dc2626"; g.lineWidth = 3;
+    g.beginPath(); g.arc(box.x + l.u * box.w, box.y + l.v * box.h, 14, 0, 2 * Math.PI); g.stroke();
+  }
+}
+function landTarget() {
+  if (sel && sel.kind === "end") return sel;
+  const ends = marks.filter((m) => m.kind === "end" && m.t <= v.currentTime + 0.05).sort((a, b) => a.t - b.t);
+  return ends.length ? ends[ends.length - 1] : null;
+}
+function setLanding(m, landing) {
+  m.landing = landing; undo.push({land: m}); landMode = null;
+  $("banner").style.display = "none"; $("stage").classList.remove("landing");
+  setDirty(true); render();
+  flash(landing.call === "unseen" ? "landing not seen" : `landed ${landing.call} at ${fmt(landing.t)}`);
+}
+function leaveLanding() {
+  landMode = null; $("banner").style.display = "none"; $("stage").classList.remove("landing");
 }
 
 function add(m) {
@@ -148,6 +204,13 @@ document.addEventListener("keydown", (e) => {
   if (k === " ") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
   else if (k === "arrowleft") { e.preventDefault(); step(e.shiftKey ? -0.5 : -1 / fps); }
   else if (k === "arrowright") { e.preventDefault(); step(e.shiftKey ? 0.5 : 1 / fps); }
+  else if (k === "escape" && landMode) { leaveLanding(); flash("landing cancelled"); }
+  else if (k === "l") {
+    const m = landTarget();
+    if (!m) { flash('No "point over" mark before here: mark it with J or K first'); return; }
+    landMode = m; v.pause(); $("banner").style.display = "block"; $("stage").classList.add("landing");
+    flash(`landing for the point over at ${fmt(m.t)}`);
+  } else if (k === "x" && landMode) setLanding(landMode, {t, u: null, v: null, call: "unseen"});
   else if (k === "n") add({t, kind: "hit", player: "near"});
   else if (k === "f") add({t, kind: "hit", player: "far"});
   else if (k === "j") add({t, kind: "end", winner: "near"});
@@ -162,10 +225,12 @@ document.addEventListener("keydown", (e) => {
     flash(best.shot ? `smash at ${fmt(best.t)}` : `smash removed at ${fmt(best.t)}`);
   } else if (k === "z") {
     const m = undo.pop(); if (!m) return;
+    if (m.land) { delete m.land.landing; setDirty(true); render(); flash("landing removed"); return; }
     marks = marks.filter((x) => x !== m); sel = null; setDirty(true); render(); flash("undone");
   } else if (k === "delete" || k === "backspace") {
     if (!sel) return; e.preventDefault();
-    marks = marks.filter((x) => x !== sel); undo = undo.filter((x) => x !== sel);
+    marks = marks.filter((x) => x !== sel); undo = undo.filter((x) => (x.land || x) !== sel);
+    if (landMode === sel) leaveLanding();
     sel = null; setDirty(true); render(); flash("deleted");
   } else if (k === "t") {
     if (!sel) return; sel.t = t; setDirty(true); render(); flash(`moved to ${fmt(t)}`);
@@ -174,6 +239,16 @@ document.addEventListener("keydown", (e) => {
     speed(steps[Math.max(0, Math.min(2, (i < 0 ? 2 : i) + (k === "]" ? 1 : -1)))]);
   }
 });
+v.addEventListener("click", (e) => {
+  if (!landMode) return;
+  const box = frameBox(); if (!box) return;
+  const r = v.getBoundingClientRect();
+  const u = (e.clientX - r.left - box.x) / box.w, w = (e.clientY - r.top - box.y) / box.h;
+  if (u < 0 || u > 1 || w < 0 || w > 1) { flash("click inside the video frame"); return; }
+  setLanding(landMode, {t: v.currentTime, u, v: w, call: e.shiftKey ? "out" : "in"});
+});
+v.addEventListener("seeked", drawRing);
+window.addEventListener("resize", drawRing);
 $("play").onclick = () => (v.paused ? v.play() : v.pause());
 v.onplay = () => ($("play").textContent = "Pause");
 v.onpause = () => ($("play").textContent = "Play");
@@ -184,12 +259,18 @@ $("bar").onclick = (e) => {
 };
 v.ontimeupdate = () => {
   $("now").textContent = fmt(v.currentTime);
+  drawRing();
   const dur = (win.end ?? v.duration) - win.start || 1;
   const ph = $("ph"); if (ph) ph.style.left = `${((v.currentTime - win.start) / dur * 100).toFixed(3)}%`;
   if (win.end != null && v.currentTime >= win.end && !v.paused) v.pause();
 };
+function landingOf(m) {
+  const g = m && m.landing; if (!g) return null;
+  return {t: +g.t.toFixed(4), call: g.call, u: g.u, v: g.v};
+}
 $("save").onclick = async () => {
   const body = {rallies: rallies().map((r) => ({winner: r.winner, over_t: r.end ? r.end.t : null,
+    landing: landingOf(r.end),
     strokes: r.strokes.map((h) => ({t: +h.t.toFixed(4), player: h.player,
       ...(h.shot ? {shot: "smash"} : {})}))}))};
   const r = await fetch(`/api/matches/${id}/labels`, {method: "POST",
@@ -203,6 +284,7 @@ $("save").onclick = async () => {
   const m = await (await fetch(`/api/matches/${id}`)).json();
   $("title").textContent = m.filename;
   if (m.video && m.video.fps_measured) fps = m.video.fps_measured;
+  const vsize = m.video && m.video.width && m.video.height ? [m.video.width, m.video.height] : null;
   if (m.window) win = {start: m.window.start_s || 0, end: m.window.end_s ?? null};
   v.src = `/api/matches/${id}/video`;
   v.onloadedmetadata = () => { v.currentTime = win.start; render(); };
@@ -213,7 +295,17 @@ $("save").onclick = async () => {
     if (lab.source === "hand") {
       for (const ra of lab.rallies) {
         for (const st of ra.strokes) marks.push({t: st.t, kind: "hit", player: st.player, shot: st.shot});
-        if (ra.winner) marks.push({t: ra.over_t ?? ra.end_t + 0.3, kind: "end", winner: ra.winner});
+        if (ra.winner) {
+          const end = {t: ra.over_t ?? ra.end_t + 0.3, kind: "end", winner: ra.winner};
+          const g = ra.landing;
+          if (g) {
+            let u = null, w = null;
+            if (g.uv) [u, w] = g.uv;
+            else if (g.px && vsize) [u, w] = [g.px[0] / vsize[0], g.px[1] / vsize[1]];
+            end.landing = {t: g.t, u, v: w, call: g.call};
+          }
+          marks.push(end);
+        }
       }
       flash(`loaded ${marks.length} saved marks`);
     } else flash("this match has ShuttleSet labels; saving here replaces them");

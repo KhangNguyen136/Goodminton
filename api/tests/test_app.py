@@ -178,6 +178,33 @@ def test_hand_labels_saved_for_the_evaluators(client, tmp_path):
     assert client.get(f"/label?match={mid}").status_code == 200
 
 
+def test_landing_labels_saved_with_pixels(client, tmp_path):
+    mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
+                      ).json()["id"]
+
+    def rally(t, landing):
+        return {"winner": "near", "over_t": t + 1, "landing": landing,
+                "strokes": [{"t": t, "player": "near"}]}
+
+    body = {"rallies": [
+        rally(1.0, {"t": 2.5, "u": 0.5, "v": 0.25, "call": "in"}),
+        rally(5.0, {"t": 6.5, "u": 0.1, "v": 1.0, "call": "out"}),
+        rally(9.0, {"t": 10.5, "call": "unseen"}),
+        rally(13.0, None)]}
+    assert client.post(f"/api/matches/{mid}/labels", json=body).status_code == 200
+    rs = client.get(f"/api/matches/{mid}/files/labels.json").json()["rallies"]
+    assert rs[0]["landing"] == {"t": 2.5, "call": "in", "px": [160.0, 45.0], "uv": [0.5, 0.25]}
+    assert rs[1]["landing"]["call"] == "out" and rs[1]["landing"]["px"] == [32.0, 180.0]
+    assert rs[2]["landing"] == {"t": 10.5, "call": "unseen", "px": None, "uv": None}
+    assert rs[3]["landing"] is None
+    bad_call = {"rallies": [rally(1.0, {"t": 2.0, "u": 0.5, "v": 0.5, "call": "maybe"})]}
+    assert client.post(f"/api/matches/{mid}/labels", json=bad_call).status_code == 400
+    no_u = {"rallies": [rally(1.0, {"t": 2.0, "v": 0.5, "call": "in"})]}
+    assert client.post(f"/api/matches/{mid}/labels", json=no_u).status_code == 400
+    outside = {"rallies": [rally(1.0, {"t": 2.0, "u": 1.2, "v": 0.5, "call": "out"})]}
+    assert client.post(f"/api/matches/{mid}/labels", json=outside).status_code == 400
+
+
 def test_smash_labels_and_smash_files(client, tmp_path):
     mid = client.post("/api/matches", files={"video": ("g.mp4", _video(tmp_path), "video/mp4")}
                       ).json()["id"]

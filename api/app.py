@@ -553,10 +553,18 @@ class StrokeIn(BaseModel):
     shot: str | None = None  # "smash" or nothing
 
 
+class LandingIn(BaseModel):
+    t: float  # video time the user paused on, where the shuttle touches the floor
+    u: float | None = None  # click on the frame, normalized 0..1 (None when not seen)
+    v: float | None = None
+    call: str  # in, out or unseen
+
+
 class RallyIn(BaseModel):
     strokes: list[StrokeIn]
     winner: str | None = None  # near, far, or null (not finished / unknown)
     over_t: float | None = None  # when the user marked the point over
+    landing: LandingIn | None = None  # where the shuttle came down, clicked on the frame
 
 
 class LabelsIn(BaseModel):
@@ -567,8 +575,11 @@ class LabelsIn(BaseModel):
 def save_labels(match_id: str, body: LabelsIn) -> dict:
     """Hand labels as labels.json, in the shape the cv evaluators read (the ShuttleSet
     export's: rallies with start/end times, server, winner and strokes). Players are
-    court sides (near/far), as in the pipeline."""
+    court sides (near/far), as in the pipeline. A rally's landing (time, in/out/unseen and
+    the click as pixels of the source frame, plus the normalized click) is stored with the
+    rally, or null; it is keyed by time, never by a rally number."""
     d = folder(match_id)
+    info = json.loads((d / "video.json").read_text()) if (d / "video.json").exists() else None
     rallies = []
     for r in body.rallies:
         if not r.strokes:
@@ -578,10 +589,25 @@ def save_labels(match_id: str, body: LabelsIn) -> dict:
             raise HTTPException(400, "players and winners are near or far")
         if any(st.shot not in (None, "smash") for st in r.strokes):
             raise HTTPException(400, "shot must be smash or empty")
+        landing = None
+        if r.landing is not None:
+            ln = r.landing
+            if ln.call not in ("in", "out", "unseen"):
+                raise HTTPException(400, "a landing is in, out or unseen")
+            if ln.call == "unseen":
+                landing = {"t": ln.t, "call": "unseen", "px": None, "uv": None}
+            else:
+                if ln.u is None or ln.v is None or not (0 <= ln.u <= 1 and 0 <= ln.v <= 1):
+                    raise HTTPException(400, "an in or out landing needs u and v between 0 and 1")
+                if info is None:
+                    raise HTTPException(409, "video not ingested yet: its size is unknown")
+                landing = {"t": ln.t, "call": ln.call,
+                           "px": [ln.u * info["width"], ln.v * info["height"]],
+                           "uv": [ln.u, ln.v]}
         strokes = sorted(r.strokes, key=lambda st: st.t)
         rallies.append({
             "start_t": strokes[0].t, "end_t": strokes[-1].t, "server": strokes[0].player,
-            "winner": r.winner, "over_t": r.over_t,
+            "winner": r.winner, "over_t": r.over_t, "landing": landing,
             "strokes": [{"t": st.t, "ball_round": i + 1, "player": st.player,
                          **({"shot": "smash"} if st.shot else {})}
                         for i, st in enumerate(strokes)]})

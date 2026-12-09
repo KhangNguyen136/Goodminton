@@ -18,7 +18,7 @@ import pyarrow.parquet as pq
 
 import court_model as cm
 import examples
-from stages import feet_labels, hits, serve_labels, shuttle3d, smashes, stats
+from stages import feet_labels, hits, landing_labels, serve_labels, shuttle3d, smashes, stats
 from stages import players as players_stage
 from stages.calibrate import Calibration
 
@@ -221,7 +221,7 @@ def evaluate_run(out_dir: Path, rerun: bool = False) -> dict:
     st = _load(out_dir, "stats.json")
     covered = _covered_fn(out_dir)
     m: dict = {k: None for k in ("hits", "side", "touches", "servers", "winners", "smashes",
-                                 "players",
+                                 "players", "identity", "landings",
                                  "serves", "score", "gaps")}
     can_lab = res is not None and lab is not None and covered is not None
     if can_lab:
@@ -242,8 +242,17 @@ def evaluate_run(out_dir: Path, rerun: bool = False) -> dict:
             m["players"] = {s.slot: {"labelled": s.labelled, "matched": s.matched,
                                      "median_m": s.median_error_smoothed_m,
                                      "p90_m": s.p90_error_smoothed_m} for s in ev.slots}
+            if ev.identity:
+                m["identity"] = {"with_id": ev.identity.with_id, "right": ev.identity.right,
+                                 "rate": ev.identity.rate}
         except Exception as e:  # noqa: BLE001 - a bad label file must not stop the table
             print(f"warning: player evaluation failed in {out_dir}: {e}")
+    try:
+        lr = landing_labels.evaluate(out_dir)
+        if lr is not None:
+            m["landings"] = {k: v for k, v in lr.items() if k != "rallies"}
+    except Exception as e:  # noqa: BLE001 - a bad label file must not stop the table
+        print(f"warning: landing evaluation failed in {out_dir}: {e}")
     if (out_dir / serve_labels.LABEL_FILE).exists() and st is not None:
         sv = serve_labels.evaluate(out_dir)
         m["serves"] = {k: sv.get(k) for k in ("point_accuracy", "server_accuracy",
@@ -320,6 +329,10 @@ def headline(run: dict) -> dict:
         "smash_precision": sm and sm.get("precision"),
         "feet_median_near": feet("near"),
         "feet_median_far": feet("far"),
+        "identity_rate": (m.get("identity") or {}).get("rate"),
+        "landing_side_right": (m.get("landings") or {}).get("side_right"),
+        "landing_call_right": (m.get("landings") or {}).get("call_right"),
+        "landing_median_m": (m.get("landings") or {}).get("median_m"),
         "serve_label_winners": sv and sv["winner_accuracy"]["correct"],
         "serve_label_servers": sv and sv["server_accuracy"]["correct"],
         "play_split_joined": gp and gp["play_split"]["joined"],

@@ -758,14 +758,19 @@ def label_feet(
     video: VideoArg,
     out: OutOpt = None,
     calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
-    n: Annotated[int, typer.Option(help="Frames to label: half typical, half hardest")] = 20,
+    n: Annotated[int | None, typer.Option(help="Frames to label: half typical, half hardest; "
+                                          "default 20 singles, 30 doubles")] = None,
+    crossings: Annotated[int | None, typer.Option(
+        help="Doubles: extra frames where partners cross, for identity; default 30")] = None,
 ) -> None:
-    """Click both players' feet, in any order, on frames across the video (ground truth
-    for players-eval). Saved after every frame; run again to resume."""
+    """Click the players' feet, in any order, on frames across the video (ground truth
+    for players-eval). Doubles: also who is who (keys 1-4, needs tagged players). Saved
+    after every frame; run again to resume."""
     from stages import feet_labels as st
 
     out_dir = _out(video, out)
-    data = st.label(video, out_dir, _load_calibration(out_dir, calib), n=n)
+    data = st.label(video, out_dir, _load_calibration(out_dir, calib), n=n,
+                   crossings=crossings)
     typer.echo(f"{len(data.labels) if data else 0} frames labelled -> {out_dir / st.LABEL_FILE}")
 
 
@@ -824,7 +829,9 @@ def eval_examples(
              "smash_recall": "smashR", "smash_precision": "smashP", "feet_median_near": "feetN",
              "feet_median_far": "feetF", "serve_label_winners": "svWin",
              "serve_label_servers": "svSrv", "play_split_joined": "joined",
-             "real_pause_kept": "pauses", "false_starts": "falseSt"}
+             "real_pause_kept": "pauses", "false_starts": "falseSt", "identity_rate": "ident",
+             "landing_side_right": "landSd+", "landing_call_right": "landIO+",
+             "landing_median_m": "landM"}
     typer.echo(f"{'run':<18}" + "".join(f"{short.get(n, n)[:8]:>8}" for n in names))
     for name, run in new["runs"].items():
         h = ev.headline(run)
@@ -832,7 +839,9 @@ def eval_examples(
     typer.echo("side: hits given to the right side; touchE: summed |touches - labelled| per "
                "rally; srv+/-: servers right, wrong; win+/-/?: winners right, wrong, unknown (user-confirmed left out); "
                "feet: median m; svWin/svSrv: winners and servers right against serve "
-               "labels; joined/pauses/falseSt: gap labels")
+               "labels; joined/pauses/falseSt: gap labels; ident: right player id share "
+               "(doubles feet labels); landSd+/landIO+/landM: landings on the right side, in/out "
+               "calls right, median distance m")
     if old:
         for name, run in new["runs"].items():
             if name not in old.get("runs", {}):
@@ -927,6 +936,13 @@ def players_eval(
                     f"max {100 * s.max_error_m:.0f} cm)")
         typer.echo(f"  {s.slot:<4}  {s.matched}/{s.labelled} found, {s.missed} missed, "
                    f"{s.extra} extra; {err}")
+    if r.identity:
+        i = r.identity
+        cross = i.by_kind.get("crossing")
+        rate = "n/a" if i.rate is None else f"{100 * i.rate:.0f}%"
+        typer.echo(f"identity: {i.right} of {i.with_id} right ({rate}), {i.wrong} wrong, "
+                   f"{i.matched - i.with_id} without id"
+                   + (f", crossing frames {cross['right']}/{cross['with_id']}" if cross else ""))
     typer.echo(f"-> {out_dir / 'players_eval.json'}")
 
 
