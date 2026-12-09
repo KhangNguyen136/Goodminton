@@ -135,3 +135,25 @@ def test_crossing_times_closest_and_gap(tmp_path):
     assert fl.crossing_times(tmp_path, segs, 3, avoid=[3.5, 7.0]) == []
     kinds = [k for _, _, k in fl.pick_frames(tmp_path, segs, 2, crossings=2)]
     assert sorted(kinds) == ["crossing", "crossing", "hard", "typical"]
+
+
+def test_frames_come_from_rallies_when_hits_exist(tmp_path):
+    rows = []
+    for k in range(200):  # 20 s, partners close at 3.0 s (between points) and 13.0 s (rally)
+        t = round(k / FPS, 3)
+        gap = min(3.0, 0.3 + 2.0 * abs(t - 3.0), 0.5 + 2.0 * abs(t - 13.0))
+        rows += [(t, "near_1", 3.0, 2.0, None, False), (t, "near_2", 3.0 + gap, 2.0, None, False),
+                 (t, "far_1", 1.0, 11.0, None, False), (t, "far_2", 5.0, 11.0, None, False)]
+    write_tracks(tmp_path, rows)
+    segs = [(0.0, 20.0, None)]
+    (tmp_path / "hits.json").write_text(json.dumps(
+        {"rallies": [{"segment": 0, "start_t": 6.0, "end_t": 9.0},
+                     {"segment": 0, "start_t": 12.0, "end_t": 15.0}]}))
+    spans = fl.rally_spans(tmp_path, segs)
+    assert spans == [(5.0, 9.5, 0), (11.0, 15.5, 0)]  # 1 s before the serve, 0.5 s after
+    frames = fl.pick_frames(tmp_path, segs, 6, crossings=1)
+    assert frames and all(any(a <= t <= b for a, b, _ in spans) for t, _, _ in frames)
+    # the closer crossing at 3.0 s is between points: the one at 13.0 s is picked
+    assert [round(t, 1) for t, _, k in frames if k == "crossing"] == [13.0]
+    (tmp_path / "hits.json").unlink()  # no hits: the whole window, as before
+    assert any(t < 5.0 for t, _, _ in fl.pick_frames(tmp_path, segs, 6, crossings=1))

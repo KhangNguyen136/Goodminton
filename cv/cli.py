@@ -699,9 +699,13 @@ def tag_players(
     t: Annotated[float, typer.Option(help="Frame time (s) where every player is visible")] = 0.0,
     at: Annotated[list[str] | None, typer.Option("--at", help="ID=U,V[:NAME] a click on the player (pixels)")] = None,
     detector: Annotated[str, typer.Option(help="Person detector")] = "rfdetr-nano",
+    auto: Annotated[bool, typer.Option(
+        help="No clicks: pick the frame and the players from players.parquet (players apart, "
+        "clothes most different); ids P1.. in slot order, near first")] = False,
 ) -> None:
     """Tag the players on one frame (roster.json + roster.png): the detected person under
-    each click, their side of the net and what they look like (shirt, shorts colours)."""
+    each click, their side of the net and what they look like (shirt, shorts colours).
+    Then run `players` again so the tracks carry the ids."""
     import cv2
     import numpy as np
 
@@ -714,6 +718,31 @@ def tag_players(
 
     out_dir = _out(video, out)
     cal = _load_calibration(out_dir, None)
+    if auto:
+        import pyarrow.parquet as pq
+
+        from stages.players import PlayersResult, slots_for
+
+        res = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
+        slots = slots_for(res.match_type)
+        cands = ro.tag_candidates(pq.read_table(out_dir / "players.parquet").to_pydict(), slots)
+        if not cands:
+            typer.echo("No frame with every player seen and apart; tag by hand (--t, --at).",
+                       err=True)
+            raise typer.Exit(1)
+        best, best_d = cands[0], -1.0
+        for ct, boxes in cands:  # the frame where the players look most different
+            im = video_io.read_frame_at(video, ct).image
+            looks = [ro.appearance(im, boxes[s]) for s in slots]
+            if any(lk is None for lk in looks):
+                continue
+            d = min(ro.distance(a, b) for k, a in enumerate(looks) for b in looks[k + 1:])
+            if d > best_d:
+                best, best_d = (ct, boxes), d
+        t = best[0]
+        at = [f"P{k + 1}={(b[0] + b[2]) / 2:.0f},{(b[1] + b[3]) / 2:.0f}"
+              for k, b in enumerate(best[1][s] for s in slots)]
+        typer.echo(f"auto: t={t:.2f} s, {' '.join(at)}")
     frame = video_io.read_frame_at(video, t)
     img = frame.image
     H = cal.H_for(img.shape[1], img.shape[0])

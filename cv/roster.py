@@ -91,6 +91,39 @@ class Roster:
         return self.players[i].id, float(d[i])
 
 
+def tag_candidates(rows: dict, slots: tuple[str, ...], n: int = 8, min_apart_m: float = 1.0,
+                   min_gap_s: float = 5.0) -> list[tuple[float, dict[str, list[float]]]]:
+    """Frames to tag the players on without clicks, best first: (t, {slot: box}).
+    rows: players.parquet as columns. A frame qualifies when every slot is seen (not
+    filled, hidden or airborne), no two boxes overlap and every two players stand
+    min_apart_m apart on the floor; the score is the smallest of those distances. Picks
+    are min_gap_s apart, so a pause in play does not fill the list."""
+    by_t: dict[float, dict[str, tuple]] = {}
+    for i, t in enumerate(rows["t"]):
+        if rows["filled"][i] or rows["hidden"][i] or rows["airborne"][i]:
+            continue
+        by_t.setdefault(t, {})[rows["slot"][i]] = (rows["x"][i], rows["y"][i], rows["box"][i])
+    scored = []
+    for t, seen in by_t.items():
+        if any(s not in seen for s in slots):
+            continue
+        ps = [seen[s] for s in slots]
+        pairs = [(a, b) for k, a in enumerate(ps) for b in ps[k + 1:]]
+        if any(a[2][0] < b[2][2] and b[2][0] < a[2][2] and a[2][1] < b[2][3] and b[2][1] < a[2][3]
+               for a, b in pairs):
+            continue
+        apart = min((float(np.hypot(a[0] - b[0], a[1] - b[1])) for a, b in pairs), default=99.0)
+        if apart >= min_apart_m:
+            scored.append((apart, t, {s: list(seen[s][2]) for s in slots}))
+    out: list[tuple[float, dict[str, list[float]]]] = []
+    for _, t, boxes in sorted(scored, key=lambda c: -c[0]):
+        if all(abs(t - u) >= min_gap_s for u, _ in out):
+            out.append((t, boxes))
+            if len(out) == n:
+                break
+    return out
+
+
 def load(out_dir: Path) -> Roster | None:
     path = out_dir / FILE
     if not path.exists():

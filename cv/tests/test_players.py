@@ -508,3 +508,73 @@ def test_implied_height_of_a_standing_player():
     out = st.implied_height(cam, xy, boxes)
     assert out == pytest.approx([1.8, 1.2], rel=0.03)  # perspective: a pole is not a box
     assert np.isnan(st.implied_height(cam, [[3.0, -20.0]], [[0, 0, 10, 10]])[0])
+
+
+def _look(**shirt):
+    """A look vector: shirt colour bins (name -> weight), plain black shorts."""
+    import roster
+
+    n = roster.H_BINS * roster.S_BINS * roster.V_BINS
+    bins = {"black": 0, "blue": 50, "grey": 100}
+    top, bottom = np.zeros(n, np.float32), np.zeros(n, np.float32)
+    for name, w in shirt.items():
+        top[bins[name]] = w
+    bottom[0] = 1.0
+    return list(top / top.sum()) + list(bottom)
+
+
+def _team():
+    import roster
+
+    return roster.Roster(0.0, [
+        roster.Player("P1", side="near", look=_look(black=0.6, blue=0.4)),
+        roster.Player("P2", side="near", look=_look(black=0.8, grey=0.2)),
+        roster.Player("P3", side="far", look=_look(blue=1.0)),
+        roster.Player("P4", side="far", look=_look(black=0.9, grey=0.1))])
+
+
+def _id_rows(frames):
+    """frames: list of {slot: look or None}, one per 0.1 s; one track per slot."""
+    from stages.players import _Row
+
+    return [_Row(round(i / 10, 3), 0, slot, k, 0.0, 0.0, 0.0, 0.0, 1.0, [0, 0, 1, 1], look=lk)
+            for i, f in enumerate(frames) for k, (slot, lk) in enumerate(f.items())]
+
+
+def _ids(rows):
+    out: dict[float, dict[str, str]] = {}
+    for r in rows:
+        out.setdefault(r.t, {})[r.slot] = r.pid
+    return out
+
+
+def test_assign_ids_keeps_partners_to_one_team():
+    from stages.players import PlayerParams, assign_ids
+
+    t = _team()
+    p1, p2, p3, p4 = (q.look for q in t.players)
+    # near_2 (P2, black) looks exactly like far P4, and far_2 (P4) exactly like P2:
+    # matching across the net would swap them; within a team it cannot
+    rows = _id_rows([{"near_1": p1, "near_2": p4, "far_1": p3, "far_2": p2}] * 5)
+    assign_ids(rows, t, PlayerParams())
+    assert all(f == {"near_1": "P1", "near_2": "P2", "far_1": "P3", "far_2": "P4"}
+               for f in _ids(rows).values())
+    # ends changed (deciding game): the far team on the near half is still found
+    rows = _id_rows([{"near_1": p3, "near_2": p4, "far_1": p1, "far_2": p2}] * 5)
+    assign_ids(rows, t, PlayerParams())
+    assert all(f == {"near_1": "P3", "near_2": "P4", "far_1": "P1", "far_2": "P2"}
+               for f in _ids(rows).values())
+
+
+def test_assign_ids_never_gives_partners_one_id():
+    from stages.players import PlayerParams, assign_ids
+
+    t = _team()
+    p1 = t.players[0].look
+    # each frame only one near partner shows a usable look, and both look like P1: the
+    # per-slot vote alone would call both P1 everywhere
+    rows = _id_rows([{"near_1": p1, "near_2": None} if i % 2 == 0 else
+                     {"near_1": None, "near_2": p1} for i in range(10)])
+    assign_ids(rows, t, PlayerParams())
+    for f in _ids(rows).values():
+        assert sorted(f.values()) == ["P1", "P2"]

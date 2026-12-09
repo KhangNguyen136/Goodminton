@@ -66,6 +66,7 @@ class FeetLabel(BaseModel):
     near: tuple[float, float] | None = None  # pixels; None = not visible
     far: tuple[float, float] | None = None
     people: list[Person] = []  # doubles: everyone visible (near/far stay None)
+    skipped: list[str] = []  # doubles: roster ids marked S (hidden or in the air), not scored
 
 
 class FeetLabels(BaseModel):
@@ -83,11 +84,42 @@ class FeetLabels(BaseModel):
         return cls.model_validate_json(path.read_text())
 
 
+RALLY_BEFORE_S = 1.0  # frames are picked from this long before a rally's serve ...
+RALLY_AFTER_S = 0.5  # ... to this long after its last hit (analysis reads positions there)
+
+
+def rally_spans(out_dir: Path, segments: list[tuple[float, float, np.ndarray]]
+                ) -> list[tuple[float, float, int]] | None:
+    """(start, end, segment) around every rally in hits.json, inside its segment; None
+    without hits.json (then frames come from the whole match window)."""
+    path = out_dir / "hits.json"
+    if not path.exists():
+        return None
+    out = []
+    for r in json.loads(path.read_text(encoding="utf-8")).get("rallies", []):
+        k = r["segment"]
+        if 0 <= k < len(segments):
+            a = max(segments[k][0], r["start_t"] - RALLY_BEFORE_S)
+            b = min(segments[k][1], r["end_t"] + RALLY_AFTER_S)
+            if b > a:
+                out.append((a, b, k))
+    return out
+
+
+def _inside(t: float, g: int, within: list[tuple[float, float, int]] | None) -> bool:
+    return within is None or any(k == g and a <= t <= b for a, b, k in within)
+
+
 def sample_times(segments: list[tuple[float, float, np.ndarray]], n: int,
-                 edge_s: float = 0.3) -> list[tuple[float, int]]:
-    """n times spread evenly over the main segments' total duration, away from cuts."""
+                 edge_s: float = 0.3, within: list[tuple[float, float, int]] | None = None
+                 ) -> list[tuple[float, int]]:
+    """n times spread evenly over the main segments' total duration, away from cuts;
+    with `within` (rally_spans), over those spans only."""
     spans = [(a + edge_s, b - edge_s, k) for k, (a, b, _) in enumerate(segments)
              if b - a > 2 * edge_s]
+    if within is not None:
+        spans = [(max(a, wa), min(b, wb), k) for a, b, k in spans for wa, wb, wk in within
+                 if wk == k and min(b, wb) > max(a, wa)]
     total = sum(b - a for a, b, _ in spans)
     if total <= 0 or n <= 0:
         return []
@@ -103,7 +135,8 @@ def sample_times(segments: list[tuple[float, float, np.ndarray]], n: int,
 
 
 def hard_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]], n: int,
-               avoid: list[float], min_gap_s: float = 0.5, edge_s: float = 0.3
+               avoid: list[float], min_gap_s: float = 0.5, edge_s: float = 0.3,
+               within: list[tuple[float, float, int]] | None = None
                ) -> list[tuple[float, int]]:
     """Frames where a tracked foot point is furthest from its smoothed path."""
     path = out_dir / "players.parquet"
@@ -119,7 +152,7 @@ def hard_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]], n
     taken = list(avoid)
     for (t, g), _ in sorted(jump.items(), key=lambda kv: -kv[1]):
         a, b, _ = segments[g]
-        if not (a + edge_s <= t <= b - edge_s):
+        if not (a + edge_s <= t <= b - edge_s) or not _inside(t, g, within):
             continue
         if any(abs(t - u) < min_gap_s for u in taken):
             continue
@@ -132,7 +165,8 @@ def hard_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]], n
 
 def crossing_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]], n: int,
                    avoid: list[float], min_gap_s: float = 1.0, edge_s: float = 0.3,
-                   close_m: float = 1.2) -> list[tuple[float, int]]:
+                   close_m: float = 1.2, within: list[tuple[float, float, int]] | None = None
+                   ) -> list[tuple[float, int]]:
     """Doubles: the n moments where two partners are closest in the tracks (under close_m),
     where their identities are most likely to swap. In time order."""
     path = out_dir / "players.parquet"
@@ -159,7 +193,7 @@ def crossing_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]
     taken = list(avoid)
     for (t, g), _ in sorted(gap.items(), key=lambda kv: kv[1]):
         a, b, _ = segments[g]
-        if not (a + edge_s <= t <= b - edge_s):
+        if not (a + edge_s <= t <= b - edge_s) or not _inside(t, g, within):
             continue
         if any(abs(t - u) < min_gap_s for u in taken):
             continue
@@ -173,12 +207,15 @@ def crossing_times(out_dir: Path, segments: list[tuple[float, float, np.ndarray]
 def pick_frames(out_dir: Path, segments: list[tuple[float, float, np.ndarray]], n: int,
                 crossings: int = 0) -> list[tuple[float, int, Kind]]:
     """Half evenly spread (typical), half hardest for the tracker (hard), plus in doubles
-    `crossings` frames where partners are close (crossing), in time order."""
+    `crossings` frames where partners are close (crossing), in time order. With hits.json,
+    all of them inside rallies (rally_spans): between points players walk, pick up the
+    shuttle or leave the court, and the analysis does not use those positions."""
+    within = rally_spans(out_dir, segments)
     n_hard = n // 2 if (out_dir / "players.parquet").exists() else 0
-    typical = sample_times(segments, n - n_hard)
-    hard = hard_times(out_dir, segments, n_hard, [t for t, _ in typical])
+    typical = sample_times(segments, n - n_hard, within=within)
+    hard = hard_times(out_dir, segments, n_hard, [t for t, _ in typical], within=within)
     cross = crossing_times(out_dir, segments, crossings,
-                           [t for t, _ in typical] + [t for t, _ in hard])
+                           [t for t, _ in typical] + [t for t, _ in hard], within=within)
     frames = ([(t, k, "typical") for t, k in typical] + [(t, k, "hard") for t, k in hard]
               + [(t, k, "crossing") for t, k in cross])
     return sorted(frames)
@@ -317,9 +354,9 @@ def _label_singles(video: Path, out_dir: Path, calib: Calibration, n: int) -> Fe
 
 PALETTE = [(0, 255, 255), (255, 255, 0), (0, 200, 0), (200, 120, 255), (60, 120, 255),
            (255, 160, 60)]  # BGR, one per player
-DOUBLES_HELP = ("1-4: pick player  |  CLICK feet  |  click again: move  |  RIGHT CLICK / "
-                "Backspace: undo  |  ENTER: next frame (unclicked = not visible)  |  b: back  |  "
-                "Esc: save and quit")
+DOUBLES_HELP = ("1-4: pick player  |  CLICK feet  |  S: skip player (hidden / in the air)  |  "
+                "RIGHT CLICK / Backspace: undo  |  ENTER: next frame (unclicked = skipped)  |  "
+                "b: back  |  Esc: save and quit")
 UNNAMED_HELP = ("CLICK each player's feet (2 per side of the net)  |  3rd click on a side: moves "
                 "the nearest  |  RIGHT CLICK / Backspace: undo  |  ENTER: next  |  b: back  |  "
                 "Esc: save and quit")
@@ -363,15 +400,17 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
     win = "label feet (doubles)"
     cv2.namedWindow(win, cv2.WINDOW_AUTOSIZE)
     # pts: clicks in order, each {"px": (u, v), "pid": str | None}; active: roster index
-    state: dict = {"pts": [], "active": 0, "mouse": None, "dirty": True, "H": None}
+    # skipped: roster ids marked S on this frame
+    state: dict = {"pts": [], "active": 0, "mouse": None, "dirty": True, "H": None,
+                   "skipped": set()}
 
     def color(pid: str | None, idx: int) -> tuple[int, int, int]:
         j = next((q for q, p in enumerate(players) if p.id == pid), idx)
         return PALETTE[j % len(PALETTE)]
 
     def next_free(start: int) -> int:
-        """The next tagged player (after `start`, wrapping) without a point."""
-        have = {p["pid"] for p in state["pts"]}
+        """The next tagged player (after `start`, wrapping) neither clicked nor skipped."""
+        have = {p["pid"] for p in state["pts"]} | state["skipped"]
         for d in range(1, len(players) + 1):
             j = (start + d) % len(players)
             if players[j].id not in have:
@@ -398,6 +437,7 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
             if players:
                 pid = players[state["active"]].id
                 state["pts"] = [p for p in state["pts"] if p["pid"] != pid]  # click again: move
+                state["skipped"].discard(pid)
                 state["pts"].append({"px": (u, v), "pid": pid})
                 state["active"] = next_free(state["active"])
             else:
@@ -414,10 +454,13 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
         banner = np.full((banner_h, frame_w, 3), 30, np.uint8)
         pts = state["pts"]
         if players:
-            todo = [p for p in players if p.id not in {q["pid"] for q in pts}]
+            todo = [p for p in players
+                    if p.id not in {q["pid"] for q in pts} | state["skipped"]]
             who = players[state["active"]].label
-            msg = (f"Frame {i + 1} of {len(times)}: click {who}'s feet (key {state['active'] + 1})"
-                   if todo else f"Frame {i + 1} of {len(times)}: all clicked, press ENTER")
+            msg = (f"Frame {i + 1} of {len(times)}: click {who}'s feet (key "
+                   f"{state['active'] + 1}), S to skip {who}, ENTER when done"
+                   if todo else f"Frame {i + 1} of {len(times)}: all clicked or skipped, "
+                   f"press ENTER")
         else:
             msg = (f"Frame {i + 1} of {len(times)}: {len(pts)} clicked, click the rest or "
                    f"press ENTER")
@@ -430,7 +473,8 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
             for j, p in enumerate(players):
                 on = j == state["active"]
                 clicked = any(q["pid"] == p.id for q in pts)
-                txt = f"{j + 1} {p.label}" + (" *" if clicked else "")
+                txt = f"{j + 1} {p.label}" + (" *" if clicked else
+                                              " skip" if p.id in state["skipped"] else "")
                 col = PALETTE[j % len(PALETTE)]
                 cv2.putText(banner, txt, (x, 88), cv2.FONT_HERSHEY_SIMPLEX, 0.6 if on else 0.5,
                             col if on else (150, 150, 150), 2 if on else 1, cv2.LINE_AA)
@@ -460,6 +504,7 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
             base = draw_court(img, H, color=(80, 200, 80), thickness=1)
             prev = done.get(round(t, 3))
             state["pts"] = [{"px": p.px, "pid": p.pid} for p in prev.people] if prev else []
+            state["skipped"] = set(prev.skipped) if prev else set()
             state["active"] = next_free(-1) if players else 0
             while True:
                 if state["dirty"]:
@@ -490,12 +535,19 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
                     return data
                 if ord("1") <= key <= ord("9") and key - ord("1") < len(players):
                     state["active"] = key - ord("1")
+                elif key in (ord("s"), ord("S")) and players:  # hidden or in the air: not scored
+                    pid = players[state["active"]].id
+                    state["pts"] = [p for p in state["pts"] if p["pid"] != pid]
+                    state["skipped"].add(pid)
+                    state["active"] = next_free(state["active"])
                 elif key in (8, 26, ord("u")) and state["pts"]:
                     undo()
                 elif key in (13, 10, 32):  # a player not clicked is not visible
+                    have = {p["pid"] for p in state["pts"]}
                     lb = FeetLabel(t=t, segment=k, kind=kind,
                                    people=[Person(px=p["px"], pid=p["pid"])
-                                           for p in state["pts"]])
+                                           for p in state["pts"]],
+                                   skipped=[q.id for q in players if q.id not in have])
                     done[round(t, 3)] = lb
                     data.labels = sorted(done.values(), key=lambda x: x.t)
                     data.save(path)

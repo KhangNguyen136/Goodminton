@@ -1066,24 +1066,41 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
 
 def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
     """Which tagged player each row is. Per frame, the people seen are matched to the
-    tagged players by colours (optimal assignment, one person per player); then per
-    tracked slot a majority vote over id_window_s smooths single-frame mistakes (a box
-    cut by the net, a blur). Filled rows take the id of the slot around them."""
+    tagged players by colours (optimal assignment, one person per player), and partners
+    only to one team: the players tagged on one half are a team, and each half holds one
+    team (whichever fits the colours better that frame, so a change of ends needs no
+    time). Then per tracked slot a majority vote over id_window_s smooths single-frame
+    mistakes (a box cut by the net, a blur); partners the vote leaves with one id are
+    split again. Filled rows take the id of the slot around them."""
     from scipy.optimize import linear_sum_assignment
 
     import roster as roster_mod
 
     looks = team.looks()
     ids = [q.id for q in team.players]
+    team_of = [q.side for q in team.players]  # the half each was tagged on: their team
     by_frame: dict[tuple[int, float], list[_Row]] = {}
     for r in rows:
         if r.look is not None and not r.filled:
             by_frame.setdefault((r.segment, round(r.t, 4)), []).append(r)
+    # which team plays on each half: as tagged, or ends changed; no constraint without both
+    options = ([{"near": "near", "far": "far"}, {"near": "far", "far": "near"}]
+               if {"near", "far"} <= set(team_of) else [None])
     raw: dict[int, str] = {}
     for group in by_frame.values():
-        cost = np.array([[roster_mod.distance(np.asarray(r.look, np.float32), q) for q in looks]
+        base = np.array([[roster_mod.distance(np.asarray(r.look, np.float32), q) for q in looks]
                          for r in group])
-        ri, ci = linear_sum_assignment(cost)
+        best = None
+        for opt in options:
+            cost = base.copy()
+            if opt is not None:
+                other = np.array([[team_of[b] != opt[side_of(r.slot)] for b in range(len(ids))]
+                                  for r in group])
+                cost[other] = 1e6
+            ri, ci = linear_sum_assignment(cost)
+            if best is None or cost[ri, ci].sum() < best[0]:
+                best = (cost[ri, ci].sum(), ri, ci, cost)
+        _, ri, ci, cost = best
         for a, b in zip(ri, ci, strict=True):
             if cost[a, b] <= p.max_look_dist:
                 raw[id(group[a])] = ids[b]
@@ -1097,6 +1114,24 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
             if near:
                 vals, counts = np.unique(near, return_counts=True)
                 r.pid = str(vals[int(np.argmax(counts))])
+    # partners never share an id: the frame's own assignment, else the teammate's id
+    pairs: dict[tuple[int, float, str], list[_Row]] = {}
+    for r in rows:
+        if r.pid:
+            pairs.setdefault((r.segment, round(r.t, 4), side_of(r.slot)), []).append(r)
+    for pair in pairs.values():
+        if len(pair) != 2 or pair[0].pid != pair[1].pid:
+            continue
+        a, b = pair
+        ra, rb = raw.get(id(a)), raw.get(id(b))
+        if ra and rb and ra != rb:
+            a.pid, b.pid = ra, rb
+            continue
+        # the one whose own frame disagrees gives way (b, unless only a's frame disagrees)
+        keep, move = (b, a) if (rb == b.pid and ra != a.pid) else (a, b)
+        k = ids.index(keep.pid)
+        mates = [ids[j] for j in range(len(ids)) if team_of[j] == team_of[k] and j != k]
+        move.pid = mates[0] if mates else ""
 
 
 def _write_rows(rows: list[_Row], out_dir: Path) -> None:
