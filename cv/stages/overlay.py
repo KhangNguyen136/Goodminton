@@ -31,7 +31,10 @@ import video_io
 from stages.calibrate import Calibration
 from stages.players import _SLOT_COLOR, SLOT_TAG, _load_segments
 
-LOOK = 3  # version of the drawing; match_render redraws an overlay made in another look
+LOOK = 4  # version of the drawing; match_render redraws an overlay made in another look
+# (4: banners number points only, the shuttle is drawn during points only)
+PLAY_BEFORE_S = 0.6  # a point's shuttle is drawn from this long before its first hit (serve)
+PLAY_AFTER_S = 0.3  # ... to this long after the point is over (the shuttle down)
 OUT_W = 1280
 
 
@@ -214,14 +217,23 @@ def ramp(dt: float, dur: float, ramp_s: float = LABEL_RAMP_S) -> float:
     return float(min(1.0, dt / ramp_s, (dur - dt) / ramp_s))
 
 
+def is_point(r: dict) -> bool:
+    """A rally the score counts: not shuttle handling, a split piece or after the game
+    (stats.json `point` / `after_game`; older files have neither: every rally counts)."""
+    return r.get("point", True) is not False and not r.get("after_game")
+
+
 def rally_banner(rallies: list[dict], i: int) -> tuple[str, bool]:
     """Text of the end-of-rally banner of rallies[i] and whether it is a new longest rally:
-    from rally 2 on, strictly more touches than every earlier rally of the game."""
+    from rally 2 on, strictly more touches than every earlier rally of the game. Rallies are
+    numbered by the points the score counts (a hand-over before the first serve is not
+    "Rally 1": match 8 game 9, Dec 9)."""
+    before = [r for r in rallies[:i] if is_point(r)]
     k = int(rallies[i].get("touches") or 0)
-    longest = i >= 1 and k > max(int(r.get("touches") or 0) for r in rallies[:i])
+    longest = bool(before) and k > max(int(r.get("touches") or 0) for r in before)
     if longest:
         return f"New longest rally: {k} shots", True
-    return f"Rally {i + 1} · {k} shots", False
+    return f"Rally {len(before) + 1} · {k} shots", False
 
 
 def banner_at(rallies: list[dict], t: float, k: int,
@@ -229,7 +241,7 @@ def banner_at(rallies: list[dict], t: float, k: int,
     """(text, longest, alpha) of the banner at time t in segment k, or None."""
     for i in range(len(rallies) - 1, -1, -1):
         r = rallies[i]
-        if r["segment"] != k:
+        if r["segment"] != k or not is_point(r):
             continue
         a = ramp(t - r.get("point_end_t", r["end_t"]), show_s)
         if a > 0:
@@ -446,6 +458,17 @@ def run(video: Path, out_dir: Path, calib: Calibration, reel_before: float = 2.0
             inl = np.array([round(t, 4) in ok for t in sh["t"]], bool)
         for c in ("x", "y"):
             sh[c] = np.where(inl, np.asarray(sh[c], float), np.nan)
+    # the shuttle is drawn during points only: a hand-over or shuttle test is not play, and
+    # from a corner camera its "shuttle" can be another court's (match 8 game 9, Dec 9)
+    play = [(r["segment"], r["start_t"] - PLAY_BEFORE_S,
+             r.get("point_end_t", r["end_t"]) + PLAY_AFTER_S)
+            for r in json.loads(stats_json.read_text())["rallies"] if is_point(r)]
+    st_, sg_ = np.asarray(sh["t"], float), np.asarray(sh["segment"])
+    in_point = np.zeros(len(st_), bool)
+    for g, a, b in play:
+        in_point |= (sg_ == g) & (st_ >= a) & (st_ <= b)
+    for c in ("x", "y"):
+        sh[c] = np.where(in_point, np.asarray(sh[c], float), np.nan)
     hits = json.loads((out_dir / "hits.json").read_text())["hits"]
     curves = flights(sh, [h["t"] for h in hits if not h.get("inferred")], width)
     slots = list(dict.fromkeys(pq.read_table(out_dir / "players.parquet", columns=["slot"])

@@ -1,5 +1,7 @@
 """score_rules.solve and stats.serve_observations."""
 
+import math
+
 import pytest
 
 from score_rules import PointObs, diagonal_parity, solve
@@ -195,3 +197,89 @@ def test_no_change_of_ends_keeps_plain_fields():
         assert r["ends_swapped"] is False
         assert r["score_before_start"] == r["score_before"]
         assert r["score_after_start"] == r["score_after"]
+
+
+def _unseen_obs(miss_cost):
+    # near serves rally 1 (0, even) and wins, serves rally 2 (1, odd) and loses (1-1); then an
+    # unseen point: far serves (1, odd) and wins (1-2); rally 3: far serves at 2 (even), and so
+    # on. Without the unseen point far serves rally 3 at 1 (odd): every later parity is off.
+    rows = [("near", "even"), ("near", "odd"), ("far", "even"), ("far", "odd"), ("far", "even")]
+    return [PointObs(server=sv, server_w=5.0, parity=par, parity_w=2.0, miss_cost=miss_cost)
+            for sv, par in rows]
+
+
+def test_unseen_point_is_inserted_where_the_parity_flips():
+    res = solve(_unseen_obs(1.0))
+    assert [r["missing_before"] for r in res] == [0, 0, 1, 0, 0]
+    assert res[2]["missing_winners"] == ["far"] and res[0]["missing_winners"] == []
+    assert res[1]["winner"] == "far"
+    assert res[2]["score_before"] == {"near": 1, "far": 2}  # includes the unseen point
+    assert res[3]["score_before"] == {"near": 1, "far": 3}
+    assert all(r["point"] for r in res)
+
+
+def test_unseen_point_not_inserted_without_a_miss_cost():
+    res = solve(_unseen_obs(math.inf))
+    assert [r["missing_before"] for r in res] == [0] * 5
+    assert all(r["missing_winners"] == [] for r in res)
+    assert sum(r["cost"] for r in res) > 1.0  # the old result pays for the flipped parity
+
+
+def test_unseen_point_can_end_the_game():
+    # target 2: near wins rally 1 (1-0); an unseen point (near serves, wins) ends the game at
+    # 2-0, so rally 2 (observed as near serving at an even score) is after the game
+    obs = [PointObs(server="near", server_w=5.0, parity="even", parity_w=5.0, skip_cost=100.0,
+                    miss_cost=1.0),
+           PointObs(server="near", server_w=5.0, parity="even", parity_w=5.0, skip_cost=100.0,
+                    miss_cost=1.0)]
+    res = solve(obs, target=2, cap=3, after_game_cost=0.3)
+    assert res[1]["missing_before"] == 1 and res[1]["missing_winners"] == ["near"]
+    assert res[1]["after_game"] and not res[1]["point"]
+    assert res[1]["score_before"] == {"near": 2, "far": 0}
+
+
+def test_unseen_point_counts_toward_the_change_of_ends():
+    # change of ends at 2: rally 1 near wins (1-0), the unseen point near wins (2-0), so rally
+    # 2 is played swapped: the near team serves from the far end, from an even score
+    obs = [PointObs(server="near", server_w=5.0, parity="even", parity_w=5.0, skip_cost=100.0,
+                    miss_cost=1.0),
+           PointObs(server="far", server_w=5.0, parity="even", parity_w=5.0, skip_cost=100.0,
+                    miss_cost=1.0)]
+    res = solve(obs, change_ends_at=2)
+    assert res[1]["missing_before"] == 1 and res[1]["missing_winners"] == ["near"]
+    assert res[1]["ends_swapped"] and res[1]["server"] == "far"
+    assert res[1]["score_before"] == {"near": 0, "far": 2}  # physical: the near team is far
+    assert res[1]["score_before_start"] == {"near": 2, "far": 0}
+
+
+def test_miss_costs_by_gap():
+    def r(a, b):
+        return {"start_t": a, "end_t": b}
+
+    # rally 1 starts 30 s after the window start; rally 2 3 s after rally 1 ends; rally 3 20 s
+    rallies = [r(130.0, 140.0), r(143.0, 150.0), r(170.0, 175.0)]
+    got = stats.miss_costs(rallies, 100.0)
+    assert got == [stats.MISS_COST, math.inf, stats.MISS_COST]
+    assert stats.miss_costs([r(100.0 + stats.MISS_MIN_GAP_S - 0.1, 110.0)], 100.0) == [math.inf]
+
+
+def test_a_whole_game_ends_and_its_last_point_has_the_winner_the_rules_allow():
+    """A game of a recording is filmed to its end: near leads 20-15, and the last rally is
+    the 36th point. Only near winning it ends the game (21-15), so its winner is known."""
+    wins = ["near"] * 20 + ["far"] * 15
+    obs = _game(wins)
+    obs.append(PointObs(server="far", parity="odd", parity_w=2.0))  # far 15: odd
+    open_ = solve(obs)
+    assert open_[-1]["winner"] is None and open_[-2]["score_after"] == {"near": 20, "far": 15}
+    whole = solve(obs, unfinished_cost=5.0)
+    assert whole[-1]["winner"] == "near" and whole[-1]["score_after"] == {"near": 21, "far": 15}
+
+
+def test_a_game_cut_off_early_stays_unfinished():
+    """13-11 after the last rally: finishing would need 8 more points, more than the soft
+    cost, so the game is left unfinished (the recording stopped mid-game)."""
+    wins = ["near", "far"] * 11 + ["near", "near"]
+    res = solve(_game(wins) + [PointObs(server="near", parity="odd", parity_w=2.0)],
+                unfinished_cost=5.0)
+    assert res[-2]["score_after"] == {"near": 13, "far": 11}
+    assert res[-1]["winner"] is None

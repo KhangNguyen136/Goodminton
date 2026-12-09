@@ -141,3 +141,34 @@ def test_overhead_first_hit_after_a_setup_gets_the_other_sides_serve():
     assert first.serve and first.added and first.inferred
     assert out[0].server == "far" and out[0].start_t == 4.5
     assert out[0].hits[1].t == 5.0
+
+
+def _positions(at: dict[float, dict[str, tuple[float, float]]]):
+    """players.parquet as a dict from {time: {slot: (x, y)}} (boxes only for Feet)."""
+    rows = {"t": [], "segment": [], "slot": [], "x": [], "y": [], "box": []}
+    for t, pos in sorted(at.items()):
+        for slot, (x, y) in pos.items():
+            rows["t"].append(t)
+            rows["segment"].append(0)
+            rows["slot"].append(slot)
+            rows["x"].append(x)
+            rows["y"].append(y)
+            rows["box"].append([0.0, 0.0, 10.0, 100.0])
+    return rows
+
+
+def test_serve_court_reads_the_latest_clear_diagonal_before_the_first_hit():
+    from stages.setups import serve_court
+
+    # at the first hit (10.0) the front players already move (same side of the centre line);
+    # 0.3 s before, near stands right (+x) and far on its right (-x): even, clear
+    diag = {"near_1": (4.2, 4.3), "near_2": (2.0, 1.5), "far_1": (1.8, 9.0), "far_2": (4.0, 12.0)}
+    moved = {"near_1": (3.7, 4.3), "near_2": (2.0, 1.5), "far_1": (3.3, 9.0), "far_2": (4.0, 12.0)}
+    feet = Feet(_positions({9.7: diag, 9.85: moved}))
+    assert serve_court(feet, 10.0, 0) == ("even", True)
+    # only the unclear moment seen: read anyway, not clear
+    feet = Feet(_positions({9.85: moved}))
+    assert serve_court(feet, 10.0, 0) == ("even", False)
+    # nobody on the far half then: no reading
+    feet = Feet(_positions({9.85: {"near_1": (4.2, 4.3)}}))
+    assert serve_court(feet, 10.0, 0) is None

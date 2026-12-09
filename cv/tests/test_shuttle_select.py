@@ -179,3 +179,82 @@ def test_tail_without_chain_ends_shortly_after_the_hit(tmp_path):
     t, ip = _tail_case(tmp_path, lambda t: np.full(len(t), -1))
     assert ip[(t > 2.0) & (t <= 2.29)].all()
     assert not ip[t > 2.31].any()
+
+
+# -- player zones: another court's shuttle is not near our players -------------------------
+
+def _zones(seconds=4.0):
+    """Near player (400-560, 500-900) and far player (1000-1100, 200-350), 15 fps."""
+    ts = np.arange(0, seconds, 1 / 15)
+    near = np.tile([400.0, 500.0, 560.0, 900.0], (len(ts), 1))
+    far = np.tile([1000.0, 200.0, 1100.0, 350.0], (len(ts), 1))
+    allt = np.concatenate([ts, ts])
+    boxes = np.concatenate([near, far])
+    o = np.argsort(allt, kind="stable")
+    return ss.PlayerZones({0: (allt[o], boxes[o])})
+
+
+def test_in_zone_shapes():
+    z = _zones()
+    t = np.array([1.0])
+    bx = [[480.0, 1700.0, 700.0, 1050.0, 1150.0]]
+    by = [[700.0, 300.0, 200.0, 120.0, 800.0]]
+    # box shape: near box widened by 0.75*400 = 300 px each side, 0.9*400 above its top
+    box = ss.in_zone(z, 0, t, bx, by, "box")[0]
+    assert box.tolist() == [True, False, True, True, False]
+    # between shape: x within [400-300, 1100+112.5], y above the lowest bottom + 40
+    between = ss.in_zone(z, 0, t, bx, by, "between")[0]
+    assert between.tolist() == [True, False, True, True, True]
+
+
+def test_in_zone_no_boxes_counts_as_in_zone():
+    z = _zones()
+    assert ss.in_zone(z, 0, np.array([50.0]), [[1700.0]], [[300.0]])[0].tolist() == [True]
+    assert ss.in_zone(z, 3, np.array([1.0]), [[1700.0]], [[300.0]])[0].tolist() == [True]
+    assert ss.in_zone(z, 0, np.array([1.0]), [[]], [[]])[0].tolist() == []
+
+
+def test_player_zones_from_file_scales_and_skips_filled_rows(tmp_path):
+    pq.write_table(pa.table({"t": [0.0, 0.0, 0.5], "segment": [0, 0, 0],
+                             "box": pa.array([[10.0, 20.0, 30.0, 60.0], [], [1.0, 2.0, 3.0, 4.0]],
+                                             pa.list_(pa.float32()))}),
+                   tmp_path / "players.parquet")
+    (tmp_path / "players.json").write_text(json.dumps({"frame_width": 960}))
+    z = ss.player_zones(tmp_path, 1920)
+    assert z.boxes_at(0, 0.03).tolist() == [[20.0, 40.0, 60.0, 120.0]]
+    assert len(z.boxes_at(0, 0.3)) == 0
+    assert ss.player_zones(tmp_path / "nothing", 1920) is None
+
+
+def _intruder_case():
+    """Ours at 0-0.8 s and again from 1.8 s, in view of the players; invisible between
+    (blurred smash). Another court's shuttle crosses the right edge for the whole gap."""
+    t = np.arange(240) / 60
+    ours1 = _line(500, 450, 6, -1, 48)  # rows 0-47
+    ours2 = _line(900, 300, 3, 0, 60)  # rows 108-167
+    intruder = _line(1650, 300, 1.5, 2, 130)  # rows 30-159
+    bx, by = _frames([(0, ours1), (108, ours2), (30, intruder)], t)
+    return t, bx, by
+
+
+def test_intruder_alone_in_the_gap_is_not_chosen_with_zones():
+    t, bx, by = _intruder_case()
+    w = 1920
+    x0, _, _ = ss.select_segment(t, bx, by, w)
+    assert np.isfinite(x0[60:100]).all() and (x0[60:100] > 1600).all()  # old: the intruder
+    x1, _, _ = ss.select_segment(t, bx, by, w, _zones(), 0)
+    assert not np.isfinite(x1[60:100]).any()
+    assert np.isfinite(x1[:48]).all() and np.isfinite(x1[108:168]).all()
+
+
+def test_lone_sighting_at_a_player_is_still_filled_in():
+    # the #9 127.10 s case: five points at the far player's racket, far in pixels from the
+    # path before them, not worth a chain but kept because nothing else is in view
+    t = np.arange(240) / 60
+    ours = _line(300, 600, 6, -1, 40)
+    lone = _line(1060, 250, 2, 0, 5)  # rows 100-104, in the far player's zone
+    bx, by = _frames([(0, ours), (100, lone)], t)
+    x1, _, _ = ss.select_segment(t, bx, by, 1920, _zones(), 0)
+    assert np.isfinite(x1[100:105]).all()
+    x2, _, _ = ss.select_segment(t, bx, by, 1920)
+    assert np.isfinite(x2[100:105]).all()

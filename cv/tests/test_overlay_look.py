@@ -109,7 +109,7 @@ def test_reuse_keys_and_look_version():
     assert set(ov.reuse_keys(opts)) == {"score", "rally_length", "smash_speed", "markers",
                                         "trim_gaps", "trim_before_s", "trim_after_s"}
     assert ov.reuse_keys({**opts, "heatmap": False, "movement": False}) == ov.reuse_keys(opts)
-    assert ov.LOOK == 3
+    assert ov.LOOK == 4
 
 
 def test_blend_touches_only_its_region_and_clips():
@@ -137,3 +137,15 @@ def test_patches_are_cached_and_sized():
     assert centre > 0.3 and edge < 0.01
     b = ov.bubble_patch("298 km/h", (0, 140, 255))
     assert b.size[1] == 43 and b.a[:, :, 0].max() > 0.85  # 34 px bubble + 9 px pointer
+
+
+def test_rallies_that_are_not_points_get_no_number_and_no_banner():
+    """Match 8 game 9: a hand-over before the first serve (6 touches, not a point) was shown
+    as "Rally 1 · 6 shots" and every later rally was numbered one too high."""
+    hand = {**_r(0, 2, 6, point_end=2.2), "point": False}
+    after = {**_r(30, 32, 4), "after_game": True}
+    r = [hand, _r(5, 8, 3, point_end=8.2), _r(10, 14, 9), after]
+    assert ov.banner_at(r, 3.0, 0) is None  # nothing after the hand-over
+    assert ov.banner_at(r, 9.0, 0)[0] == "Rally 1 · 3 shots"
+    assert ov.rally_banner(r, 2) == ("New longest rally: 9 shots", True)  # vs points only
+    assert ov.banner_at(r, 33.0, 0) is None  # after the game
