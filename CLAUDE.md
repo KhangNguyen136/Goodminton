@@ -3,6 +3,7 @@
 Badminton match video in, same video with a statistics overlay out. Read
 [docs/PLAN.md](docs/PLAN.md) before starting any work: it holds the goal, the v1
 rules for rallies and scoring, the pipeline stages, the tech stack and the risks.
+For player analysis work, also read [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md).
 
 Note: the architecture and milestone diagrams in PLAN.md were embedded content
 and did not survive the Markdown export (they show as `[embedded content ...]`).
@@ -14,6 +15,7 @@ sample clip of a BWF tour match.
 
 ```
 docs/PLAN.md      the build plan
+docs/PLAYER_ANALYSIS.md  the player analysis plan (movement measures, advice, A1-A4)
 cv/               Python pipeline (uv project, run commands from inside cv/)
   court_model.py  court dimensions and named keypoints in meters
   cli.py          Typer CLI: run one stage or the whole pipeline
@@ -229,9 +231,9 @@ search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/
 (games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video).
 Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
 wrapped up (Dec 9): what it gives and the parked work, ranked, are in the Status section at
-the top of docs/REVIEW.md. Next: player analysis (movement and advice), planned in the
-Player analysis section at the end of docs/PLAN.md: doubles first, for players and coaches,
-every tip from a measured number, a comparison and clips. Milestone A1 (the movement report
+the top of docs/REVIEW.md. Next: player analysis (movement and advice), planned in its
+own file, [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md): doubles first, for players
+and coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the movement report
 from existing positions, labelled games A and B = match 8 games 3 and 1) comes first; its
 label tools (doubles feet and identity, rally-end landings) are built (Dec 9), the labels
 are not made yet.

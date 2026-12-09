@@ -1,0 +1,246 @@
+# Player Analysis: Plan
+
+Dec 9, 2026 · @Khang · split out of docs/PLAN.md on Dec 9; the pipeline it builds on, the
+AI review track that runs alongside it, and the risks shared with the app stay there.
+
+Goal: from a recorded match, tell each player which strengths to use, which weaknesses
+to fix and what to change or avoid. Every tip is built from three things: a measured
+number, a comparison the number wins or loses, and clips that show it. A tip missing
+any of the three is not shown. No generic advice.
+
+Decided (Dec 9):
+- **Doubles first.** Club doubles is what gets recorded (match 8: 9 doubles games, corner
+  camera). Singles uses the same measures with one player per half, and follows.
+- **Two readers, one set of findings.** The player sees the top tips in plain words with
+  clips; a coach sees every finding with its numbers, sample size, error and
+  comparison, and can mark one wrong. Both views read the same `analysis.json`.
+- **Detailed analysis (pose, timing) only for players big enough in the picture**: the
+  near pair from a corner or behind-the-court camera (both near players), both pairs
+  from a camera beside the net if they are tall enough. The size limit comes from the
+  keypoint labels (A2); about 300 px is the starting guess. Ends change every game (and
+  at 11 in a deciding game), so each player is near for about half of a multi-game match.
+  In a club session of one-game matches (match 8: 5 of 7 matches are one game), a pair
+  is near for the whole game or not at all, so a player's detail comes from all the
+  session's games where they were near, gathered by tagged name (A4). Far players get
+  movement only, marked approximate.
+
+What the footage gives (match 8, 1080p60, corner camera, measured Dec 9):
+- Player height in the picture: near 370-450 px, far 185-195 px.
+- Rallies (first hit to last) take 46-49% of a 9.5-minute game, 52-56% with 1 s added per
+  rally; 36-44 rallies and 310-370 hits per game, about half of them by the near pair.
+- Per near player per game: about 85 own hits and 170 opponent hits to react to.
+- Positions at 15 fps. Near feet 17-20 cm median error and far 22-27 cm on broadcast
+  clicks; never measured on doubles corner footage, where far players read too far
+  away (distance moved too high).
+- Identity: tagged players keep their names by shirt and shorts colours, but partners in
+  the same kit swap (match 8 game 1: 6 to 17 track pieces per slot, 3 of 4 players
+  in black).
+- Winners on club footage: 75% right with the serve rule (43/57). A wrong winner moves
+  a point to the wrong group in won-vs-lost comparisons. That shrinks differences: the
+  analyzer gets quieter, it does not make up tips. Points cited in a tip are shown
+  for confirmation first (they are the tip's clips anyway).
+
+## The evidence rule
+
+A finding has three parts:
+- **Measure:** a value, the number of events behind it (n) and an error bar from that
+  measure's hand-label check.
+- **Comparison**, the first that applies:
+  1. the same player in won vs lost points (ties the habit to the outcome);
+  2. the same player in another situation of the same match: forehand vs backhand side,
+     early vs late in the game, after short vs long rallies;
+  3. the partner in the same games (same camera, same opponents);
+  4. the opponents, from the games where they were near (never near against far);
+  5. the same player in earlier sessions (a trend, once there are several).
+  Not used: textbook values, or pro footage from another camera, which has different
+  biases.
+- **Clips:** 2 to 4 moments in the original video, from 1.5 s before the event to 1 s
+  after: the clearest examples, plus one good example for contrast.
+
+A finding becomes a tip only when:
+- the difference is larger than the combined error of both sides;
+- each side has at least 8 events;
+- it involves points (won after it, or lost after it).
+
+Tips are ranked by the number of points involved, then by the size of the difference.
+- **Strength:** better than the comparison and linked to points won (use it more).
+- **Weakness:** worse and linked to points lost (fix it).
+- **Habit:** a pattern that came before lost points (change it or avoid it).
+
+Findings that fail the rule stay in the coach view, marked "not enough evidence". Far
+data can make a tip only when the difference beats the larger far error, so in practice
+a player's tips come from the games where they were near.
+
+An example of one finding in both views (made-up numbers):
+- Player: "Get back faster after your net shots. When they hit next you were still 1.4 m
+  from your base on points you lost, 0.6 m on points you won. 6 points lost. [3 clips]"
+- Coach: "P1 recovery after own net shot, player B, game 3 (near): distance from base at
+  the opponent's next hit, lost 1.4 m (n 11) vs won 0.6 m (n 14), error +-0.25 m;
+  6 points; clips 1312.4, 1388.0, 1544.7 s; contrast 1401.2 s."
+
+## What we measure
+
+Terms used by several measures:
+- **Opponent hit:** the moment the other pair hits. Reactions are timed from it.
+- **Phase:** attacking when our pair's last hit was overhead (at or above the head,
+  hits.json `height`), defending when the opponents' last hit was, else neutral.
+- **Zone:** 6 parts of a half court (front, mid, rear, each left and right as the player
+  faces the net); forehand and backhand sides come from handedness, asked once when
+  the player is tagged.
+- **End of point:** who won (stats.json), where the shuttle came down (landing), and
+  whose shot it was.
+
+Thresholds below are starting guesses; each one is chosen on labelled game A and
+scored on game B (see Hand labels).
+
+| # | Measure | How | Comparisons | Checked against | When |
+| --- | --- | --- | --- | --- | --- |
+| D1 | Formation | The line between partners: front-back when its length along the court is over 1.5x its width, side by side the other way round, else mixed. Read at every hit; share of each per phase | won vs lost, by phase; near pair vs opponents (their near games) | Formation from clicked feet vs tracked feet on the same frames (% agreeing) | A1 |
+| D2 | Spacing and gaps | Partner distance at each opponent hit. A point lost to a shuttle that landed untouched in our half is classed by where it fell around the pair: between them, behind both, in front of both, wide | spacing in lost vs won points; count per class | Clicked feet, plus clicked landing points at rally ends | A1 |
+| D3 | Rotation | Time from our attacking hit to front-back, and from the opponents' attacking hit to side by side | won vs lost; partner vs partner | 20 transitions marked by hand per game | A1 |
+| P1 | Base and recovery | Base: the player's median position at opponent hits, per formation and phase. Recovery: distance from the base at the opponent's next hit after the player's own hit | won vs lost; early vs late; partner | Clicked feet (error of the distance) | A1 |
+| P2 | Time to the shuttle, per zone | From opponent hit to own hit: time, floor distance, speed, per zone. Points lost per zone: own last shot (an error) or untouched landing in the player's zone | zone vs zone (forehand vs backhand rear); partner; early vs late | Hit labels (time, hitter), clicked feet | A1 |
+| P3 | Load and fatigue | Rally speed, time to the shuttle and recovery in the first vs last third of the game and after long rallies (15+ shots); points won by rally length | early vs late; short vs long rallies | As P1 and P2; distance stays labelled an estimate | A1 |
+| P4 | Contact height | Where the shuttle was hit relative to the body (hits.json `height`; near players only): overhead, at the side, low | won vs lost; zone; early vs late | Hit labels with overhead / side / low | A1 |
+| N1 | First step | Movement onset after an opponent hit: the hip midpoint's speed in the image, in body heights per second (as `setups.py` measures stillness, so no floor point is needed), goes over a threshold and stays there 0.15 s; onset placed between frames | won vs lost; forehand vs backhand side; early vs late; partner | First-step frame marked at 60 fps on about 100 opponent hits per near player; target median error 1 frame at 30 fps (33 ms) | A3 |
+| N2 | Split step | A small hop around the opponent's hit: both ankles go up and come down within 0.15-0.45 s while the hips dip. Share of opponent hits with one, and landing time minus hit time | won vs lost; N1 with vs without a split step; early vs late | Per opponent hit: split step yes/no and its landing frame, at 60 fps; target precision and recall 0.85, timing 33 ms | A3 |
+| N3 | Lunge | At a low own hit: front ankle well ahead of the back one with both feet down (stride from both ankles through the homography), hips low against standing height. Stride length, time from front-foot landing to push-back, recovery time; trunk lean and knee angle in the image | forehand vs backhand front corner; won vs lost; early vs late. Image angles depend on the view, so only the same player at the same corner and end | About 30 lunges per game: front-foot landing frame, both ankles clicked; target stride error 12 cm, detection 0.85 | A3 |
+| N4 | Hitter and stroke side | The wrist nearest the shuttle at every near hit (today: only at unclear doubles hits); forehand or backhand from the wrist's side of the body and handedness | feeds P2, P4, N3 | Hit labels with hitter and side | A2 |
+
+Far players: D1, D2 and P1-P3 from positions, marked approximate. COCO keypoints have
+no toes, so "knee past the toes" is not measured. Posture in 3D (lifting 2D keypoints
+to 3D) is out of scope: those models' code, weights and training data must all pass
+the licence rule first.
+
+## Hand labels (the check set)
+
+Thresholds are chosen on one labelled doubles game from a corner camera (game A) and
+scored on a second (game B), never on the game they were tuned on. Earlier stages were
+often tuned and scored on the same labels (docs/REVIEW.md). Game A is match 8 game 3
+(its serves are already labelled), game B is match 8 game 1; a recording from another
+hall comes next.
+
+| Label | Per game | Tool | Checks |
+| --- | --- | --- | --- |
+| Feet of all 4 players | 30 frames: 15 evenly spread, 15 where the tracked feet jump most; plus the 30 crossing frames below | `label-feet` on doubles, keys 1-4 for the tagged players (built Dec 9) | position error near and far; D1, D2, P1 |
+| Identity of the near pair | the same 30 frames plus 30 at partner crossings (same-side partners under 1.2 m apart) | the same tool (built Dec 9) | swap rate; identity after swap edits |
+| Hits with hitter, side and height | 12 rallies (about 100 hits) | the existing hit labelling page, with side and height added | P2, P4, N4, phase |
+| Rally ends | every rally | `L` on the labelling page: click the landing point on the video frame, in or out, or unseen (built Dec 9) | D2, points per zone; the landing rule's margins (REVIEW.md) |
+| Rotations | 20 transitions | mark the time | D3 |
+| Keypoints of the near pair | 40 frames: ankles, knees, hips, wrists | a click tool like `label-feet` | choosing the pose model, size limit (A2) |
+| Split steps and first steps | about 100 opponent hits per near player | 60 fps frame stepper | N1, N2 (A3) |
+| Lunges | about 30 | frame stepper plus ankle clicks | N3 (A3) |
+
+Claude labels from frames, as with the serves, and the user reviews. Split steps and
+first steps need a badminton eye at 60 fps, so the user, or a coach, reviews every one.
+
+The end metric is tip precision: the user (and a coach when there is one) marks each
+top tip of a game right or wrong, and useful or not.
+
+## Tracking upgrades and their cost
+
+Baseline, measured (M1 laptop CPU, match 8 game 1, 9.5 minutes):
+- players: 1.63 s per video second (RF-DETR Nano, 15 fps, 4 players);
+- whole pipeline: 5.3-6.7 s per video second (`api/data/rates.json`), about an hour of
+  CPU per game.
+
+Costs below are per 10-minute game.
+
+| Upgrade | Why | CPU (M1) | Cloud GPU | Milestone |
+| --- | --- | --- | --- | --- |
+| Analysis from the saved files | all A1 measures | seconds; clips cut on demand, about 1 s each | same | A1 |
+| Swap edit and identity cues for partners in the same kit: implied standing height from the 3D camera (partners 5+ cm apart), body proportions from pose, then a "these two swapped from here" edit on the page | per-player numbers must not mix two people | seconds | same | A1 (edit, height); A2 (pose cues) |
+| Pose for the detailed players at 30 fps during rallies (1 s before the first hit to 1 s after the last: 59-64% of the game, ~11,000 frames, ~22,000 person crops). Boxes are interpolated from the 15 fps detections, so the detector does not run again | N1-N4, ankle feet | ViTPose-B, measured 100 ms per person: about 37 min (+60%). RTMPose-m: about 5 min (paper: 90+ fps per person on a desktop i7; to measure here) | about 1-2 min (estimate) | A2 |
+| Fallback: detector at 30 fps on the near half during rallies, if interpolated boxes lose fast moves | pose input | +10 min | +1 min | A2, only if needed |
+| Feet from both ankles for the detailed players (on the floor: homography; in the air: from ankle height) | near position error 20 cm toward 15 cm (target) | no extra cost | - | A2 |
+| Pose at 60 fps on game A only | proves 30 fps loses nothing on N1 and N2 | about 75 min, once | - | A3 |
+
+Pose model choice: ViTPose-B (COCO only, Apache 2.0) is in use and passes the licence
+rule. RTMPose is about 7x cheaper on a CPU, but its model zoo weights are pre-trained on
+AI Challenger plus COCO: the AI Challenger licence must pass the rule first. If it does
+not, ViTPose-B stays and full sessions run on a cloud GPU (which the dev setup plans for
+anyway). The choice is made on the 40 clicked keypoint frames by keypoint error at
+equal cost.
+
+Decoding 60 fps 1080p video means every frame anyway: about 1-2 minutes per game
+(estimate), shareable later with the shuttle stage. Keypoints add about 5 MB of Parquet
+per game. Totals with A2: about 1.6 h of CPU per game with ViTPose-B, 1.1 h with
+RTMPose-m, a few minutes more on a cloud GPU. The dev Mac runs the labelled games;
+full sessions go through `notebooks/cloud_run.ipynb`.
+
+## Milestones
+
+| # | Milestone | Done when (on game B, thresholds from game A) |
+| --- | --- | --- |
+| A1 | Movement report v0: doubles, from existing positions and hits, no new tracking. Findings with comparisons and clips | below |
+| A2 | Detailed players at 30 fps with pose: pose stage, ankle feet, hitter and stroke side at every near hit, pose identity cues | near feet error and hitter accuracy measured, no worse than today; pose model chosen and its cost measured |
+| A3 | First step, split step, lunge (N1-N3) | each reports precision, recall and timing error |
+| A4 | Advice text with clips, two views. Sentences filled from findings by templates; a language model may rephrase them only if code checks that every number in its text appears in the finding. Player view: top 3 tips, plain words, clips. Coach view: every finding with n, error and comparisons, plus a wrong/hide mark. Per player across the session's games by tagged name | tip precision 2 of 3 right and useful on game B and on one new recording |
+
+The order follows the agreed one. A1 already produces findings with clips, so the
+evidence rule and the clip plumbing get reviewed before pose is added; A4 turns the
+findings into text.
+
+## First milestone: A1, movement report v0
+
+Scope: one game, or the games of a match. D1-D3 for both pairs (far marked approximate);
+P1-P4 for tagged players once swaps are fixed. Output is structured findings; the page
+shows them as a plain list in A1, and A4 writes them as prose.
+
+Build, in order:
+1. **Labels for games A and B:** feet of all 4 players, near-pair identity, hits in 12
+   rallies with side and height, rally ends. This means `label-feet` for doubles with
+   tagged names, and a rally-end click (the landing point and in or out) on the
+   labelling page.
+   Status Dec 9: both tools are built and tested on their logic, not yet used by hand
+   (the OpenCV window and the page's landing mode). Hit side and height on the page are
+   not built. Before labelling, tag the 4 players of games 1 and 3 (identity needs the
+   roster).
+2. **Roster:** handedness asked when tagging (`roster.json`). A swap edit in `edits.py`
+   ("these two partners swapped from time t"); it reruns the id assignment and the
+   analysis, not the tracking.
+3. **`stages/movement.py`:** events (every hit, with all four players' positions,
+   formation, phase, zones, distance from base) to `movement.parquet`, and the measures
+   D1-D3 and P1-P4 with n, error and coverage.
+4. **`findings.py`:** comparisons, the evidence rule, ranking, clip times; writes
+   `analysis.json`. Debug mode writes `analysis_debug.mp4`: minimap with the formation
+   line, each player's base, and the zone and phase at each hit.
+5. **CLI:** `cli analyze VIDEO` for one game; `cli analyze-match REC_DIR --match m8`
+   joins a match's games by tagged player, across the change of ends.
+6. **Page:** a Player analysis section per game and match. Each finding shows its numbers
+   and clip buttons that jump the video to the clip's time range.
+7. **Evaluation:** `stages/evaluate.py` and `eval-examples` gain position error per
+   slot on doubles corner footage, identity swap rate, formation agreement, phase
+   agreement and landing-class agreement.
+   Status Dec 9: position error per side on doubles, the identity rate and the landing
+   scores (side of the net, in/out call, metres) are in `evaluate.py` and `eval-examples`;
+   formation, phase and landing-class agreement wait for `movement.py`.
+8. **Tests:** synthetic tracks with known formation, spacing and base for the measures
+   and the evidence rule; the doubles-side example end to end.
+
+Done when, on game B with thresholds from game A:
+- near-pair position error is measured on doubles corner footage, with a median of
+  25 cm or less (far players reported);
+- identity is right on 95% of the labelled near-pair frames after swap edits, and the
+  report says how many edits that took;
+- formation agrees with the clicked feet on 85% of frames (near pair; far reported);
+- phase (overhead or not) agrees with the labelled hits 85% of the time;
+- every finding states n, error and its comparison, and no tip breaks the evidence
+  rule;
+- the user has read game B's findings and marked each right or wrong; the share right
+  is reported.
+
+Out of scope for A1: pose, 30 fps, singles-only measures, prose advice, trends across
+sessions.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Partners in the same kit swap, so per-player numbers mix two people | Pair measures (D1-D3) need no identity and come first; swap edit; per-player findings are hidden where identity is unsure |
+| Far depth is coarse from a low corner | Far measures marked approximate; tips come mainly from near games |
+| Image angles depend on the view from a low corner | Posture compared only like with like; stride from floor points |
+| Few events per game | The evidence rule; findings gathered across a session's games (A4) |
+| Hit times limit reaction timing | Hit-time error measured against labels; the shuttle is already tracked at 60 fps |
+| Wrong winners blur won-vs-lost comparisons | Errors shrink differences instead of inventing them; points cited in a tip are confirmed first |
+

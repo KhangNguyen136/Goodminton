@@ -146,7 +146,7 @@ winners on the page; the numbers below say how often they will need to.
 - Review Claude's hand labels of the club video (0-39 s) on the labelling page.
 - The phone checks for the recording app (Not started, mobile).
 
-**Player analysis: choices made in the plan, to confirm** (docs/PLAN.md, Player analysis;
+**Player analysis: choices made in the plan, to confirm** (docs/PLAYER_ANALYSIS.md;
 decided with you: doubles first, for players and coaches)
 1. Tips are templates filled with the numbers first. A language model may rephrase them
    later (A4), only if code checks that every number in its text appears in the finding.
