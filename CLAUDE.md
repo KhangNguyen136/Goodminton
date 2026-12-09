@@ -54,8 +54,9 @@ uv run python -m cli download URL --out DIR  # YouTube link -> DIR/video.<ext> (
 uv run python -m cli detect-court VIDEO  # propose the 4 court corners (court_guess.json; inside the match window if set)
 uv run python -m cli start VIDEO --at 62.5 --end 280   # match window: skip warm-up and after-match
 uv run python -m cli players VIDEO       # milestone 2: detect and track both players
-uv run python -m cli label-feet VIDEO    # click feet on 20 frames (ground truth)
-uv run python -m cli players-eval VIDEO  # player position error vs the clicks
+uv run python -m cli label-feet VIDEO    # click feet (ground truth): 20 frames singles; doubles 30
+                                         # + 30 partner crossings, keys 1-4 name the tagged player
+uv run python -m cli players-eval VIDEO  # player position error vs the clicks (+ identity, doubles)
 uv run python -m cli shuttle VIDEO       # milestone 3: shuttle in the image (TrackNetV3)
 uv run python -m cli shuttle VIDEO --reselect   # choose our shuttle again from saved blobs (seconds)
 uv run python -m cli hits VIDEO          # hits and rallies (vs ShuttleSet if labels.json)
@@ -123,6 +124,14 @@ Outputs `players.parquet`, `players.json` (coverage, tracks, distance moved) and
 frames: 10 evenly spread, 10 where the raw foot point jumps most; click each player's
 feet in any order, the side of the net decides which player), then
 `cli players-eval VIDEO` for the error in cm, typical and hard frames reported apart.
+Doubles (Dec 9): 30 frames plus 30 where partners cross (`--n`, `--crossings`); keys 1-4
+pick which tagged player you click (tag players first, or clicks stay unnamed, two per
+side). The evaluation matches clicks to tracks per side (Hungarian, 2.5 m gate) and
+reports identity: right / wrong among frames with a tracked id, crossing frames apart.
+Rally-end landings are clicked on the labelling page (api/static/label.html): `L` on a
+"point over" mark, click = in, Shift+click = out, `X` = unseen; saved by time in
+labels.json and scored against stats.json landings by `stages/landing_labels.py`. Both
+show up in `eval-examples` (ident, landSd+, landIO+, landM).
 On the dev CPU, RF-DETR Small costs about 0.3 to 0.45 s per frame, so 15 fps is
 about 5 to 7 s of compute per video second; Nano is about twice as fast.
 
@@ -201,7 +210,8 @@ Module map: `video_io.py` (the only decoder access, PyAV now, TorchCodec later),
 `synthetic.py` (test clips, including a jump cut), `shuttleset.py` (ground-truth
 labels), `stages/labels.py` (label alignment check), `detectors.py` (person detector
 interface), `stages/players.py` (player tracking), `stages/feet_labels.py` (feet click
-tool and player evaluation), `match_window.py` (user-set match start/end),
+tool and player evaluation, singles and doubles with identity), `stages/landing_labels.py`
+(clicked rally-end landings vs detected ones), `match_window.py` (user-set match start/end),
 `shuttle_trackers.py` (shuttle tracker interface, TrackNetV3 runner; model code in
 `third_party/tracknetv3`, weights in `cv/weights/`), `stages/shuttle.py`, `stages/hits.py`
 (hits and rallies), `stages/stats.py` (score and stats), `stages/smashes.py` (smashes
@@ -222,7 +232,11 @@ wrapped up (Dec 9): what it gives and the parked work, ranked, are in the Status
 the top of docs/REVIEW.md. Next: player analysis (movement and advice), planned in the
 Player analysis section at the end of docs/PLAN.md: doubles first, for players and coaches,
 every tip from a measured number, a comparison and clips. Milestone A1 (the movement report
-from existing positions, labelled games A and B = match 8 games 3 and 1) comes first.
+from existing positions, labelled games A and B = match 8 games 3 and 1) comes first; its
+label tools (doubles feet and identity, rally-end landings) are built (Dec 9), the labels
+are not made yet.
+Alongside it: AI review of uncertain decisions (PLAN.md, that section): Claude checks the
+court proposal, game boundaries and serves only where the code is unsure (R0-R3).
 
 Decisions waiting for the user and MVP shortcuts are listed in
 [docs/REVIEW.md](docs/REVIEW.md); add to it rather than blocking on a choice.

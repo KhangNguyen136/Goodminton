@@ -108,6 +108,7 @@ The pipeline uses permissively licensed parts only (MIT, BSD or Apache 2.0), and
 | Hits, rallies, scoring | Our own rule-based code first, then a small learned hit detector | Rules are easy to debug; learning only where rules fail |
 | Smoothing | Constant-velocity Kalman filter | Removes jitter that inflates distance |
 | Debug videos | OpenCV plus `supervision` annotators | Only for checking results by eye |
+| Review of uncertain decisions (optional) | Claude through the Anthropic Python SDK (`anthropic`, MIT): Opus 5.5 for once-per-recording checks, Haiku 5.5 tested for per-rally ones | Checks the court proposal, game boundaries and serves only where the code is unsure (see AI review of uncertain decisions) |
 
 Development environment: the dev PC (Intel i7-1165G7, 32 GB RAM, no NVIDIA GPU) runs WSL2 with Ubuntu, since most of these tools are Linux-first and TorchCodec on Windows is experimental. It handles all logic and models on short clips (20 to 60 seconds, reduced resolution) on CPU. Full matches and fine-tuning run on a rented cloud GPU, starting with free notebook GPUs (Google Colab, Kaggle). The same code runs on CPU, NVIDIA or Apple GPUs without changes.
 
@@ -189,6 +190,7 @@ Build the pipeline from the command line first, then wrap it in the backend, the
 | 7 | Backend and web app | MVP: FastAPI with local folders and a thread worker, one HTML page |
 | 8 | Phone recording app | Started: Expo app with a capture-settings spike, `packages/shared` |
 | 9 | Player analysis (A1 to A4, see Player analysis) | Planned Dec 9; game tracking wrapped up the same day. A1, the movement report from existing positions, is next |
+| 10 | AI review of uncertain decisions (R0 to R4, see that section) | Planned Dec 9; runs alongside player analysis after a shared label step. R0 (the judge interface) and R1 (court check) first |
 
 Milestones 1 to 6 need no server or app: a CLI run on sample clips is enough. From milestone 2 on, each done criterion is checked against the hand-labeled games, not by eye. Live court-line detection on the phone comes after milestone 8.
 
@@ -421,10 +423,10 @@ hall comes next.
 
 | Label | Per game | Tool | Checks |
 | --- | --- | --- | --- |
-| Feet of all 4 players | 30 frames: 15 evenly spread, 15 at jumps, lunges and partners crossing | `label-feet` extended to doubles and tagged names | position error near and far; D1, D2, P1 |
-| Identity of the near pair | the same 30 frames plus 30 at partner crossings | the same tool | swap rate; identity after swap edits |
+| Feet of all 4 players | 30 frames: 15 evenly spread, 15 where the tracked feet jump most; plus the 30 crossing frames below | `label-feet` on doubles, keys 1-4 for the tagged players (built Dec 9) | position error near and far; D1, D2, P1 |
+| Identity of the near pair | the same 30 frames plus 30 at partner crossings (same-side partners under 1.2 m apart) | the same tool (built Dec 9) | swap rate; identity after swap edits |
 | Hits with hitter, side and height | 12 rallies (about 100 hits) | the existing hit labelling page, with side and height added | P2, P4, N4, phase |
-| Rally ends | every rally | click the landing point on the court diagram, in or out | D2, points per zone |
+| Rally ends | every rally | `L` on the labelling page: click the landing point on the video frame, in or out, or unseen (built Dec 9) | D2, points per zone; the landing rule's margins (REVIEW.md) |
 | Rotations | 20 transitions | mark the time | D3 |
 | Keypoints of the near pair | 40 frames: ankles, knees, hips, wrists | a click tool like `label-feet` | choosing the pose model, size limit (A2) |
 | Split steps and first steps | about 100 opponent hits per near player | 60 fps frame stepper | N1, N2 (A3) |
@@ -474,7 +476,7 @@ full sessions go through `notebooks/cloud_run.ipynb`.
 | A1 | Movement report v0: doubles, from existing positions and hits, no new tracking. Findings with comparisons and clips | below |
 | A2 | Detailed players at 30 fps with pose: pose stage, ankle feet, hitter and stroke side at every near hit, pose identity cues | near feet error and hitter accuracy measured, no worse than today; pose model chosen and its cost measured |
 | A3 | First step, split step, lunge (N1-N3) | each reports precision, recall and timing error |
-| A4 | Advice text with clips, two views. Sentences filled from findings by templates (no language model, so no number is ever invented). Player view: top 3 tips, plain words, clips. Coach view: every finding with n, error and comparisons, plus a wrong/hide mark. Per player across the session's games by tagged name | tip precision 2 of 3 right and useful on game B and on one new recording |
+| A4 | Advice text with clips, two views. Sentences filled from findings by templates; a language model may rephrase them only if code checks that every number in its text appears in the finding. Player view: top 3 tips, plain words, clips. Coach view: every finding with n, error and comparisons, plus a wrong/hide mark. Per player across the session's games by tagged name | tip precision 2 of 3 right and useful on game B and on one new recording |
 
 The order follows the agreed one. A1 already produces findings with clips, so the
 evidence rule and the clip plumbing get reviewed before pose is added; A4 turns the
@@ -491,6 +493,10 @@ Build, in order:
    rallies with side and height, rally ends. This means `label-feet` for doubles with
    tagged names, and a rally-end click (the landing point and in or out) on the
    labelling page.
+   Status Dec 9: both tools are built and tested on their logic, not yet used by hand
+   (the OpenCV window and the page's landing mode). Hit side and height on the page are
+   not built. Before labelling, tag the 4 players of games 1 and 3 (identity needs the
+   roster).
 2. **Roster:** handedness asked when tagging (`roster.json`). A swap edit in `edits.py`
    ("these two partners swapped from time t"); it reruns the id assignment and the
    analysis, not the tracking.
@@ -507,6 +513,9 @@ Build, in order:
 7. **Evaluation:** `stages/evaluate.py` and `eval-examples` gain position error per
    slot on doubles corner footage, identity swap rate, formation agreement, phase
    agreement and landing-class agreement.
+   Status Dec 9: position error per side on doubles, the identity rate and the landing
+   scores (side of the net, in/out call, metres) are in `evaluate.py` and `eval-examples`;
+   formation, phase and landing-class agreement wait for `movement.py`.
 8. **Tests:** synthetic tracks with known formation, spacing and base for the measures
    and the evidence rule; the doubles-side example end to end.
 
@@ -535,3 +544,89 @@ Risks for player analysis:
 | Few events per game | The evidence rule; findings gathered across a session's games (A4) |
 | Hit times limit reaction timing | Hit-time error measured against labels; the shuttle is already tracked at 60 fps |
 | Wrong winners blur won-vs-lost comparisons | Errors shrink differences instead of inventing them; points cited in a tip are confirmed first |
+
+## AI review of uncertain decisions (planned Dec 9, 2026)
+
+Rules and small models cannot cover every edge case: a court proposal fitted to the next
+court, a game boundary in the wrong place, a far serve nobody saw. Today these go to the
+user, or are simply wrong. Plan: a vision-language model (Claude, through the Anthropic
+API) reviews only the decisions the pipeline itself marks as unsure, and answers one
+narrow question from a few rendered frames. The code proposes and keeps all geometry and
+timing; the model checks a picture of the proposal.
+
+Two kinds of AI, kept apart:
+- **Learned models on every frame, run locally** (RF-DETR, TrackNetV3, ViTPose today;
+  later a learned hit detector and the A3 split-step and lunge detectors). They fix the
+  common failures and are trained on our labels.
+- **Claude for rare, flagged cases** (this section). It is good at what is happening (who
+  holds the shuttle, a serve stance, the same person or not, is that drawn line on the
+  court line) and poor at exact timing, a far shuttle a few pixels wide, and metric
+  positions. Those stay in code.
+
+### How it works
+
+- **One interface:** `judge.py`, `EdgeJudge.ask(kind, frames, context) -> answer`, behind
+  the same kind of small interface as the detector. It is optional: with no API
+  credentials, or switched off, the pipeline runs exactly as today.
+- **Input:** 3 to 16 frames rendered by our own drawing code (court model and net drawn,
+  player boxes labelled with their slots), scaled to about 1024 px wide, or crops of
+  players for identity questions; plus the pipeline's numbers as text (times, scores,
+  the rule's own answer).
+- **Output:** a JSON schema per question kind (structured output). It always includes a
+  "can't tell" answer and a confidence (sure / unsure).
+- **When an answer is used:** only for kinds and confidence levels where it beat the rule
+  on labelled data. The model's stated confidence is not trusted until it is measured.
+  Then a confident answer replaces the rule's, and the page shows it as "AI-decided"
+  next to the proposal with its frames, so a wrong one costs one click. Anything else
+  goes to the user as today.
+- **Cache and cost:** answers are cached in the run folder (`judge/`, keyed by kind,
+  frame times, the rendered images, prompt version and model), so reruns are free. Each
+  run logs its tokens and cost.
+- **Models:** Claude Opus 5.5 (`claude-opus-5-5`) for the once-per-recording checks;
+  Claude Haiku 5.5 (`claude-haiku-5-5`) tested against Opus for per-rally questions.
+  A 1024x576 frame is about 800 input tokens, so a 12-frame question is about 10,000:
+  about $0.04 on Opus 5.5 and about $0.001 on Haiku 5.5 at today's prices, half that
+  through the Batch API. A game has 10 to 20 flagged cases: cents per game.
+- **Measured like any stage:** every kind is scored in `eval-examples` as rule vs judge
+  vs hand labels. A kind ships only where the judge is better.
+- **Check sets must not be Claude-made.** Labels Claude made from frames (the match 8
+  serve labels) score a Claude judge in its own favour: they need the user's review
+  first, or labels the user made.
+
+### What it reviews
+
+| # | Decision | Today | Question and input | Checked against | Calls |
+| --- | --- | --- | --- | --- | --- |
+| R1 | Auto-detected court | The proposal failed on 4 of 7 set-ups of the club recording; geometric checks catch a bad fit, not a good fit to the next court | Frame with the proposed court model, net and labelled corners: is this the court being played on? Which drawn lines are off the real lines? Which corners are hidden? A "no" makes the code try the next candidate or ask the user | The user's hand calibrations of the 8 recordings and the examples (not Claude-made) | 1 per camera set-up |
+| R2 | Game boundaries, camera set-ups, change of ends | Game split tuned on one recording (colour threshold 0.45); a set-up the phone returns to gets a new id; change of ends from colours failed on match 8 (3 of 4 players in black) | Frames before and after each proposed boundary: same camera position as set-up N? Same four players? Play, break, warm-up or a new match? For ends: crops of each side's players before and after (build, hair, shoes, racket, not only colours): did the pairs swap ends? | A truth table of match 8 (9 games, boundaries and ends changes) written once by the user | 1 per proposed boundary |
+| R3 | Serve: who served, from which court | Servers 48/60 and winners 43/57 on match 8 games 1 and 3; far serves are rarely seen, rules recover 11 of 18 | 3 to 6 frames of the set-up before the rally: who holds the shuttle in a serving stance, in which service court? Only where serve detection is unsure (no strict set-up, or an ambiguous near first hit). The answer enters the serve-rule score search as a strong observation | The match 8 serve labels after the user's review | 10 to 20 per game |
+| R4 | Later: unclear hitter in doubles, partner identity swaps, shuttle handling vs a real rally, landing calls marked close | Rules and user confirmation | Per kind, after R1 to R3 show the pattern works | The A1 label sets | per case |
+
+### Milestones
+
+| # | Milestone | Done when |
+| --- | --- | --- |
+| R0 | `judge.py` interface, frame rendering, cache, cost log, `cli judge VIDEO --kind K`, scoring in `eval-examples`, "AI-decided" marks on the page | a test with a fake judge covers the cache, "can't tell" and the fallback to the rule |
+| R1 | Court check | on the 8 recordings and the examples: wrong-court and off-line proposals caught, and correct ones not rejected; how many hand clicks it saves |
+| R2 | Boundaries, set-ups, ends | match 8 truth table: boundaries and ends changes right, against today's rules |
+| R3 | Serve (the winners experiment) | on reviewed labels of match 8 games 1 and 3: servers and winners vs 48/60 and 43/57; Haiku vs Opus at each one's cost |
+
+### Order with player analysis
+
+The two run side by side, with one shared label step first and one dependency:
+1. **Shared labels (the user's time is the bottleneck, not code):** review the serve labels
+   of match 8 games 1 and 3, write the match 8 game and ends truth table, and make A1's
+   labels on the same two games. Both tracks use these games.
+2. **In parallel:** A1 and R0 to R1 touch different code (new `movement.py` and
+   `findings.py` against new `judge.py` and the court proposal); both add to
+   `evaluate.py` and the page, so those changes go in one at a time. R1 comes early
+   because it cuts hand clicking on every new recording, and player analysis needs more
+   recordings.
+3. **Dependency:** R3 (servers and winners) and R2 (change of ends) before A4. Won vs
+   lost points is the main comparison in player tips, and wrong winners or swapped ends
+   blur it. A1's findings can be built before that; tips go to players only after it.
+4. **Frames to the API (decided Dec 9):** on for our own recordings whose players gave
+   consent; off by default for uploaded videos and broadcast footage (copyrighted,
+   private testing only) until the privacy rules are settled (see Risks: Privacy). The
+   switch is per recording, so R0 needs a "consent given" flag in the recording's
+   settings, and the judge refuses to send frames without it.
