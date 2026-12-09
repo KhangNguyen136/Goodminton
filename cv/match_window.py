@@ -29,6 +29,9 @@ class MatchWindow:
     trim_gaps: bool = False
     trim_before_s: float = 1.0
     trim_after_s: float = 1.0
+    # deciding game: the players change ends when a side reaches this score (11); None: no
+    # change of ends
+    change_ends_at: int | None = None
 
     def clip(self, a: float, b: float) -> tuple[float, float] | None:
         """The part of [a, b) inside the window, or None if there is none."""

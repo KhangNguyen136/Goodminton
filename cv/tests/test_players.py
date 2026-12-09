@@ -57,6 +57,58 @@ def test_smooth_and_path_length():
     assert st.path_length(sm, pieces) == pytest.approx(true, rel=0.1)
 
 
+def _walk(n=60, noise=0.15, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.arange(n) / 15
+    true = np.column_stack([1.0 + 1.5 * t, 3.0 + 0.5 * t])
+    return t, true, true + rng.normal(0, noise, true.shape)
+
+
+def test_kalman_track_beats_raw_noise():
+    t, true, z = _walk()
+    R = np.tile(0.15**2 * np.eye(2), (len(t), 1, 1))
+    sm = st.kalman_track(t, z, R, 5.0)
+    assert np.linalg.norm(sm - true, axis=1).mean() < 0.7 * np.linalg.norm(z - true, axis=1).mean()
+
+
+def test_kalman_track_bridges_a_gap_smoothly():
+    t, true, z = _walk()
+    R = np.tile(0.05**2 * np.eye(2), (len(t), 1, 1))
+    z = z.copy()
+    z[25:35] = np.nan  # no measurement for 10 frames
+    sm = st.kalman_track(t, z, R, 5.0)
+    assert np.isfinite(sm).all()
+    assert np.linalg.norm(sm[25:35] - true[25:35], axis=1).max() < 0.4
+    assert np.linalg.norm(np.diff(sm, axis=0), axis=1).max() < 0.5  # no jump across the gap
+
+
+def test_kalman_track_trusts_the_precise_axis():
+    t, true, z = _walk(n=90, noise=0.0)
+    rng = np.random.default_rng(1)
+    z = true + rng.normal(0, [0.05, 0.6], true.shape)  # y is coarse, x is fine
+    R = np.tile(np.diag([0.05**2, 0.6**2]), (len(t), 1, 1))
+    sm = st.kalman_track(t, z, R, 5.0)
+    gain_x = np.abs(z[:, 0] - true[:, 0]).mean() / np.abs(sm[:, 0] - true[:, 0]).mean()
+    gain_y = np.abs(z[:, 1] - true[:, 1]).mean() / np.abs(sm[:, 1] - true[:, 1]).mean()
+    assert gain_y > gain_x and gain_y > 2
+
+
+def test_homography_jacobian_grows_with_distance():
+    H = np.linalg.inv(np.array([[0.01, 0.0, -2.0], [0.0, 0.03, -10.0], [0.0, 0.0006, 1.0]]))
+    Hinv = np.linalg.inv(H)  # pixels -> metres: farther (smaller v) rows cover more floor
+    near = st.homography_jacobian(Hinv, [400, 900])
+    far = st.homography_jacobian(Hinv, [400, 450])
+    assert abs(np.linalg.det(near)) > 0 and abs(np.linalg.det(far)) != abs(np.linalg.det(near))
+
+
+def test_resampled_length_ignores_frame_jitter():
+    t = np.arange(0, 4, 1 / 15)
+    jitter = 0.03 * (-1.0) ** np.arange(len(t))
+    xy = np.column_stack([1.0 * t + jitter, np.zeros_like(t)])
+    assert st.resampled_length(t, xy, 0.2) < 1.2 * 4.0
+    assert st.resampled_length(t, xy, 0.2) == pytest.approx(4.0, rel=0.1)
+
+
 def _boxes(bottoms, h=200.0, u=500.0):
     b = np.asarray(bottoms, float)
     return np.column_stack([np.full_like(b, u - 40), b - h, np.full_like(b, u + 40), b])

@@ -3,6 +3,122 @@
 Decisions taken to keep moving, and MVP shortcuts worth revisiting. Newest at the
 bottom of each list. Nothing here blocks work; each item says what was chosen and why.
 
+## Status (Dec 9): game tracking wrapped up
+
+Decided with you (Dec 9): game tracking stays at this level and work moves to player
+analysis (movement and advice; planning next). Users correct what is wrong by confirming
+winners on the page; the numbers below say how often they will need to.
+
+**What it gives, and how good** (from `cli eval-examples` and the serve labels):
+- Hits (recall / precision): broadcast m44 0.91 / 0.92, m13 0.80 / 0.42 (not
+  investigated), club singles 0.77 / 0.94, club doubles from the side 0.87 / 0.90.
+- Winners on the labelled examples (next-serve rule plus landing): 10 right, 1 wrong,
+  3 unknown.
+- Score, club recordings (serve rule): match 8 games 1 and 3 against hand-labelled serves,
+  every stage rerun on today's code: point or not 69/78, server 48/60, winner 43/57 (75%).
+  The last point of a game and points next to shuttle handling are the usual misses.
+- Deciding game: the change of ends at 11 is a per-game setting (`cli change-ends`,
+  match.json `change_ends_at`): the score search reads rallies after a side reaches 11
+  with the sides flipped; stats.json `score` is then by the sides at the start of the game,
+  rally `score_after` stays as on screen, match stats credit tagged players by start side.
+  The next-serve rule leaves the 11th point unknown when the next serve fits both sides.
+  Detecting the change from the players' colours was tried (match 8: end of game 1 +
+  start of game 2, where they did change ends): too weak here (3 of 4 players in black,
+  far pair 195 px tall). The real change was the largest same-side colour jump (1.9x the
+  usual), but game 1's own end jumped more (3.5x), so it is a setting, not automatic.
+- Player positions: near player 20 cm median error, far 27 cm (broadcast clicks); far
+  players on low or corner cameras read too far (distance moved too high).
+
+**Parked** (ranked; the details stay in the sections below):
+1. Other courts' shuttles on club footage: false hits, false smashes, rallies split in
+   play. Next: the hits as anchors for the shuttle (Improvement plan).
+2. A point with no detected rally (a serve fault) shifts the serve-rule search (game 3).
+3. Club hit recall 0.77-0.79 (0.82 before the Dec 1-2 player changes); not investigated.
+4. Landing rule: margins chosen on the rallies they are scored on; serve faults not judged;
+   a missed last hit gives the wrong hitter; landings lost on the way down.
+5. Distance moved from low or corner cameras reads high (far player): report the near
+   player only on such views (this is also the plan for player analysis).
+6. Doubles: partners in the same kit (tracking swaps), hits with no slot.
+7. Smash speed has no ground truth (needs a 240 fps clip or a broadcast speed graphic).
+8. Game split: match 8 games 5 and 9 score 24-23 and 22-22 (impossible ends) with 56-57
+   rallies, against 31-44 for the others: probably two games in one, or a warm-up left in.
+   Not checked by eye. The split was tuned on this one recording.
+9. Overlay of variable-frame-rate video; hidden players
+   (anchors help only on gaps over 1.5 s); lens distortion (none on our 8 recordings).
+
+**Needs you**
+- Review Claude's serve labels of match 8 games 1 and 3 (`cli label-serves --start 1`);
+  a third labelled game would test the serve-rule weights on unseen footage.
+- Review Claude's hand labels of the club video (0-39 s) on the labelling page.
+- The phone checks for the recording app (Not started, mobile).
+
+**Player analysis: choices made in the plan, to confirm** (docs/PLAN.md, Player analysis;
+decided with you: doubles first, for players and coaches)
+1. Tips come from templates filled with the numbers, not from a language model, so no
+   number is ever invented. A model could rephrase later.
+2. Comparisons use this player's own matches only: won vs lost points, other situations,
+   the partner, the opponents in their near games, earlier sessions. No textbook or pro
+   reference values (other cameras have other biases).
+3. Evidence rule: the difference is larger than the combined error, each side has at
+   least 8 events, and points are involved. Otherwise the finding is shown only to the
+   coach, as "not enough evidence".
+4. Thresholds are chosen on match 8 game 3 (game A) and scored on game 1 (game B), never
+   on the game they were tuned on.
+5. Detailed analysis depends on height in the picture (about 300 px to start, set from
+   the keypoint labels), not on the court half, so both pairs qualify on a side camera.
+6. Pair measures (formation, spacing, rotation) come first because they need no identity;
+   partners in the same kit swap. A "these two swapped from here" edit is the MVP fix.
+7. Handedness is asked once at tagging (for forehand and backhand zones).
+8. RTMPose is about 7x cheaper than ViTPose-B on a CPU, but its weights are pre-trained on
+   AI Challenger: that licence needs checking. Until then ViTPose-B, with full sessions
+   on a cloud GPU.
+
+**Housekeeping**
+- Every game of recording 2b2dc186e95f (match 8) was rerun on Dec 9 (hits, anchor,
+  shuttle3d, stats). Other runs in `api/data` are not reprocessed: `cli hits`, `pose`
+  (doubles), `anchor`, `shuttle3d`, `stats`, then the overlay or match render.
+
+## Score on club footage: how it was built (Dec 4-8)
+
+**Score on club footage:** the games of a recording use the serve rule by default
+(decided with you, Dec 4; `stats --next-serve` to override): the winner of a rally serves
+the next, and the server's court gives the parity of that side's score. Claude labelled
+the serves of match 8 games 1 and 3 from frames (serve_labels.json, confidence per rally
+in serve_labels_notes.json; review with `cli label-serves`): 34 + 29 points, 10 + 6
+not-a-point rallies. Weights set on both games together (stats.py: detected server 0.5,
+2.0 right after a strict set-up, parity x0.5, ending a game early costs 10 per rally):
+winners 28/32 and 23/28 (next-serve rule 19/33 and 17/27), servers 29/33 and 24/29.
+Game 3 was used alone first and game 1 confirmed the direction unseen (24/33 with game
+3's weights); the final choice uses both, so a third labelled game is the real test.
+Point count (Dec 4, late): a rally with no strict set-up that starts under 5 s after the
+previous one is shuttle handling (stats.py HANDLING_GAP_S: every labelled point without a
+set-up came 6.1 s or more after the previous rally). Points right 64 -> 72 of 80; game 1
+21-21 -> 20-14 (labels: 18-15 before the last point); winners 51 -> 49 of 61 (two-point
+swings in the serve chain; within the noise of 61 labels). Game 3 still counts 4 of its 6
+handling rallies (two are 10 s knock-ups; the others start 5.5-6 s after the rally before:
+a 6 s gap catches them but loses 4 winners), and its labels imply one point with no
+detected rally (a serve fault?) before rally 4: with it, 5/27 labels break the serve rule,
+without it 19/27. Missed far serves (Dec 8): after a strict set-up a far first hit is
+always the server (6/6), a near one only 33/43. Trusting near ones less made winners
+worse (39-48 of 61). Two shuttle cues failed: a held shuttle in the server's box (found
+1-2 of 18 missed far serves: a held shuttle at the far end is too small for the tracker)
+and the shuttle flying in before the near hit (the chosen shuttle jumps, often to other
+courts'). What works is the players: before a near serve the front players stand still;
+before the near return of a far serve one of them moves over 0.6 m in 0.7 s (11 of 18
+found, 0 of 35 near serves called far). Since Dec 8 it is in hits.py
+(add_missed_serves, HitParams.missed_serve_*): the far serve is put back as an inferred
+hit, so hits.json, the overlay and the next-serve rule get it too. Measured with every
+stage rerun from the same state (the saved hits.json was older than today's players:
+rerunning hits alone moves a winner), off -> on: winners 44 -> 43 of 57, servers 48 -> 48
+of 60, points 69 -> 69 of 78; all readings it changes are right (9 far serves put back on
+labelled far serves, 0 on near serves, 5 on rallies labelled not a point). The lost
+winner is a cascade: game 3 is a point short before rally 4 (above), the search used to
+cover it by counting handling rally 2, which the earlier start now flags as handling, so
+it counts rally 8 instead and rallies 1-7 shift. Checking far first hits too (a missed
+near serve) made broadcast servers worse (m44 7 -> 6 right, m13 2 -> 1): near only.
+Labels and the user's confirmed winners now follow their rally when a rerun moves its
+start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
+
 ## Decisions to confirm
 
 1. **Player detector size:** decided: Nano is the default (1.5x faster on CPU, same
@@ -15,6 +131,60 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 4. **Match window on ShuttleSet clip 2** was set to start at 60 s (first labelled rally;
    the minute before is the warm-up). Change with `cli start` if needed.
 
+5. **App stack (Dec 1, 2026):** decided with you: React Native with Expo for iOS and
+   Android, Next.js for the web, one npm workspace with `packages/shared` (TypeScript
+   port of the court model and homography, checked against `cv/` by a fixture test).
+   Fully native and Kotlin Multiplatform were weighed and set aside (reasons in
+   PLAN.md, Mobile recording app). npm workspaces rather than pnpm (nothing extra to
+   install; Expo supports both). Placeholder app id `com.shuttlestats.app`: change
+   before any store release.
+
+6. **Camera setups in the app (Dec 1, 2026):** decided with you: the app supports
+   "behind the court" (tier 1, default, 1x) and "beside the court" (usually needs the
+   ultra-wide lens to fit the 13.4 m length). Zoom is free between the phone's minimum
+   (0.67x on the Pixel 6) and 1x, then locked while recording: below the lens switch
+   point the ultra-wide sensor is cropped, which at 1080p loses nothing and puts more
+   pixels on the court than the full 0.5x view. Focal length needs no input (the
+   pipeline recovers it from the court); the sidecar records zoom, physical lens, switch
+   factors and distortion correction (iOS can turn it on for video, Android cannot) as
+   the prior for a lens-distortion fit. In the beside ghost, the camera stands on the
+   right_doubles side (x > 6.10): near_baseline on the left of the picture.
+   The ghosts are drawn from realistic cameras (mobile/src/framing.ts): behind, 2.5 m
+   high and 4 m back at ~0.7x; beside, 2.5 m high and 8 m from the sideline at 0.67x.
+   On a Pixel 6 the whole court fits from the side only from about 8 m away, so most
+   side setups will show part of the court (the pipeline handles partial views; the app
+   rates them lower).
+   Corner setup (added Dec 1): most players put the phone behind a corner of the court
+   (noted Nov 24, 2026), so "Corner" is now the first and default choice, at the widest
+   zoom. Ghost: close to the corner, as amateurs set up (a tripod between courts): 1.5 m
+   high, 1.5 m behind the near baseline, 1.5 m outside the left sideline, 0.67x. From
+   within 2 m of the corner the court never fits at 1x (the near corner leaves the
+   picture), so this setup depends on the ultra-wide lens, which the app selects by
+   itself. "Near end cut off" (Dec 1, decided with you), for Corner and Behind: at 1x close
+   to the court the near baseline is out of the picture, so the 4 markers go on the near
+   short service line ends and the far baseline corners. Any 4 floor points in general
+   position give the floor homography, and the 3D camera comes from it as before (focal
+   length from the homography, square pixels); a horizontal line + a vertical line + the net
+   would not be enough (6 constraints for the camera's 7 unknowns). The net stays the
+   independent height check. Cost: the near player is lost when they go deep behind the
+   service line area, and the near baseline position is extrapolated; courtInFrame is
+   rated at most "fair" (fair from 0.55 of the play-area edge in the picture). On by
+   default on phones without an ultra-wide lens. The sidecar records `nearCutOff` and the
+   marker points by name (the pipeline calibrates from any 4+ named points). Centering is
+   not rated for it (off-centre by design); the other metrics show what the corner view
+   costs (it rates "fair": the strip behind the near baseline is partly below the picture,
+   far-court depth and shuttle size). Open: the ghost is for the left corner
+   only; a mirrored right-corner ghost is a small follow-up. The pipeline's hit rules
+   already use court geometry, so corner footage needs no pipeline change; the club
+   example (camera 0.9 m high behind a corner) is the closest saved test.
+   Zoom values are never rounded below the camera's minimum (Pixel 6 reports 0.6704;
+   0.67 was rejected, so the 0.67x button did nothing).
+7. **Setup quality shown to the user:** after the court is lined up, the app rates
+   rallies/hits/score, player positions/distance and shuttle speed/height as good, fair
+   or poor and gives up to 3 suggestions (raise the camera, move to the middle, zoom,
+   ...). Thresholds (`QUALITY_THRESHOLDS` in packages/shared/src/quality.ts) are first
+   estimates from the saved examples: tune them on recorded footage.
+
 ## MVP shortcuts to improve later
 
 - **Only the two players on court matter.** Audience, officials and photographers are
@@ -23,7 +193,9 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 
 - **Hidden players:** a straight-line fill across gaps up to 1.5 s; the hidden-box rule
   showed no measurable gain on 28 clicks. Better: pose keypoints or appearance
-  matching (matters more for doubles).
+  matching (matters more for doubles). Dec 4: hit anchors (`cli anchor`) pull gaps of
+  1.5 s or more toward where each hit says the hitter stood, and fill gaps up to 4 s
+  (see Score).
 - **Jumps far behind the baseline** are cut by the 1.5 m court margin before tracking.
 - **Distance moved** depends on smoothing; treat as an estimate.
 - **Foot-point settings** (4% lift, jump thresholds) were tuned on clip 1's clicks;
@@ -35,9 +207,11 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 - **Shuttle tracking mode:** no-overlap TrackNetV3 by default (5.8 s of CPU per video
   second; the 8x-overlap ensemble costs 38 s and gave the same positions where both saw
   the shuttle). Use the ensemble on a cloud GPU.
-- **Shuttle in 3D:** not done. Hits are found in the image; speed uses floor positions of
-  the players. A 3D trajectory (fitting flight paths with the verified camera) would give
-  real shuttle speed and heights: next step if speed accuracy matters.
+- **Shuttle in 3D (updated Dec 4; was "not done"):** `shuttle3d` fits each hit-to-hit
+  flight in 3D (gravity and drag, through the verified camera) and drops points off the
+  flight or on other courts; smash speeds off the racket come from distance and time with
+  drag (see Smashes). Hits are still found in the image. Shuttle heights are in
+  shuttle3d.parquet but not shown anywhere.
 - **Hits:** a sharp change of the shuttle's image velocity (turn, smash speed-up or serve
   launch) within reach of a player, above floor level (a landing lies at the feet), that
   sends the shuttle at least 4% of the frame width in 0.35 s; same player twice in a row
@@ -57,18 +231,99 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   dropping the soft low taps that hand the shuttle back (see Touch counting).
 - **Score:** winner = next server, unless a jump cut (highlight edit) lies between the
   rallies; camera cuts (replays) do not stop it. Clip 2 vs ShuttleSet: 6 right, 1 wrong
-  (rally 228.3 s), the last one unknown; boQC4J4E1ZQ 2 of 3. The last rally is always
-  unknown. Players are near/far sides; end
-  changes between games are not handled; lets are not detected.
+  (rally 228.3 s), the last one unknown; boQC4J4E1ZQ 2 of 3. Updated Dec 4: a seen
+  landing now comes first (below), so the last rally is known when its landing is seen
+  (clip 2: 7 of 8 right). Scores are per side (near/far), with tagged players for names;
+  each game of a recording is its own run (`split-games`), so ends change between runs,
+  but the change at 11 in a deciding game is not handled (Priorities, P1 2). Lets are
+  not detected.
 - **Serves:** a missed serve is put back when the shuttle visibly flies into the first
   detected hit (server = the other player). Clip 2: exact touch counts 4 of 7 (was 2),
   server right 5 of 6; it cannot recover when the serve and the return are both missed.
   Touch counts are still often 1 to 5 low (missed hits in general).
+  Corner camera, club doubles (recording 2b2dc186e95f, 9 games, Dec 3): every game's
+  score leans to the near pair (29-2, 31-5, 34-14; all go past 21, though different
+  players are on court in most games). Spot checks: near serves read right (game 1 at
+  115 s, game 3 at 1289 s), but at 1304 s play is already going on 2 s before the
+  rally's first detected hit, a near hit. When the far serve and the first shots are
+  missed, the near pair is credited with the serve and so with the previous point.
+  Causes found in game 3's frames (labels: api/data/2b2dc186e95f/games/3/
+  gap_labels.json, git-ignored). Main one: the shuttle handed back between points.
+  The side that lost a point picks the shuttle up and taps it over to the server; that
+  tap is read as a serve, so the loser is credited with the point (1547.0 s: near taps
+  it to the far server after losing at 1544.0). Near taps are seen, far ones (small,
+  far) less, hence the lean to near. Second: rallies split in play when the chosen
+  shuttle jumps between our court and courts 05/06 (x 250 to 1700 px, all one chain)
+  for over 3 s (max_gap_s): 3 of game 3's 32 gaps (1247.6-1252.9, 1380.5-1386.1,
+  1715.2-1719.2). Player stillness alone cannot tell a pause from play (walking and
+  picking up the shuttle look like play).
+  Serve-rule score (user's idea, Dec 3), built but OFF by default (`cli stats
+  --serve-rule`): BWF Laws 10-11, the serving side serves from its right court on an
+  even score and the left on an odd one, diagonally; in doubles the server swaps courts
+  only after winning a point while serving. From any camera in court metres: near front
+  player at larger x than the far front player = the serving side's score is even
+  (score_rules.diagonal_parity). stats.serve_observations finds a still set-up (all
+  players under 0.35 m/s, front players at the short service lines) from the previous
+  rally's end to 1 s after the rally's first hit (later still moments are mid-rally and
+  read the wrong diagonal), and score_rules.solve picks the cheapest sequence of points,
+  winners and not-a-point rallies under the rules (winner serves next, parity, game over
+  at 21 / 2 clear / 30). Results: diagonal parity right on 8 of 8 rallies of ShuttleSet
+  m44 (broadcast) but 3 of 7 on m13; winners m44 6/8 and m13 1/3 (unchanged), side-view
+  doubles example 3/4 -> 1/4 (worse); match 8 games all end near a legal score (12-21,
+  21-14, 18-13, 17-10, 19-21, 21-11, 11-14, 21-9, 24-22) instead of 29-2 and the like,
+  but that is not shown to be right: of 3 winners and 1 serve checked by eye in game 3,
+  1 winner is right and the server is wrong (its parity is right). A set-up is found
+  for only half the rallies; split pieces are not caught. Next: label game 3's serves
+  by hand (`cli label-serves`, then `cli stats --serve-rule` and `cli score-eval`),
+  then tune the set-up search and weights on it. Telling the players apart (shirt
+  colours) would add the strongest cue: which pair swapped courts = which side won
+  while serving.
+  Winner from the landing (Dec 4, ON by default; stages/landing.py): where the last shot
+  came down. In on side S: S loses; out on S after the other side hit it: S wins; on the
+  hitter's own side (did not cross the net): the hitter loses. It comes before the next
+  serve in both score paths (in the serve-rule search it is a cost of 2.0). The floor
+  contact is the end of the descent in the image, or the abrupt stop; calls within
+  0.12 m of a sideline or 0.30 m of a baseline stay undecided (sidelines measured to
+  ~5 cm, depth to 30-60 cm against ShuttleSet's landing points). On the 17 labelled
+  rallies of the examples: a seen landing in 10, 9 sure calls, 9 right; winners old 10/17
+  -> 13/17 (m13 1/3 -> 3/3, m44 6/8 -> 7/8, doubles-side 3/4, club singles 0/2: its
+  shuttle is lost on the way down). Match 8 (club doubles): only 5 to 12 seen landings per
+  game, scores barely change; it disagrees with the next serve 0 to 3 times a game.
+  Predicted landings (the 3D flight from the hitter's feet run on to the floor when the
+  shuttle is lost) are in stats.json but do NOT decide: refitting seen landings without
+  their last 0.35 s, the prediction was 0.6 m off on median, 1.1 m at worst (4 rallies),
+  and it made the one wrong call. Open: a longer bridge for a shuttle that drops out on
+  the floor (club singles 37.5 s), a better start for the prediction.
+  Margins from the camera (Dec 4, after a test on match 8 games 3 and 5): an image error
+  of 0.5% of the width moves a landing 0.06-0.09 m across and 0.2-0.4 m along the court
+  on broadcast footage, but 0.12-0.85 m and 0.5-1.3 m from match 8's corner camera. Calls
+  there 0.3 m from the net were taken for one side; frames of game 3 rally 4 suggest the
+  shuttle lay on the other side. Each call now needs 1.0 x the across error and 1.5 x the
+  along error (never less than the fixed margins), and a landing within the along margin
+  of the net is on no known side. The examples are unchanged (13/17 winners); 5 of the
+  14 seen calls in games 3 and 5 are now undecided (all within 0.75 m of the net). Game 3
+  rally 28 is still called "out at x 7.45" (far wins, the next serve says near); its
+  frames do not show which is right.
+  Player anchors at hits (Dec 4, `cli anchor`, in `cli run` after hits): a hidden hitter
+  stood within 1.1 m (p95 of 994 seen hits) of the floor under the shuttle's line of sight
+  (heights 0.3-3.3 m), so a gap's straight-line fill is pulled there, and gaps up to 4 s
+  are filled when the anchors split them into pieces of 1.5 s at most. Hide-and-recover
+  on those hits: the anchor is no better below 1.5 s gaps (where it moved the point, error
+  0.21 -> 0.36 m at 0.6 s, 0.37 -> 0.43 at 1.0 s) and better above (0.66 -> 0.59 at 1.5 s,
+  1.01 -> 0.79 at 2.5 s), so it only acts on gaps of 1.5 s or more. Effect is small: the
+  hitter is seen at nearly every hit (match 8 games 1/3/5: 0, 1 and 1 anchors used).
+  Doubles hits with no slot (6 to 8 a game) are not anchored: which partner hit is unknown.
+  Open items from this work are in Priorities (P1 1, P2 6, P3 8 and 12, Housekeeping).
+  Details: the landing rule only checks the outer lines, but a serve must land in the
+  diagonal service court (in doubles, also short of the long service line). It trusts
+  the last detected hit for "did not cross the net" and for out-calls (m13 209.5 s was
+  right only because the shuttle landed in, on the "hitter's" side).
 - **Shuttle bursts:** up to 6 frames (0.2 s) of false detections that jump off the track
   and come back are removed (clip 1 at 7.07 s and 39.9 s: players' shoes). A longer stay
   on a false spot would still show; a better fix is a cleaner shuttle model or a 3D
   flight check.
-- **Shot speed (decided: winning smashes only):** a winning shot (the rally's last shot,
+- **Shot speed (superseded Dec 1 by Smashes, below: every smash, speed off the racket
+  with drag):** a winning shot (the rally's last shot,
   played by its winner) that is a smash: hit clearly above the head and at least 50 km/h
   averaged over its flight. From the hitter's floor position to where the shuttle lands,
   over the flight time; the landing must be an abrupt stop (a lob's top or a track that
@@ -107,8 +362,10 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 - **Overlay:** burned-in video for sharing only; the interactive web player is later.
 - **Segments outside the match window** stay as empty spans so segment numbers never
   change; if `cuts` is re-run, later stages must be re-run too (segment numbers change).
-- **Player identity** is the court side (near/far) per segment; who is who and end changes
-  between games are not handled.
+- **Player identity** (updated Dec 4): by default it is the court side (near/far) per
+  segment. Players tagged once by clicking (Dec 1, `roster.py`, shirt and shorts colours)
+  keep their identity and names. Open: partners in the same kit, and the change of ends
+  at 11 in a deciding game (Priorities, P1 2).
 - **Backend (api/):** FastAPI with local folders instead of S3/PostgreSQL, one worker
   thread running the cv CLI instead of Celery/RQ + a GPU worker, jobs lost on restart, no
   accounts or upload sessions (tus). Fine for one user on one machine.
@@ -124,16 +381,33 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
 
 ## Not started (needs you)
 
-- **Mobile recording app** (React Native, PLAN.md): needs the Node/React Native toolchain
-  and a phone to test on. Not started: too costly to build blind. Until then, record with
-  the phone's camera app (1x lens, stabilization off, landscape, 60 fps if possible) and
-  upload through the web page.
+- **Mobile recording app** (Expo, PLAN.md): started with a capture-settings spike
+  (`mobile/README.md`). Needs you with a real phone: the simulator has no camera, so
+  whether the 1x lens, 60 fps, stabilization off, H.265 and focus/exposure lock really
+  apply can only be checked on a device. Until the app records, use the phone's camera
+  app (1x lens, stabilization off, landscape, 60 fps if possible) and upload through
+  the web page.
+  What VisionCamera 5.2.5 offers, read from its source (not yet seen on a phone):
+  physical 1x lens, zoom, fps, 1080p and stabilization off on both platforms; the codec
+  (H.265) only on iOS (Android: CameraX picks, check with ffprobe); focus and exposure
+  lock as "meter at a tap point, then hold" on both, true lens-position lock only on
+  iOS. Android phones that list only a virtual back camera fall back to it at 1x with a
+  warning. Each gap, if it matters on a real clip, becomes a small native module.
+  Seen on a Pixel 6 (Dec 1): only a virtual "Back Dual Camera" is listed (physical
+  lenses not reported, zoom 0.67-7), 60 fps and stabilization off applied, codec not
+  selectable. iOS builds need Xcode 16.1+ (16.0 installed). Android builds work on this
+  Mac; the office firewall intercepts github.com (Gradle's download), so the Gradle
+  distribution was fetched with curl and checked against its SHA-256.
+- **Lens distortion in the pipeline** (next pipeline task): fit radial distortion from
+  the court lines before trusting distances and speeds from ultra-wide clips, starting
+  from the lens the sidecar records. Until then, stats from ultra-wide footage are less
+  certain (hits and rallies on the 0.5x side clip were fine).
 - **Proper backend pieces**: S3 storage, PostgreSQL, Celery/RQ + a GPU worker, tus
   uploads, accounts. Worth it once more than one person uses it.
 - **Next.js web app** with the live overlay player, overlay picker and full correction
   editor (hits, rally add/delete, player names).
-- **Shuttle in 3D** for real shot speeds and heights (the camera is ready and verified
-  against the net).
+- ~~Shuttle in 3D~~: done for speeds (`shuttle3d`, smashes; see MVP shortcuts). Showing
+  shuttle heights is not started.
 
 ## Other footage and inputs (added Nov 28-29)
 
@@ -272,13 +546,14 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
   - C, automatic partial-court detection: the user places the points.
   - The court is found automatically only for the whole-court view; for partial views
     the page says so and the user places points.
-  - "near" must be the half closer to the camera; a camera exactly at the side (net
-    vertical in the picture) breaks image-based hit rules (e.g. the near player's hit
-    sends the shuttle up the image) and needs those rules reviewed.
+  - ~~A camera exactly at the side breaks image-based hit rules~~: resolved Dec 1. Hit
+    rules use the court geometry, so they work from behind, a corner or the side (see
+    Doubles and side view). "near" is still the half closer to the camera.
   - Players or shuttle out of the picture give no data; positions far from the clicked
     points and depth from a low camera are less precise.
-  - Shuttle tracking (TrackNetV3) was trained on broadcast views; quality on other
-    angles is unmeasured until a side-view clip is labelled.
+  - Shuttle tracking (TrackNetV3) was trained on broadcast views. Updated Dec 4: hits are
+    measured on the side-view doubles clip (recall 0.87) and the club clip (0.77-0.82),
+    but the tracker's own detection rate on these angles is not.
 - **Doubles and side view (Dec 1):**
   - Match type singles/doubles is set with the match window (page, API, `cli start
     --doubles`). Doubles tracks near_1, near_2, far_1, far_2; score, rallies and touches
@@ -299,7 +574,8 @@ bottom of each list. Nothing here blocks work; each item says what was chosen an
     Winners: my labels from where the shuttle landed (rally 1 near, 2 far, 3 far,
     4 near, less sure) disagree with "who served next" (far, near, far, far) in 2 of
     4: either my near/far serve reading is off or these players do not follow the
-    serve rule in casual play. Needs your review.
+    serve rule in casual play. Resolved Dec 1: you corrected the winners (4 of 4 right
+    after that, see Tagged players).
   - Still open: lens distortion for wide lenses (calibrate with a lens model from the
     court lines); partner identity (shirt colour); 30 fps footage loses fast shuttles.
 - **Tagged players and the rally fixes (Dec 1):**
@@ -472,6 +748,89 @@ Each item says what was tried and what to try next.
   - The colour-change threshold (0.45) and the 60 s windows come from the 2-hour club recording only.
   - A setup the phone returns to after a move gets a new id: it is not matched to the earlier one.
   - The court proposal failed on 4 of its 7 setups, so their courts need clicking by hand.
-- **Other-court shuttles:** the free-fit tracklet filter drops flights that start well outside the court. A shuttle from the next court that flies inside our court's box in the picture is still kept.
+- **Other-court shuttles (updated Dec 2, evening).**
+  - The shuttle stage now saves every heatmap blob per frame (`bx`, `by`, `ba`, `bp` in shuttle.parquet).
+  - `shuttle_select.py` follows each blob as its own path. When two shuttles are in view at once, it keeps the chain of paths that move plausibly into each other. Frames with only one blob keep it, as before; dropping those lost real hits.
+  - After a rally's last hit, shuttle3d keeps only that hit's chain, so the glow no longer jumps to another court once play stops.
+  - `cli shuttle VIDEO --reselect` redoes the choice in seconds, without the model.
+  - Results:
+    - ShuttleSet 44 is unchanged.
+    - ShuttleSet 13 gained 2 hits; precision went 0.423 -> 0.418.
+    - Recording #9: three spot checks favour the new choice (a 14-shot rally that was really two rallies with a pause, a rally invented from blobs 1000 px apart, and extra hits after a landing).
+  - Not solved, 1: when only the other court's shuttle is visible (ours is a blurred smash), nothing in one picture tells them apart. From a corner camera, court 05's high shuttle sits right behind our near player along the line of sight. Both a band between hitter and receiver and a free 3D fit (rms 5.8 vs 5.9 px) were tried and failed. #9, 85.9 s: a false hit and a "223 km/h" smash came from it.
+  - Not solved, 2: two shuttles of nearly equal length in view at once, with theirs joining an earlier path (#9, 86.4-86.9 s).
+  - Next: use the hits as anchors. Our shuttle must leave the hitter's racket and reach the receiver's. Or use pose keypoints for the racket.
 - **Per-player games won in a deciding game:** stats.py does not handle the change of ends at 11 in a deciding game. The near and far scores there mix both teams, so `winner_side`, and `games_won` in match_stats.json, can be wrong for that game. Fix: detect the change of ends (the players' sides swap between rallies) and split the score there.
 - **Phone video with a variable frame rate:** the overlay is written at the average rate, so the picture drifts against the sound inside a span. match-render stretches each span's audio to its video length, which keeps them in sync. Writing the overlay with the real frame times would remove the drift.
+
+## Compute review (Dec 4)
+
+A review of the stack and the solution, then the changes, each measured with the new
+`cli eval-examples` (every labelled example, saved table and changes since the last save).
+
+**Stack:** kept. TrackNetV3 and RF-DETR Nano are the right models; the time and the errors
+were around them.
+
+**Speed** (1080p60 club footage, M1 laptop, busy machine; seconds per video second):
+- Shuttle stage frame preparation: 40 -> 9 ms per frame (the decoder gives RGB, the
+  Pillow resize runs on 4 threads; bit-identical tracker input, `video_io.iter_frames_resized`).
+  The shuttle stage on the club clip went 2.7 -> 2.1 s/s.
+- The 3D stage: the flight integrator (`smashes.fly`) was 92% of it; its RK4 step is now
+  1/150 s instead of 1/600 s (positions move by 0.02 mm at most). Doubles example 27 -> 8 s,
+  same output; on a 9-minute club game this stage took 18 of the 20 minutes of the cheap
+  stages.
+- Tried and not used: shuttle at 30 fps on 60 fps video (`shuttle --max-fps 30`, kept as a
+  preview option): half the time, but club recall 0.79 -> 0.59, precision 0.97 -> 0.85.
+  Cropping the tracker input to our court: on every saved recording the court's near edge
+  reaches the bottom of the frame, so a 16:9 crop keeping the space above the court is
+  the whole frame.
+- Not done: the person detector on the Apple GPU needs macOS 15 (this Mac has 14);
+  skipping the cut stage for single-take phone recordings; the overlay only when shared.
+
+**Lens distortion:** for each recording, one radial coefficient was fitted by undistorting
+the calibration frame and snapping the court onto its lines (the pipeline's own
+refine_homography and court_fit). Best coefficient 0 on 6 of 8, +-0.03 (within the noise
+of the fit) on the other 2, including match 8's corner camera on the 0.67x ultra-wide.
+The phones correct the lens; no pipeline change.
+
+**Serve set-ups** (stages/setups.py, used by hits and by the serve-rule observations): a
+moment where every tracked player's foot moves under 0.12 box heights over 0.8 s (image
+stillness: court-metre speeds failed on far players from a low camera), the front players
+-0.5 to 2.5 m behind their short service lines, at least 0.1 m off the centre line on
+opposite sides, and no hit 1.5 to 0.6 s before. Found for 32 of 33 rallies of game 3 with
+image stillness, about 19 with court-metre stillness. Rallies are split at set-ups; the
+part before is a rally if it has 6+ real hits or active players (80th percentile of the
+fastest foot >= 0.6 box heights/s; real play 0.53-1.17, handling 0.44-0.51), else handling.
+Checked by eye on game 3: rally 22 (1547.3 s) was 7 s of handling before the real far
+serve at 1554.2 s; rally 28 (1647-1673 s) was two points with a pause at 1662-1666 s.
+The guards came from failures: singles players hover near the centre line mid-rally (club
+23.2 s), and the last still moment can come just after the serve (so hits from 0.6 s before
+it are kept). Labelled examples: no change.
+
+**Who served (not solved):** the first detected hit is the serve on broadcast footage, but on
+club footage the far serve is rarely seen, so the first hit is often the near return.
+Tried on game 3 rally 22 (a known far serve): the returner's feet hardly move before his
+return (0.08 box heights), so "the server's feet are still" does not separate them; pose at
+the set-up shows no racket raised by the receiver (amateurs), so pose does not either.
+
+**Pose** (`cli pose`, stages/pose.py; ViTPose base "simple", Apache 2.0, COCO only, through
+transformers): only at doubles hits where both partners are within reach (28 of 287 seen
+hits on match 8 game 1), the partner whose wrist is nearest the shuttle gets the hit when
+clearly nearer (under 0.6 x). 3 hits changed, all right by eye; 20 agreed, 5 unsure. A few
+seconds per game (about 100 ms per person on the CPU); singles skip it; `cli run` goes on
+if it fails (first use downloads ~350 MB of weights).
+
+**Player positions** (stages/players.py): a constant-velocity Kalman (RTS) smoother replaces
+the median + moving average. Each foot point's noise is 0.04 box heights in the image,
+mapped onto the court through the homography (so far-court depth counts for little), jumps
+and fills carry no measurement, an anchored fill is a soft one (0.5 m), and distance is
+summed over positions every 0.2 s. Clicked feet (bwf): near 19 -> 17 cm, far 28 -> 22 cm
+median (p90 47 -> 42); ShuttleSet 44: near 37 -> 36, far 46 -> 44 (its foot point is ~33 cm
+off ours by definition). Distance: bwf and m44 0.4-4% lower, club singles far player 18%
+lower. Chosen on the same clicks it is scored on (only one ratio of the two noise settings
+matters); the anchor test's tolerance was relaxed accordingly (the anchored point is now
+pulled toward the anchor, 1.36 m from it against 2.0 m for the straight line).
+
+**After all of it** (`cli eval-examples --rerun`, saved): no labelled number got worse;
+feet errors as above; match 8 game 3 false starts 3 -> 1. The cheap stages on all examples
+and game 3 now take 5 minutes (20 before).

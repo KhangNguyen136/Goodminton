@@ -1269,8 +1269,8 @@ def _copy_setup_calibration(rid: str, k: int) -> None:
 def _after_split(rid: str) -> None:
     """Rebuild the game list from games.json (the proposals): processed and manual games
     stay, the other split games are replaced, proposals mostly inside a kept game are
-    dropped, matches lose games that are gone, and matches are suggested when there are
-    none yet."""
+    dropped, matches lose games that are gone, and one match with all the included games
+    is made when there are none left."""
     d = DATA / rid
     proposals = (_read_json(d / "games.json") or {}).get("games", [])
     with _REC_LOCK:
@@ -1313,10 +1313,10 @@ def _after_split(rid: str) -> None:
         for m in [m for m in rec["matches"] if m.get("auto") and not m["games"]]:
             shutil.rmtree(d / "matches" / m["id"], ignore_errors=True)  # made by us, now empty
             rec["matches"].remove(m)
-        if not rec["matches"]:
-            for key in dict.fromkeys(g["suggested_match"] for g in new):
-                _add_match(d, rec, None, [g["n"] for g in new if g["suggested_match"] == key],
-                           None, auto=True)
+        if not rec["matches"]:  # one match by default; grouping by players is the user's call
+            inc = [g["n"] for g in rec["games"] if g["include"]]
+            if inc:
+                _add_match(d, rec, "Match 1", inc, None, auto=True)
         _save_rec(d, rec)
 
 
@@ -1502,6 +1502,27 @@ def create_recording_match(rid: str, body: MatchIn) -> dict:
         e = _add_match(d, rec, body.name, games, body.stats)
         _save_rec(d, rec)
         return _match_view(d, rec, e)
+
+
+@app.post("/api/recordings/{rid}/matches/group-by-players")
+def group_matches_by_players(rid: str) -> list[dict]:
+    """Replace the automatic matches (no outputs, not busy) by one per suggested match of
+    the included games. Matches the user made, and matches with outputs, stay."""
+    d = _recording(rid)
+    with _REC_LOCK:
+        _lock_recording(d)
+        rec = _rec(d)
+        for e in [e for e in rec["matches"] if e.get("auto")]:
+            if (d / "matches" / e["id"] / "match.mp4").exists() or _busy(f"{rid}.{e['id']}"):
+                continue
+            shutil.rmtree(d / "matches" / e["id"], ignore_errors=True)
+            rec["matches"].remove(e)
+        inc = [g for g in rec["games"] if g["include"]]
+        for key in dict.fromkeys(g["suggested_match"] for g in inc):
+            _add_match(d, rec, f"Match {len(rec['matches']) + 1}",
+                       [g["n"] for g in inc if g["suggested_match"] == key], None, auto=True)
+        _save_rec(d, rec)
+        return [_match_summary(d, e) for e in rec["matches"]]
 
 
 @app.post("/api/recordings/{rid}/matches/{m}")

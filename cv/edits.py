@@ -50,6 +50,18 @@ def undo(out_dir: Path) -> dict | None:
     return last
 
 
+def rally_winner(edits: list[dict], times: list[float]) -> str | None:
+    """The corrected winner of a rally (None: the pipeline's answer): the latest edit naming
+    the rally's start or any of its hit times. A rerun can move the start (a missed serve put
+    back, hits.add_missed_serves) while the start the user saw stays one of its hits."""
+    keys = {rally_key(t) for t in times}
+    out = None
+    for e in edits:
+        if e.get("kind") == "rally_winner" and e["rally"] in keys:
+            out = e["winner"]
+    return out
+
+
 def rally_winners(edits: list[dict]) -> dict[str, str | None]:
     """Rally key -> corrected winner (None: back to the pipeline's answer)."""
     out: dict[str, str | None] = {}

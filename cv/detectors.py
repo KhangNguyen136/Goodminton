@@ -102,3 +102,48 @@ def make_detector(name: str = "rfdetr-nano", **kw) -> PersonDetector:
     if name.startswith("rfdetr-"):
         return RFDETRPersonDetector(size=name.removeprefix("rfdetr-"), **kw)
     raise ValueError(f"unknown detector {name!r}")
+
+
+class PoseEstimator(Protocol):
+    name: str
+
+    def estimate(self, img: Image, boxes_xyxy: list) -> list[tuple[np.ndarray, np.ndarray]]:
+        """Per box, in a BGR image: COCO keypoints (17, 2) in px and their scores (17,)."""
+        ...
+
+
+class ViTPoseEstimator:
+    """ViTPose base "simple" (usyd-community/vitpose-base-simple) through transformers.
+    Apache 2.0, trained on COCO only (the same data situation as the RF-DETR detector).
+    Never the "vitpose-plus" checkpoints: trained on more datasets, some research-only."""
+
+    CHECKPOINT = "usyd-community/vitpose-base-simple"
+
+    def __init__(self, device: str | None = None):
+        from transformers import AutoProcessor, VitPoseForPoseEstimation
+
+        self.name = "vitpose-base"
+        self.device = device or pick_device()
+        self.processor = AutoProcessor.from_pretrained(self.CHECKPOINT)
+        self.model = VitPoseForPoseEstimation.from_pretrained(self.CHECKPOINT).to(
+            self.device).eval()
+
+    def estimate(self, img: Image, boxes_xyxy: list) -> list[tuple[np.ndarray, np.ndarray]]:
+        import torch
+        from PIL import Image as PILImage
+
+        if len(boxes_xyxy) == 0:
+            return []
+        pil = PILImage.fromarray(np.ascontiguousarray(img[:, :, ::-1]))
+        boxes = [[b[0], b[1], b[2] - b[0], b[3] - b[1]] for b in boxes_xyxy]  # xywh
+        inp = self.processor(pil, boxes=[boxes], return_tensors="pt").to(self.device)
+        with torch.no_grad():
+            out = self.model(**inp)
+        res = self.processor.post_process_pose_estimation(out, boxes=[boxes])[0]
+        return [(r["keypoints"].cpu().numpy(), r["scores"].cpu().numpy()) for r in res]
+
+
+def make_pose_estimator(name: str = "vitpose-base") -> PoseEstimator:
+    if name == "vitpose-base":
+        return ViTPoseEstimator()
+    raise ValueError(f"unknown pose estimator {name!r}")

@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "Computer-vision pipeline for badminton video stats"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "pillow>=10",  # overlay text and cards (HPND, permissive)
     "numpy>=2.0",
     "opencv-python>=4.10; sys_platform != 'darwin'",  # full build: the click-to-calibrate tool needs GUI windows
     "opencv-python>=4.10,<5.1; sys_platform == 'darwin'",  # 5.1 has Mac wheels for macOS 15+ only; on 14 a source build lacks FFmpeg (no .mp4)

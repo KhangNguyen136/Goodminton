@@ -46,7 +46,7 @@ def _game(rec, n, spans, stats, names=None, heatmap=False):
     (gd / "stats.json").write_text(json.dumps(stats))
     opts = ov.effective_options(gd)
     (gd / "overlay.json").write_text(json.dumps(
-        {"options": opts, "stats_mtime": (gd / "stats.json").stat().st_mtime}))
+        {"options": opts, "look": ov.LOOK, "stats_mtime": (gd / "stats.json").stat().st_mtime}))
     if names:
         players = [{"id": pid, "name": nm, "side": side, "box": [], "look": []}
                    for pid, (nm, side) in names.items()]
@@ -235,3 +235,107 @@ def test_options_come_from_the_match_at_run_time(tmp_path):
     assert json.loads((rec / "games" / "1" / "match.json").read_text())["trim_before_s"] == 2.0
     assert seen["1"]["score"] is False and seen["1"]["trim_gaps"] is True
     assert not (rec / "games" / "3" / "render.json").exists()  # excluded game: untouched
+
+
+def test_overlay_reuse_compares_only_drawing_keys_and_the_look(tmp_path):
+    gd = tmp_path
+    (gd / "stats.json").write_text("{}")
+    (gd / "overlay.mp4").write_bytes(b"x")
+    (gd / "overlay_times.json").write_text("{}")
+    opts = ov.effective_options(gd)
+
+    def save(**kw):
+        d = {"options": opts, "look": ov.LOOK, "stats_mtime": (gd / "stats.json").stat().st_mtime}
+        (gd / "overlay.json").write_text(json.dumps({**d, **kw}))
+
+    save()
+    assert mr.overlay_current(gd, opts)
+    # options that do not change the drawing: still current
+    assert mr.overlay_current(gd, {**opts, "heatmap": False, "movement": False, "winning_shots": False})
+    # each drawing option redraws
+    for k, v in (("score", False), ("rally_length", False), ("smash_speed", False),
+                 ("markers", False), ("trim_gaps", True), ("trim_before_s", 3.0),
+                 ("trim_after_s", 0.2)):
+        assert not mr.overlay_current(gd, {**opts, k: v if opts[k] != v else not v}), k
+    save(look=ov.LOOK - 1)  # drawn in an older look
+    assert not mr.overlay_current(gd, opts)
+    (gd / "overlay.json").write_text(json.dumps(
+        {"options": opts, "stats_mtime": (gd / "stats.json").stat().st_mtime}))  # no look at all
+    assert not mr.overlay_current(gd, opts)
+
+
+def test_afade_filter_and_card_fades():
+    f = mr.afade_filter(2.0, 0.3, 0.3)
+    assert f == ",afade=t=in:st=0:d=0.3000,afade=t=out:st=1.7000:d=0.3000"
+    assert "d=0.5000" in mr.afade_filter(4.0, 0.5, 0.3).split(",afade=t=out")[0]
+    short = mr.afade_filter(0.3, 0.3, 0.3)  # too short for both: halves
+    assert "d=0.1500" in short and "st=0.1500" in short
+
+
+@needs_ffmpeg
+def test_game_part_cuts_the_sound_without_a_fade(tmp_path):
+    # a loud tone for the whole span: only a 0.02 s ramp (no click), the edges stay loud
+    gd = tmp_path / "game"
+    gd.mkdir()
+    _ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=10", "-f", "lavfi", "-i",
+        "sine=frequency=440:sample_rate=44100", "-t", "4", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", str(gd / "video.mp4"))
+    _ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=10", "-t", "3", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", str(gd / "overlay.mp4"))
+    (gd / "overlay_times.json").write_text(json.dumps({"fps": 10.0, "spans": [[0.0, 2.9, 0.0]]}))
+    out = tmp_path / "part.mp4"
+    mr._game_part("ffmpeg", "ffprobe", gd, out)
+    mid, head, tail = _rms(out, 1.0, 2.0), _rms(out, 0.0, 0.1), _rms(out, 2.9, 3.0)
+    assert mid > 2000 and head > 0.6 * mid and tail > 0.6 * mid
+
+
+@needs_ffmpeg
+def test_card_has_no_fade(tmp_path):
+    img = tmp_path / "h.png"
+    cv2.imwrite(str(img), np.full((100, 300, 3), 220, np.uint8))
+    ref = tmp_path / "ref.mp4"
+    _ff("-f", "lavfi", "-i", "testsrc=size=320x180:rate=10", "-t", "1", "-c:v", "libx264",
+        "-pix_fmt", "yuv420p", str(ref))
+    out = tmp_path / "card.mp4"
+    mr._card("ffmpeg", "ffprobe", img, ref, 10.0, out)
+
+    def luma(t):
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", str(out), "-frames:v", "1",
+                            "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "-"],
+                           capture_output=True, check=True)
+        return r.stdout[0]
+
+    assert luma(0.0) > 150 and luma(2.0) > 150 and luma(mr.CARD_S - 0.1) > 150
+
+
+@needs_ffmpeg
+def test_audio_filter_has_the_fades(tmp_path, monkeypatch):
+    gd = _part_game(tmp_path, [[3.0, 3.9, 0.0], [4.0, 4.9, 1.0]])
+    seen = []
+    monkeypatch.setattr(mr, "_run", lambda cmd: seen.append(cmd))
+    mr._game_part("ffmpeg", "ffprobe", gd, tmp_path / "part.mp4")
+    fc = seen[0][seen[0].index("-filter_complex") + 1]
+    first, second = fc.split(";")[0], fc.split(";")[1]
+    # every span gets only a 0.02 s ramp at both ends (no click, no audible fade)
+    assert "afade=t=in:st=0:d=0.0200,afade=t=out:st=0.9800:d=0.0200" in first
+    assert "afade=t=in:st=0:d=0.0200,afade=t=out:st=0.9800:d=0.0200" in second
+
+
+def test_games_won_follows_the_change_of_ends():
+    games = [{"n": 1, "label": "", "start_s": 0, "end_s": 4}]
+    # score by start side: the team that started near won 21-15
+    st = _stats(21, 15, 12, {"P1": _tp("near", 1.0, 0, 0, 0, None),
+                             "P2": _tp("far", 1.0, 0, 0, 0, None),
+                             "P3": _tp("near", 1.0, 0, 0, 0, None),
+                             "P4": _tp("far", 1.0, 0, 0, 0, None)})
+    st["ends_changed_t"] = 100.0
+    roster = {1: {"P1": {"name": "A", "side": "near", "t": 50.0},  # before: started near
+                  "P2": {"name": "B", "side": "far", "t": 50.0},
+                  "P3": {"name": "C", "side": "near", "t": 150.0},  # after: started far
+                  "P4": {"name": "D", "side": "far", "t": 150.0}}}  # after: started near
+    ms = mr.build_stats({"id": "m1"}, games, {1: st}, roster)
+    won = {k: v["games_won"] for k, v in ms["players"].items()}
+    assert won == {"A": 1, "B": 0, "C": 0, "D": 1}
+    st["ends_changed_t"] = None
+    ms = mr.build_stats({"id": "m1"}, games, {1: st}, roster)
+    assert {k: v["games_won"] for k, v in ms["players"].items()} == {"A": 1, "B": 0, "C": 1, "D": 0}

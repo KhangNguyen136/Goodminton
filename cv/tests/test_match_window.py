@@ -33,3 +33,11 @@ def test_segments_respect_the_window(tmp_path):
     segs, _ = st._load_segments(tmp_path, cal)
     # numbering stays: the first segment is kept as an empty span
     assert [(a, b) for a, b, _ in segs] == [(0, 0), (40.0, 50), (50, 70)]
+
+
+def test_change_ends_at_round_trip_and_old_file(tmp_path):
+    assert match_window.load(tmp_path).change_ends_at is None
+    (tmp_path / match_window.FILE).write_text(json.dumps({"start_s": 5.0, "match_type": "doubles"}))
+    assert match_window.load(tmp_path).change_ends_at is None  # file without the key
+    match_window.MatchWindow(start_s=5.0, change_ends_at=11).save(tmp_path)
+    assert match_window.load(tmp_path).change_ends_at == 11

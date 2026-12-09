@@ -279,22 +279,76 @@ def shuttle(
     ] = "tracknetv3-fast",
     seconds: Annotated[float | None, typer.Option(help="Only the first N main-camera seconds")] = None,
     debug: Annotated[bool, typer.Option(help="Write shuttle_debug.mp4")] = True,
+    reselect: Annotated[bool, typer.Option(
+        help="Only choose our shuttle again from the saved blobs (no tracking)")] = False,
+    max_fps: Annotated[float | None, typer.Option(
+        help="Track at most this many frames per second, for a quick preview: 30 on 60 fps "
+        "video halves the time but lost a quarter of the hits on the club example")] = None,
 ) -> None:
     """Track the shuttle in the image, frame by frame, in each main-camera segment."""
     from shuttle_trackers import make_tracker
     from stages import shuttle as st
 
     out_dir = _out(video, out)
+    if reselect:
+        from shuttle_select import reselect as redo
+
+        res = redo(out_dir, make_tracker(tracker))
+        if res is None:
+            typer.echo("shuttle.parquet has no blob columns (old file): unchanged, run shuttle "
+                       "without --reselect")
+            raise typer.Exit(1)
+        for d in res:
+            typer.echo(f"  segment {d['segment'] + 1}: {d['frames']:5d} frames, shuttle seen in "
+                       f"{100 * d['seen']:3.0f}%, {d['inpainted']} filled, {d['chains']} chains")
+        return
     cal = _load_calibration(out_dir, calib)
     tr = make_tracker(tracker)
     typer.echo(f"{tr.name} on {getattr(tr, 'device', '?')}")
-    r = st.run(video, out_dir, cal, tr, debug=debug, max_seconds=seconds)
+    r = st.run(video, out_dir, cal, tr, debug=debug, max_seconds=seconds, max_fps=max_fps)
     for s in r.segments:
         typer.echo(f"  {s.start_t:7.2f} - {s.end_t:7.2f}s  {s.frames:5d} frames, shuttle seen in "
                    f"{100 * s.seen:3.0f}%, {s.inpainted} filled by the gap model")
     typer.echo(f"{r.frames} frames, seen in {100 * r.seen:.0f}%, {r.process_seconds:.0f}s "
                f"({r.seconds_per_video_second:.1f}s per video second) -> "
                f"{out_dir / 'shuttle.parquet'}")
+
+
+@app.command()
+def anchor(video: VideoArg, out: OutOpt = None,
+           calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+           ) -> None:
+    """Pull filled player positions toward where each hit says the hitter stood (rewrites
+    players.parquet and players.json; needs hits.json)."""
+    from stages import players as st
+
+    out_dir = _out(video, out)
+    r = st.anchor_at_hits(out_dir, _load_calibration(out_dir, calib))
+    typer.echo(f"{r['hits']} hits read, {r['anchors_used']} anchors used, "
+               f"{r['rows_moved']} rows moved, {r['rows_added']} rows added")
+
+
+@app.command()
+def pose(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    estimator: Annotated[str, typer.Option(help="Pose estimator")] = "vitpose-base",
+) -> None:
+    """Doubles: at hits where both partners are within reach, the partner whose wrist is
+    nearest the shuttle gets the hit (pose.json), then hits are rerun to apply it."""
+    from detectors import make_pose_estimator
+    from stages import hits as hs
+    from stages import pose as st
+
+    out_dir = _out(video, out)
+    if json.loads((out_dir / "players.json").read_text()).get("match_type") != "doubles":
+        typer.echo("singles: one player per side, nothing to decide")
+        return
+    r = st.run(video, out_dir, make_pose_estimator(estimator))
+    hs.run(out_dir, _load_calibration(out_dir, calib))
+    typer.echo(f"{r['candidates']} hits with both partners in reach, "
+               f"{r['switches']} given to the partner -> {out_dir / 'pose.json'}")
 
 
 @app.command()
@@ -425,12 +479,16 @@ def shuttle3d(
 def stats(
     video: VideoArg,
     out: OutOpt = None,
+    serve_rule: Annotated[bool | None, typer.Option(
+        "--serve-rule/--next-serve", help="Winners from the serve rule (serve-court parity, "
+        "game to 21) or from the next rally's server. Default: the serve rule for the games "
+        "of a recording, the next server elsewhere")] = None,
 ) -> None:
-    """Rally winners (from the next serve), score, touches, distance and shot speed."""
+    """Rally winners, score, touches, distance and shot speed."""
     from stages import stats as st
 
     out_dir = _out(video, out)
-    r = st.run(out_dir)
+    r = st.run(out_dir, serve_rule=serve_rule)
     for i, ra in enumerate(r["rallies"], 1):
         sp = ra["winning_shot_kmh_est"]
         sc = ra["score_after"]
@@ -526,7 +584,8 @@ def start(
     w = match_window.MatchWindow(start_s=at, end_s=end,
                                  match_type="doubles" if doubles else "singles",
                                  trim_gaps=old.trim_gaps, trim_before_s=old.trim_before_s,
-                                 trim_after_s=old.trim_after_s)
+                                 trim_after_s=old.trim_after_s,
+                                 change_ends_at=old.change_ends_at)
     w.save(out_dir)
     typer.echo(f"{w.match_type}, match window {at:.1f}s to {'end' if end is None else f'{end:.1f}s'} -> "
                f"{out_dir / match_window.FILE}")
@@ -537,6 +596,26 @@ def start(
         secs = sum(b - a for k in kept if k for a, b in [k])
         typer.echo(f"{sum(k is not None for k in kept)} of {len(shots)} main-camera segments "
                    f"inside it, {secs:.1f}s")
+
+
+@app.command("change-ends")
+def change_ends(
+    video: VideoArg,
+    out: OutOpt = None,
+    at: Annotated[int, typer.Option(help="Score at which a side reaching it makes the teams change ends")] = 11,
+    off: Annotated[bool, typer.Option("--off", help="No change of ends (the default)")] = False,
+) -> None:
+    """Mark the game as a deciding game: the teams change ends when a side first reaches
+    11 (saved in match.json). Rerun `stats` to apply; the score is then by start side."""
+    import dataclasses
+
+    import match_window
+
+    out_dir = _out(video, out)
+    w = dataclasses.replace(match_window.load(out_dir), change_ends_at=None if off else at)
+    w.save(out_dir)
+    typer.echo("no change of ends" if off else f"teams change ends when a side reaches {at}")
+    typer.echo(f"saved in {out_dir / match_window.FILE}; rerun `cli stats` to apply")
 
 
 @app.command("split-games")
@@ -690,6 +769,115 @@ def label_feet(
     typer.echo(f"{len(data.labels) if data else 0} frames labelled -> {out_dir / st.LABEL_FILE}")
 
 
+@app.command("label-serves")
+def label_serves(
+    video: VideoArg,
+    out: OutOpt = None,
+    calib: Annotated[Path | None, typer.Option(help="calibration.json (default in out dir)")] = None,
+    start: Annotated[int | None, typer.Option(
+        help="Rally to begin at, e.g. 1 to review labels already made (default: the first "
+        "unlabelled one)")] = None,
+) -> None:
+    """Watch the seconds before each rally and press who served and from which court
+    (ground truth for score-eval). Needs hits.json. Saved after every answer; run again
+    to resume. To review existing labels: --start 1, then Enter keeps a label."""
+    from stages import serve_labels as st
+
+    out_dir = _out(video, out)
+    if not (out_dir / "hits.json").exists():
+        typer.echo(f"No hits.json in {out_dir}. Run `hits` first.", err=True)
+        raise typer.Exit(1)
+    data = st.label(video, out_dir, _load_calibration(out_dir, calib), start_rally=start)
+    typer.echo(f"{len(data.labels) if data else 0} rallies labelled -> {out_dir / st.LABEL_FILE}")
+
+
+@app.command("eval-examples")
+def eval_examples(
+    rerun: Annotated[bool, typer.Option("--rerun/--no-rerun",
+                                        help="redo hits, anchor, shuttle3d, stats first")] = False,
+    dirs: Annotated[list[Path] | None, typer.Option("--dir", help="extra run folder (repeat)")]
+    = None,
+    only_dirs: Annotated[bool, typer.Option(help="skip the saved examples, use only --dir")]
+    = False,
+    save: Annotated[bool, typer.Option("--save/--no-save", help="write scores.json")] = True,
+) -> None:
+    """Score every labelled example run (hits, sides, touches, winners, smashes, feet, score)
+    and save the table to samples/examples/scores.json; prints what changed since the last
+    save, so a regression shows up at once."""
+    from stages import evaluate as ev
+
+    chosen = [] if only_dirs else ev.default_dirs()
+    chosen += [Path(d) for d in (dirs or [])]
+    new = ev.evaluate_all(chosen, rerun)
+    old = None
+    if save and ev.SCORES.exists():
+        old = json.loads(ev.SCORES.read_text(encoding="utf-8"))
+
+    def fmt(v) -> str:
+        if v is None:
+            return "-"
+        return f"{v:.2f}" if isinstance(v, float) else str(v)
+
+    names = list(ev.headline({}))
+    short = {"recall": "recall", "precision": "prec", "side_rate": "side", "touch_err": "touchE",
+             "servers_right": "srv+", "servers_wrong": "srv-", "winners_right": "win+", "winners_wrong": "win-", "winners_unknown": "win?",
+             "smash_recall": "smashR", "smash_precision": "smashP", "feet_median_near": "feetN",
+             "feet_median_far": "feetF", "serve_label_winners": "svWin",
+             "serve_label_servers": "svSrv", "play_split_joined": "joined",
+             "real_pause_kept": "pauses", "false_starts": "falseSt"}
+    typer.echo(f"{'run':<18}" + "".join(f"{short.get(n, n)[:8]:>8}" for n in names))
+    for name, run in new["runs"].items():
+        h = ev.headline(run)
+        typer.echo(f"{name[:17]:<18}" + "".join(f"{fmt(h[n]):>8}" for n in names))
+    typer.echo("side: hits given to the right side; touchE: summed |touches - labelled| per "
+               "rally; srv+/-: servers right, wrong; win+/-/?: winners right, wrong, unknown (user-confirmed left out); "
+               "feet: median m; svWin/svSrv: winners and servers right against serve "
+               "labels; joined/pauses/falseSt: gap labels")
+    if old:
+        for name, run in new["runs"].items():
+            if name not in old.get("runs", {}):
+                continue
+            a, b = ev.headline(old["runs"][name]), ev.headline(run)
+            ch = [f"{n} {fmt(a[n])} -> {fmt(b[n])}" for n in names if a[n] != b[n]]
+            typer.echo(f"{name}: " + (", ".join(ch) if ch else "no change"))
+    if save:
+        ev.SCORES.parent.mkdir(parents=True, exist_ok=True)
+        ev.SCORES.write_text(json.dumps(new, indent=1), encoding="utf-8")
+        typer.echo(f"-> {ev.SCORES}")
+
+
+@app.command("score-eval")
+def score_eval(video: VideoArg, out: OutOpt = None) -> None:
+    """The score stage's rallies vs the serve labels: points, servers, serve-court parity,
+    winners, and the labels' own consistency with the serve rule."""
+    from stages import serve_labels as st
+
+    out_dir = _out(video, out)
+    for f in (st.LABEL_FILE, "stats.json"):
+        if not (out_dir / f).exists():
+            typer.echo(f"No {f} in {out_dir}.", err=True)
+            raise typer.Exit(1)
+    r = st.evaluate(out_dir)
+
+    def line(name: str, m: dict, extra: str = "") -> str:
+        rate = "n/a" if m["rate"] is None else f"{100 * m['rate']:.0f}%"
+        return f"  {name:<8} {m['correct']}/{m['total']} ({rate}){extra}"
+
+    typer.echo(f"{r['labelled']} labelled rallies of {r['rallies_in_stats']}; "
+               f"{r['label_mismatches']} labels do not match stats.json (hits rerun?)")
+    typer.echo(line("point", r["point_accuracy"]))
+    typer.echo(line("server", r["server_accuracy"], f", {r['server_accuracy']['unsolved']} unsolved"))
+    typer.echo(line("parity", r["parity_accuracy"],
+                    f", {r['parity_accuracy']['no_observation']} without observation"))
+    typer.echo(line("winner", r["winner_accuracy"],
+                    f", {r['winner_accuracy']['no_winner']} without winner"))
+    c = r["label_consistency"]
+    typer.echo(f"  labels: score {r['label_score']['near']}-{r['label_score']['far']} (near-far), "
+               f"{c['inconsistent']}/{c['checked']} inconsistent with the serve rule"
+               + (f" (rallies {c['inconsistent_rallies']})" if c["inconsistent"] else ""))
+    typer.echo(f"-> {out_dir / st.EVAL_FILE}")
+
+
 @app.command("feet-from-shuttleset")
 def feet_from_shuttleset(
     video: VideoArg,
@@ -768,6 +956,15 @@ def undo(video: VideoArg, out: OutOpt = None) -> None:
     stats(video, out_dir)
 
 
+def _optional(name: str, step) -> None:
+    """Run a step that only refines the result (e.g. pose needs a one-time model download):
+    on failure, say so and go on with what the earlier steps gave."""
+    try:
+        step()
+    except Exception as e:  # noqa: BLE001 - an optional refinement must not stop the run
+        typer.echo(f"{name} skipped: {e}", err=True)
+
+
 @app.command()
 def run(
     video: VideoArg,
@@ -790,6 +987,9 @@ def run(
         ("shuttle", lambda: shuttle(video, out_dir, calib=None, tracker=tracker, seconds=None,
                                     debug=debug)),
         ("hits", lambda: hits(video, out_dir, calib=None, evaluate=False)),
+        ("pose", lambda: _optional("pose", lambda: pose(video, out_dir, calib=None,
+                                                        estimator="vitpose-base"))),
+        ("anchor", lambda: anchor(video, out_dir, calib=None)),
         ("shuttle3d", lambda: shuttle3d(video, out_dir)),
         ("stats", lambda: stats(video, out_dir)),
         ("heatmap", lambda: heatmap(video, out_dir)),

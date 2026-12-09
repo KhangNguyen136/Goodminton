@@ -1,0 +1,383 @@
+{
+ "date": "2026-12-09 09:54",
+ "commit": "a7f074a",
+ "dirty": true,
+ "runs": {
+  "exbwfhighlights": {
+   "dir": "/Users/khang.nguyen5/Documents/Source/Goodminton/api/data/exbwfhighlights",
+   "metrics": {
+    "hits": null,
+    "side": null,
+    "touches": null,
+    "servers": null,
+    "winners": null,
+    "smashes": null,
+    "players": {
+     "near": {
+      "labelled": 28,
+      "matched": 28,
+      "median_m": 0.1703435747226201,
+      "p90_m": 0.3544858830908412
+     },
+     "far": {
+      "labelled": 28,
+      "matched": 28,
+      "median_m": 0.2181911300430141,
+      "p90_m": 0.4235379006401775
+     }
+    },
+    "serves": null,
+    "score": {
+     "score": {
+      "near": 6,
+      "far": 4
+     },
+     "rallies_total": 14,
+     "rallies_needing_confirmation": 4
+    },
+    "gaps": null
+   }
+  },
+  "exclubsingles": {
+   "dir": "/Users/khang.nguyen5/Documents/Source/Goodminton/api/data/exclubsingles",
+   "metrics": {
+    "hits": {
+     "strokes": 39,
+     "hits": 32,
+     "recall": 0.7692307692307693,
+     "precision": 0.9375,
+     "rallies_true": 2,
+     "rallies_found": 2,
+     "rally_starts_matched": 2,
+     "touches_true": [
+      26,
+      13
+     ],
+     "touches_found": [
+      27,
+      13
+     ]
+    },
+    "side": {
+     "matched": 30,
+     "right": 29
+    },
+    "touches": {
+     "rallies": 2,
+     "abs_error": 1,
+     "per_rally": [
+      [
+       26,
+       27
+      ],
+      [
+       13,
+       13
+      ]
+     ]
+    },
+    "servers": {
+     "right": 1,
+     "wrong": 1
+    },
+    "winners": {
+     "right": 0,
+     "wrong": 0,
+     "unknown": 2,
+     "confirmed": 0
+    },
+    "smashes": null,
+    "players": null,
+    "serves": null,
+    "score": {
+     "score": {
+      "near": 0,
+      "far": 0
+     },
+     "rallies_total": 2,
+     "rallies_needing_confirmation": 2
+    },
+    "gaps": null
+   }
+  },
+  "exdoublesside": {
+   "dir": "/Users/khang.nguyen5/Documents/Source/Goodminton/api/data/exdoublesside",
+   "metrics": {
+    "hits": {
+     "strokes": 30,
+     "hits": 29,
+     "recall": 0.8666666666666667,
+     "precision": 0.896551724137931,
+     "rallies_true": 5,
+     "rallies_found": 5,
+     "rally_starts_matched": 5,
+     "touches_true": [
+      7,
+      5,
+      5,
+      11,
+      2
+     ],
+     "touches_found": [
+      6,
+      3,
+      4,
+      14,
+      3
+     ]
+    },
+    "side": {
+     "matched": 26,
+     "right": 26
+    },
+    "touches": {
+     "rallies": 5,
+     "abs_error": 8,
+     "per_rally": [
+      [
+       7,
+       6
+      ],
+      [
+       5,
+       3
+      ],
+      [
+       5,
+       4
+      ],
+      [
+       11,
+       14
+      ],
+      [
+       2,
+       3
+      ]
+     ]
+    },
+    "servers": {
+     "right": 3,
+     "wrong": 2
+    },
+    "winners": {
+     "right": 3,
+     "wrong": 0,
+     "unknown": 1,
+     "confirmed": 0
+    },
+    "smashes": null,
+    "players": null,
+    "serves": null,
+    "score": {
+     "score": {
+      "near": 2,
+      "far": 1
+     },
+     "rallies_total": 5,
+     "rallies_needing_confirmation": 2
+    },
+    "gaps": null
+   }
+  },
+  "exshuttlesetm13": {
+   "dir": "/Users/khang.nguyen5/Documents/Source/Goodminton/api/data/exshuttlesetm13",
+   "metrics": {
+    "hits": {
+     "strokes": 51,
+     "hits": 97,
+     "recall": 0.803921568627451,
+     "precision": 0.422680412371134,
+     "rallies_true": 5,
+     "rallies_found": 7,
+     "rally_starts_matched": 5,
+     "touches_true": [
+      13,
+      27,
+      1,
+      9,
+      1
+     ],
+     "touches_found": [
+      11,
+      27,
+      32,
+      9,
+      2,
+      24,
+      8
+     ]
+    },
+    "side": {
+     "matched": 40,
+     "right": 39
+    },
+    "touches": {
+     "rallies": 5,
+     "abs_error": 40,
+     "per_rally": [
+      [
+       13,
+       11
+      ],
+      [
+       27,
+       27
+      ],
+      [
+       1,
+       32
+      ],
+      [
+       9,
+       9
+      ],
+      [
+       1,
+       8
+      ]
+     ]
+    },
+    "servers": {
+     "right": 2,
+     "wrong": 1
+    },
+    "winners": {
+     "right": 3,
+     "wrong": 0,
+     "unknown": 0,
+     "confirmed": 0
+    },
+    "smashes": {
+     "smashes_true": 3,
+     "smashes_found": 2,
+     "recall": 0.0,
+     "precision": 0.0
+    },
+    "players": null,
+    "serves": null,
+    "score": {
+     "score": {
+      "near": 5,
+      "far": 1
+     },
+     "rallies_total": 7,
+     "rallies_needing_confirmation": 1
+    },
+    "gaps": null
+   }
+  },
+  "exshuttlesetm44": {
+   "dir": "/Users/khang.nguyen5/Documents/Source/Goodminton/api/data/exshuttlesetm44",
+   "metrics": {
+    "hits": {
+     "strokes": 74,
+     "hits": 73,
+     "recall": 0.9054054054054054,
+     "precision": 0.9178082191780822,
+     "rallies_true": 7,
+     "rallies_found": 9,
+     "rally_starts_matched": 6,
+     "touches_true": [
+      11,
+      9,
+      7,
+      3,
+      22,
+      12,
+      5
+     ],
+     "touches_found": [
+      11,
+      11,
+      6,
+      3,
+      2,
+      22,
+      4,
+      12,
+      5
+     ]
+    },
+    "side": {
+     "matched": 67,
+     "right": 66
+    },
+    "touches": {
+     "rallies": 7,
+     "abs_error": 3,
+     "per_rally": [
+      [
+       11,
+       11
+      ],
+      [
+       9,
+       11
+      ],
+      [
+       7,
+       6
+      ],
+      [
+       3,
+       3
+      ],
+      [
+       22,
+       22
+      ],
+      [
+       12,
+       12
+      ],
+      [
+       5,
+       5
+      ]
+     ]
+    },
+    "servers": {
+     "right": 7,
+     "wrong": 0
+    },
+    "winners": {
+     "right": 4,
+     "wrong": 1,
+     "unknown": 0,
+     "confirmed": 2
+    },
+    "smashes": {
+     "smashes_true": 13,
+     "smashes_found": 11,
+     "recall": 0.6923076923076923,
+     "precision": 0.8181818181818182
+    },
+    "players": {
+     "near": {
+      "labelled": 74,
+      "matched": 74,
+      "median_m": 0.3645272778650878,
+      "p90_m": 0.6894006653715878
+     },
+     "far": {
+      "labelled": 74,
+      "matched": 74,
+      "median_m": 0.4372461745920184,
+      "p90_m": 0.7548295218925108
+     }
+    },
+    "serves": null,
+    "score": {
+     "score": {
+      "near": 5,
+      "far": 4
+     },
+     "rallies_total": 9,
+     "rallies_needing_confirmation": 0
+    },
+    "gaps": null
+   }
+  }
+ }
+}

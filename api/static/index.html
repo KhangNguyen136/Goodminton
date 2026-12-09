@@ -408,6 +408,7 @@
         <h2>Matches</h2>
         <div class="muted">A match is a group of games. Its video has a chapter per game, and its statistics add up the games.</div>
         <div id="r-matches" class="mcards section"></div>
+        <div class="row"><button id="rm-group">Group games into matches by players</button> <span class="muted" id="rm-msg"></span></div>
         <div class="card section" id="r-newmatch">
           <h3>New match</h3>
           <div class="row"><label>Name <input type="text" id="nm-name" placeholder="Match name (optional)" autocomplete="off" style="min-width:220px"></label></div>
@@ -443,11 +444,12 @@
       <div class="row"><label>Name <input type="text" id="ms-name" autocomplete="off" style="min-width:240px"></label></div>
       <div class="muted">Games in this match</div>
       <div class="pickgames" id="ms-games"></div>
-      <div class="muted">Statistics to show</div>
+      <div class="muted">What to show in the video</div>
       <div class="statsel" id="ms-stats"></div>
+      <div class="muted">Winning shots, distance run and the heatmap are always in the statistics on this page.</div>
       <div class="row"><span class="muted">Keep</span> <input type="number" id="ms-tb" value="1" step="0.5" min="0" max="10" style="width:70px">
         <span class="muted">s before and</span> <input type="number" id="ms-ta" value="1" step="0.5" min="0" max="10" style="width:70px">
-        <span class="muted">s after each rally (when the pauses are cut)</span></div>
+        <span class="muted">s after each rally (used when the pauses are cut)</span></div>
       <div class="muted">This changes what is shown in the video and the statistics, not how long processing takes.</div>
       <div class="row"><button class="primary" id="ms-save">Save</button> <span class="muted" id="ms-msg"></span></div>
     </details>
@@ -638,9 +640,10 @@
           <div class="muted need" id="sprocnote"></div>
           <h3 style="font-size:15px;margin:12px 0 0">What to show in the video</h3>
           <div class="statsel" id="sp-stats"></div>
+          <div class="muted">Winning shots, distance run and the heatmap are always in the statistics on this page.</div>
           <div class="row"><span class="muted">Keep</span> <input type="number" id="sp-tb" value="1" step="0.5" min="0" max="10" style="width:70px">
             <span class="muted">s before and</span> <input type="number" id="sp-ta" value="1" step="0.5" min="0" max="10" style="width:70px">
-            <span class="muted">s after each rally (when the pauses are cut)</span></div>
+            <span class="muted">s after each rally (used when the pauses are cut)</span></div>
           <div class="muted">This changes what is drawn in the video, not how long processing takes.</div>
           <div class="row"><button class="primary" id="sp-go">Process</button> <button id="sp-save">Save</button> <span class="muted" id="sp-msg"></span></div>
         </div>
@@ -2325,7 +2328,14 @@ function renderRecMatches(r, force) {
   }, force);
   nmUpdate();
 }
-function nmUpdate() { $("nm-create").disabled = uiLock || !newSel || !newSel.size; }
+$("rm-group").onclick = async () => {
+  if (!confirm("Games with the same players become one match; matches made automatically are replaced; your own matches stay.")) return;
+  try {
+    await post(`/api/recordings/${rid}/matches/group-by-players`, {});
+    toast("Games grouped"); refreshRec(true);
+  } catch (e) { toast(e.message, "bad"); }
+};
+function nmUpdate() { $("rm-group").disabled = uiLock; $("nm-create").disabled = uiLock || !newSel || !newSel.size; }
 $("nm-games").addEventListener("change", (e) => {
   if (!newSel) newSel = new Set();
   const n = +e.target.value;
@@ -2353,9 +2363,10 @@ $("rdel").onclick = async () => {
 };
 
 // ---------------------------------------------------------------- match view
-const STAT_LABELS = [["score", "Score"], ["rally_length", "Rally length (touch counter)"], ["winning_shots", "Winning shots"],
-  ["smash_speed", "Smash speed"], ["movement", "Movement (distance run)"], ["heatmap", "Heatmap (a card after each game)"],
-  ["markers", "Player and shuttle markers"], ["trim_gaps", "Cut the pauses between rallies"]];
+const STAT_LABELS = [["score", "Score"], ["rally_length", "Rally length (shown when each rally ends)"],
+  ["smash_speed", "Smash speed (km/h at the smash)"], ["markers", "Shuttle highlight"],
+  ["heatmap", "Heatmap (a card after each game)"],
+  ["trim_gaps", "Cut the pauses between rallies"]];
 let settingsSnap = "";
 async function openMatch(r, m) {
   mode = "match"; rid = r; mid = m; cur = r; recData = null; matchData = null; single = false;
@@ -2648,7 +2659,7 @@ function singleStats() {
 let singleSnap = "";
 function fillSingleStats(md) {
   $("sp-stats").innerHTML = STAT_LABELS.map(([k, lab]) =>
-    `<label><input type="checkbox" data-stat="${k}"${md.stats[k] ? " checked" : ""}> ${esc(k === "heatmap" ? "Heatmap (a card at the end)" : lab)}</label>`).join("");
+    `<label><input type="checkbox" data-stat="${k}"${md.stats[k] ? " checked" : ""}> ${esc(lab)}</label>`).join("");
   $("sp-tb").value = md.stats.trim_before_s ?? 1; $("sp-ta").value = md.stats.trim_after_s ?? 1;
   singleSnap = JSON.stringify(singleStats());
   $("sp-msg").textContent = "";

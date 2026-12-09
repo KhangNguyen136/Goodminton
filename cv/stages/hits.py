@@ -31,6 +31,7 @@ import court_model as cm
 import geometry as geo
 from stages.calibrate import Calibration
 from stages.players import _load_segments, side_of
+from stages.setups import Feet, SetupParams, activity, setup_ends
 
 
 @dataclass
@@ -101,6 +102,16 @@ class HitParams:
     # end_height box heights below the box top) is that handling, not a stroke.
     end_kick: float = 1.0
     end_height: float = 0.4
+    # cut rallies at serve set-ups (stages/setups.py): the shuttle handed back between points
+    # is not a serve, and two points merged by missed hits are split
+    split_at_setups: bool = True
+    # A serve the tracker missed (add_missed_serves): before the rally's first seen hit, a
+    # front player moved over missed_serve_m in the last missed_serve_s. A server stands still
+    # until the serve; a receiver goes to the shuttle (or the server steps back after it).
+    # Checked for first hits by these sides (far serves are the ones missed; 0 m: off).
+    missed_serve_m: float = 0.6
+    missed_serve_s: float = 0.7
+    missed_serve_sides: tuple[str, ...] = ("near",)
 
 
 @dataclass
@@ -118,6 +129,7 @@ class Hit:
     added: bool = False  # not detected: a missed serve put back (see rallies_from_hits)
     above_frame: bool = False  # near-player overhead with the shuttle above the picture
     slot: str = ""  # which player (doubles: near_1, near_2, ...); player is the side
+    pose: bool = False  # slot set from the wrist nearest the shuttle (stages/pose.py)
 
 
 @dataclass
@@ -127,6 +139,7 @@ class Rally:
     end_t: float  # last hit
     server: str
     hits: list[Hit] = field(default_factory=list)
+    setup_t: float | None = None  # the serve set-up this rally starts at (stages/setups), if seen
 
     @property
     def touches(self) -> int:
@@ -717,6 +730,138 @@ def rallies_from_hits(hits: list[Hit], p: HitParams, seen_t: np.ndarray | None =
     return rallies
 
 
+def split_at_setups(rallies: list[Rally], hits: list[Hit], players: dict, p: HitParams,
+                    sp: SetupParams | None = None) -> list[Rally]:
+    """Cut rallies at serve set-ups (stages/setups.py), where the players stand ready to serve.
+
+    A set-up counts only if 2+ real hits follow it within the rally. A rally with no hit
+    before any of its set-ups is kept as it is (only setup_t is filled in, when the set-up
+    comes with its first hit). Otherwise the rally is cut at the set-ups: a piece starting at
+    a set-up is a rally (inferred hits trimmed at its ends, under 2 real hits: dropped), the
+    part before the first set-up is a rally only if it has sp.keep_hits real hits or the
+    players are active (sp.keep_active), else it is handling and dropped. A piece starting at a
+    set-up whose first hit is overhead gets the serve added by the other side, as in
+    rallies_from_hits. Dropped hits stay in the hits list, outside any rally."""
+    sp = sp or SetupParams()
+    feet = Feet(players)
+    # real hits of the whole list, plus the serves put back into rallies (they are in the
+    # saved hits list too)
+    real_t = {h.t for h in hits if not h.inferred} | {h.t for r in rallies for h in r.hits
+                                                      if not h.inferred}
+    all_t = np.array(sorted(real_t), float)
+    out: list[Rally] = []
+    prev_end = -np.inf
+    for r in rallies:
+        seg = r.segment
+        hs = list(r.hits)
+        lo = max(prev_end, r.start_t - 10.0) + sp.still_s
+        ends = setup_ends(feet, lo, r.end_t, seg, all_t, sp)
+        # a set-up starts a rally only if 2+ real hits follow it within the rally
+        ends = [e for e in ends
+                if sum(1 for h in hs if h.t >= e - sp.quiet_end_s and not h.inferred) >= 2]
+        prev_end = r.end_t
+        if not any(e - sp.quiet_end_s > hs[0].t for e in ends):  # no hit before any set-up
+            if ends and ends[0] - sp.quiet_end_s <= hs[0].t:
+                r.setup_t = ends[0]
+            out.append(r)
+            continue
+        pieces: list[tuple[float | None, list[Hit]]] = []
+        cur: list[Hit] = []
+        cur_ts = None
+        cuts = list(ends)
+        for h in hs:
+            while cuts and h.t >= cuts[0] - sp.quiet_end_s:
+                if cur:
+                    pieces.append((cur_ts, cur))
+                cur, cur_ts = [], cuts.pop(0)
+            cur.append(h)
+        if cur:
+            pieces.append((cur_ts, cur))
+        for k, (ts, part) in enumerate(pieces):
+            while part and part[0].inferred:
+                part = part[1:]
+            while part and part[-1].inferred:
+                part = part[:-1]
+            real = [h for h in part if not h.inferred]
+            if len(real) < 2:
+                continue
+            if ts is None and k + 1 < len(pieces):  # before a set-up: rally or handling?
+                act = activity(feet, part[0].t, part[-1].t, seg)
+                if len(real) < sp.keep_hits and act < sp.keep_active:
+                    continue
+            if ts is not None and part[0].height < p.overhead_height and not part[0].added:
+                other = "far" if part[0].player == "near" else "near"
+                part = [Hit(part[0].t - 0.5, seg, other, float("nan"), float("nan"), 0.0,
+                            serve=True, added=True, inferred=True)] + part
+            out.append(Rally(seg, part[0].t, part[-1].t, part[0].player, part, ts))
+    return out
+
+
+def _by_slot(players: dict) -> dict[str, tuple[np.ndarray, ...]]:
+    """players.parquet as a dict -> per slot (t, x, y, segment), tracked rows, by time."""
+    t = np.asarray(players["t"], float)
+    x = np.asarray(players["x"], float)
+    y = np.asarray(players["y"], float)
+    seg = np.asarray(players.get("segment") or np.zeros(len(t)), int)
+    slots = np.asarray(players["slot"])
+    out = {}
+    for s in sorted(set(players["slot"])):
+        m = (slots == s) & np.isfinite(x)
+        o = np.argsort(t[m], kind="stable")
+        out[s] = (t[m][o], x[m][o], y[m][o], seg[m][o])
+    return out
+
+
+def front_moved(by_slot: dict, segment: int, side: str, t0: float, t1: float) -> float | None:
+    """How far (m) the front player of a side (nearest the net at t1) moved from t0 to t1.
+    by_slot from _by_slot. None if no player of that side was tracked within 0.15 s of both."""
+    best = None
+    for slot, (t, x, y, sg) in by_slot.items():
+        if not slot.startswith(side):
+            continue
+        lo, hi = np.searchsorted(t, t0 - 0.15), np.searchsorted(t, t1 + 0.15, "right")
+        tt, m = t[lo:hi], sg[lo:hi] == segment
+        if m.sum() < 2:
+            continue
+        idx = np.arange(lo, hi)[m]
+        a = idx[int(np.argmin(np.abs(tt[m] - t0)))]
+        b = idx[int(np.argmin(np.abs(tt[m] - t1)))]
+        if abs(t[a] - t0) > 0.15 or abs(t[b] - t1) > 0.15:
+            continue
+        cand = (abs(y[b] - cm.NET_Y), float(np.hypot(x[b] - x[a], y[b] - y[a])))
+        if best is None or cand < best:
+            best = cand
+    return None if best is None else best[1]
+
+
+def add_missed_serves(rallies: list[Rally], players: dict, p: HitParams) -> int:
+    """Add the serve where the rally's first seen hit was the return of a missed serve: a
+    front player (either side) moved over p.missed_serve_m in the last p.missed_serve_s before
+    it. The serve is an inferred hit by the other side 0.5 s earlier, as in rallies_from_hits.
+    Club doubles, match 8 games 1 and 3 (hand-labelled serves, Dec 8): of the points whose first
+    seen hit was near, 11 of 18 far serves found, none of 35 near serves called far. Returns
+    the number added."""
+    if p.missed_serve_m <= 0:
+        return 0
+    by_slot = _by_slot(players)
+    n = 0
+    for r in rallies:
+        first = r.hits[0]
+        if first.added or first.inferred or first.player not in p.missed_serve_sides:
+            continue
+        t1 = first.t - 0.05
+        t0 = first.t - p.missed_serve_s
+        moved = [front_moved(by_slot, r.segment, s, t0, t1) for s in ("near", "far")]
+        if not any(m is not None and m > p.missed_serve_m for m in moved):
+            continue
+        other = "far" if first.player == "near" else "near"
+        r.hits.insert(0, Hit(first.t - 0.5, r.segment, other, float("nan"), float("nan"), 0.0,
+                             serve=True, added=True, inferred=True))
+        r.server, r.start_t = other, first.t - 0.5
+        n += 1
+    return n
+
+
 def _trim_handling(r: Rally, p: HitParams) -> None:
     """Drop the soft, low hits at the end of a rally: the shuttle handed back after the
     point (and any hit inferred only because of them). Only the tail is trimmed, so a soft
@@ -772,6 +917,24 @@ def _put_back_flown_serves(rallies: list[Rally], p: HitParams, seen_t: np.ndarra
             r.start_t = serve.t
 
 
+def apply_pose(hits: list[Hit], entries: list[dict], ratio: float = 0.6) -> int:
+    """Give a doubles hit to the partner whose wrist is clearly nearer the shuttle (entries
+    from pose.json). Switches only if the partner's distance is under ratio times the
+    current slot's (no wrist seen for the slot counts as infinite). Returns the switches."""
+    n = 0
+    for h in hits:
+        for e in entries:
+            if abs(e["t"] - h.t) >= 1e-3 or e["slot"] != h.slot:
+                continue
+            d_slot = np.inf if e.get("d_slot") is None else e["d_slot"]
+            d_mate = e.get("d_mate")
+            if d_mate is not None and d_mate < ratio * d_slot:
+                h.slot, h.pose = e["mate"], True
+                n += 1
+            break
+    return n
+
+
 def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> dict:
     p = params or HitParams()
     segments, seg_size = _load_segments(out_dir, calib)
@@ -792,6 +955,9 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
     seen_t = np.array([q[0] for q in seen])
     seen_xy = np.array([q[1:] for q in seen]).reshape(-1, 2)
     rallies = rallies_from_hits(hits, p, seen_t, seen_xy, width, players)
+    if p.split_at_setups:
+        rallies = split_at_setups(rallies, hits, players, p)
+    add_missed_serves(rallies, players, p)
     for r in rallies:
         r.hits[0].serve = True
     # hits in rallies (landings dropped, missed serves added); lone hits outside rallies
@@ -801,6 +967,9 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
     lone = [h for h in hits if h not in in_rally
             and not any(g == h.segment and a <= h.t <= b + p.max_gap_s for g, a, b in spans)]
     hits = sorted(in_rally + lone, key=lambda h: h.t)
+    if (out_dir / "pose.json").exists():
+        pj = json.loads((out_dir / "pose.json").read_text())
+        apply_pose(hits, pj.get("hits", []), pj.get("ratio", 0.6))
     def clean(h: Hit) -> dict:  # NaN is not valid JSON: an inferred hit has no position
         d = asdict(h)
         return {k: (None if isinstance(v, float) and not np.isfinite(v) else v)
@@ -813,6 +982,7 @@ def run(out_dir: Path, calib: Calibration, params: HitParams | None = None) -> d
                      "hit_players": [h.player for h in r.hits],
                      "hit_slots": [h.slot or h.player for h in r.hits],
                      "hit_heights": [round(h.height, 3) for h in r.hits],
+                     "hit_inferred": [h.inferred for h in r.hits],
                      "inferred_hits": sum(h.inferred for h in r.hits)} for r in rallies],
         "params": asdict(p),
     }

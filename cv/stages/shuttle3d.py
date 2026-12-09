@@ -4,7 +4,11 @@ On club videos other courts are in view, and the shuttle is picked up between ra
 a quarter of the shuttle points can be outside our rallies. Two filters:
 
 - in_play: a detection counts only inside a rally of its segment, from the rally's first
-  hit - IN_PLAY_BEFORE_S to its end_t + IN_PLAY_AFTER_S (the last shot's flight).
+  hit - IN_PLAY_BEFORE_S to its last hit. After the last (not inferred) hit, the last
+  shot's flight counts as far as it is the same chain (shuttle_select) as the shuttle
+  point nearest that hit, at most to end_t + IN_PLAY_AFTER_S; another chain there is
+  another court's shuttle or play that has stopped. With no chain at the hit (an old
+  shuttle.parquet, or no point near it), in play ends IN_PLAY_NO_CHAIN_S after the hit.
 - flights: each hit-to-hit flight (both hits seen, not inferred; the rally's last hit
   flies to the landing) is fitted with the physical model of smashes (gravity and air
   drag, smashes.fit_flight) from the hitter's feet to the receiver's feet. Points more
@@ -35,7 +39,9 @@ from scipy.optimize import least_squares
 from stages import smashes as sm
 
 IN_PLAY_BEFORE_S = 0.3
-IN_PLAY_AFTER_S = 1.5
+IN_PLAY_AFTER_S = 1.5  # most the last shot's flight can last
+IN_PLAY_NO_CHAIN_S = 0.3
+CHAIN_NEAR_S = 0.1  # the shuttle point whose chain the tail follows: nearest the hit within this
 EDGE_S = 0.02  # points this close to a hit are the racket's, not the flight's
 MIN_POINTS = 4
 INLIER_PX = 15.0
@@ -180,6 +186,34 @@ def other_court(cam, ts, uv, width) -> bool:
     return bool(rc > max(OC_RATIO * rf, rf + OC_MARGIN_PX))
 
 
+def _in_play(t: np.ndarray, seg: np.ndarray, xy: np.ndarray, chain: np.ndarray | None,
+             hj: dict) -> np.ndarray:
+    """Rows inside a rally: from its first hit - IN_PLAY_BEFORE_S to its last hit, then the
+    tail: the same chain as the shuttle point nearest the last non-inferred hit (within
+    CHAIN_NEAR_S), up to end_t + IN_PLAY_AFTER_S; no chain there: IN_PLAY_NO_CHAIN_S."""
+    n = len(t)
+    in_play = np.zeros(n, bool)
+    for r in hj["rallies"]:
+        first = min(r["hit_times"]) if r["hit_times"] else r["start_t"]
+        in_seg = seg == r["segment"]
+        cap = r.get("point_end_t", r["end_t"]) + IN_PLAY_AFTER_S
+        real = [h["t"] for h in hj["hits"] if h["segment"] == r["segment"]
+                and r["start_t"] - 1e-6 <= h["t"] <= r["end_t"] + 1e-6 and not h.get("inferred")]
+        last = max(real) if real else r["end_t"]
+        in_play |= in_seg & (t >= first - IN_PLAY_BEFORE_S) & (t <= last)
+        cid = -1
+        if chain is not None:
+            near = np.nonzero(in_seg & np.isfinite(xy[:, 0]) & (chain >= 0)
+                              & (np.abs(t - last) <= CHAIN_NEAR_S))[0]
+            if len(near):
+                cid = int(chain[near[np.argmin(np.abs(t[near] - last))]])
+        if cid >= 0:
+            in_play |= in_seg & (t > last) & (t <= cap) & (chain == cid)
+        else:
+            in_play |= in_seg & (t > last) & (t <= last + IN_PLAY_NO_CHAIN_S)
+    return in_play
+
+
 def run(out_dir: Path) -> dict:
     from stages.hits import clean_shuttle
     from stages.stats import _landing_finder
@@ -198,11 +232,8 @@ def run(out_dir: Path) -> dict:
     hj = json.loads((out_dir / "hits.json").read_text())
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
 
-    in_play = np.zeros(n, bool)
-    for r in hj["rallies"]:
-        first = min(r["hit_times"]) if r["hit_times"] else r["start_t"]
-        in_play |= ((seg == r["segment"]) & (t >= first - IN_PLAY_BEFORE_S)
-                    & (t <= r.get("point_end_t", r["end_t"]) + IN_PLAY_AFTER_S))
+    chain = np.array(sh["chain"], int) if "chain" in sh else None
+    in_play = _in_play(t, seg, xy, chain, hj)
 
     cam = None
     cal = out_dir / "calibration.json"

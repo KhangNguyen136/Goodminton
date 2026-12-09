@@ -248,7 +248,7 @@ def test_split_games_rebuilds_the_list(client, tmp_path):
     rec = json.loads((d / "recording.json").read_text())
     assert [(g["n"], g["source"], g["suggested_match"]) for g in rec["games"]] == [
         (1, "split", 1), (2, "split", 1), (3, "split", 2)]
-    assert [(m["id"], m["games"]) for m in rec["matches"]] == [("m1", [1, 2]), ("m2", [3])]
+    assert [(m["id"], m["games"]) for m in rec["matches"]] == [("m1", [1, 2, 3])]
     assert (d / "games" / "3" / "thumb.jpg").read_bytes() == b"jpg3"
     assert client.get(f"/api/matches/{rid}/games/3/thumb").content == b"jpg3"
     assert (d / "games" / "1" / "calibration.json").exists()  # its setup's court
@@ -269,11 +269,10 @@ def test_split_games_rebuilds_the_list(client, tmp_path):
     assert [(g["n"], g["source"]) for g in rec["games"]] == [
         (1, "split"), (4, "manual"), (5, "split"), (6, "split")]
     assert [(g["start_s"]) for g in rec["games"]] == [10, 1500, 1450, 1900]
-    # m2 was suggested by the first split (auto) and lost its game: dropped with its folder
+    # m1 (auto) keeps its kept game
     assert [(m["id"], m["games"]) for m in rec["matches"]] == [("m1", [1])]
-    assert not (d / "matches" / "m2").exists()
     assert not (d / "games" / "2").exists() and not (d / "games" / "3").exists()
-    assert rec["next_n"] == 7 and rec["next_m"] == 3
+    assert rec["next_n"] == 7 and rec["next_m"] == 2
     assert (d / "games" / "5" / "thumb.jpg").read_bytes() == b"jpg2"
 
 
@@ -286,7 +285,7 @@ def test_split_keeps_a_used_whole_game_and_drops_empty_auto_matches(client, tmp_
     prop = lambda n, a, b: {"n": n, "match": 1, "start_s": a, "end_s": b, "people": 2, "setup": 1,
                             "match_type_guess": "singles", "same_players_as_previous": False}
     (d / "games.json").write_text(json.dumps({"games": [prop(1, 10, 300), prop(2, 320, 500)]}))
-    # untouched whole game: replaced; its auto match is dropped and one is suggested
+    # untouched whole game: replaced; its auto match is dropped and one match holds both
     api._after_split(rid)
     rec = json.loads((d / "recording.json").read_text())
     assert [(g["n"], g["source"]) for g in rec["games"]] == [(2, "split"), (3, "split")]
@@ -303,6 +302,49 @@ def test_split_keeps_a_used_whole_game_and_drops_empty_auto_matches(client, tmp_
     assert [(g["n"], g["source"]) for g in rec["games"]] == [(1, "whole")]
     assert [(m["id"], m["games"]) for m in rec["matches"]] == [("m1", [1])]
     assert (d / "games" / "1").is_dir() and (d / "matches" / "m1").is_dir()
+
+
+def _grouping_setup(client, tmp_path):
+    rid, d = _long_recording(client, tmp_path)
+    (d / "setups" / "1").mkdir(parents=True)
+    prop = lambda n, a, b, m: {"n": n, "match": m, "start_s": a, "end_s": b, "people": 2,
+                               "setup": 1, "match_type_guess": "singles",
+                               "same_players_as_previous": False}
+    (d / "games.json").write_text(json.dumps({"games": [
+        prop(1, 10, 300, 1), prop(2, 400, 700, 1), prop(3, 800, 1000, 2)]}))
+    api._after_split(rid)
+    return rid, d
+
+
+def test_group_by_players(client, tmp_path):
+    rid, d = _grouping_setup(client, tmp_path)
+    rec = json.loads((d / "recording.json").read_text())
+    assert [(m["name"], m["games"]) for m in rec["matches"]] == [("Match 1", [1, 2, 3])]
+    r = client.post(f"/api/recordings/{rid}/matches/group-by-players")
+    assert r.status_code == 200
+    assert [(m["name"], m["games"], m["auto"]) for m in r.json()] == [
+        ("Match 1", [1, 2], True), ("Match 2", [3], True)]
+    assert not (d / "matches" / "m1").exists()
+
+
+def test_group_by_players_keeps_user_matches_and_outputs(client, tmp_path):
+    rid, d = _grouping_setup(client, tmp_path)
+    own = client.post(f"/api/recordings/{rid}/matches", json={"name": "Mine", "games": [1]}).json()
+    (d / "matches" / "m1" / "match.mp4").write_bytes(b"x")  # the auto match has an output
+    r = client.post(f"/api/recordings/{rid}/matches/group-by-players")
+    assert r.status_code == 200
+    got = [(m["id"], m["name"], m["games"]) for m in r.json()]
+    assert got[:2] == [("m1", "Match 1", [1, 2, 3]), (own["id"], "Mine", [1])]
+    assert [g[2] for g in got[2:]] == [[1, 2], [3]]
+    assert (d / "matches" / "m1" / "match.mp4").exists()
+
+
+def test_group_by_players_is_refused_while_busy(client, tmp_path):
+    rid, d = _grouping_setup(client, tmp_path)
+    api.set_status(f"{rid}.g1", state="running")
+    assert client.post(f"/api/recordings/{rid}/matches/group-by-players").status_code == 409
+    rec = json.loads((d / "recording.json").read_text())
+    assert [m["games"] for m in rec["matches"]] == [[1, 2, 3]]
 
 
 def test_setup_calibration_is_copied_into_its_games(client, tmp_path):

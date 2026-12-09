@@ -39,6 +39,9 @@ class ShuttleTrack:
     inpainted: np.ndarray  # bool: position filled in by the gap model
     x_raw: np.ndarray  # before gap filling
     y_raw: np.ndarray
+    # every blob above threshold per frame, (x, y, area, peak) in input pixels: which one is
+    # our shuttle can be chosen again later without the model (another court's shuttle)
+    blobs: list | None = None
 
     @property
     def visible(self) -> np.ndarray:
@@ -99,6 +102,22 @@ def locate_all(heatmap: np.ndarray, threshold: float = 0.5) -> list[tuple[float,
     for c in cnts:
         x, y, w, h = cv2.boundingRect(c)
         out.append((float(int(x + w / 2)), float(int(y + h / 2)), float(w * h)))
+    return out
+
+
+def locate_blobs(heatmap: np.ndarray, threshold: float = 0.5
+                 ) -> list[tuple[float, float, float, float]]:
+    """Every blob above threshold as (x, y, area, peak): locate_all's centre and area, and
+    the heatmap's maximum inside the blob's bounding box."""
+    mask = (heatmap > threshold).astype(np.uint8)
+    if not mask.any():
+        return []
+    cnts, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    out = []
+    for c in cnts:
+        x, y, w, h = cv2.boundingRect(c)
+        out.append((float(int(x + w / 2)), float(int(y + h / 2)), float(w * h),
+                    float(heatmap[y : y + h, x : x + w].max())))
     return out
 
 
@@ -282,9 +301,11 @@ class TrackNetV3Tracker:
         y = np.zeros(n)
         vis = np.zeros(n, int)
         prev, prev_i = None, -99
+        blobs = []
         for i in range(n):
             recent = i - prev_i <= RECENT_FRAMES
-            p = pick_blob(locate_all(hm[i]), prev if recent else None, since=i - prev_i)
+            blobs.append(locate_blobs(hm[i]))
+            p = pick_blob([b[:3] for b in blobs[i]], prev if recent else None, since=i - prev_i)
             if p is not None and not (p[0] == 0 and p[1] == 0):
                 x[i], y[i], vis[i] = p[0], p[1], 1
                 prev, prev_i = p, i
@@ -296,7 +317,7 @@ class TrackNetV3Tracker:
             x, y, filled = self._inpaint(x, y, vis, fps)
         seen = (x != 0) | (y != 0)
         return ShuttleTrack(x=np.where(seen, x, np.nan), y=np.where(seen, y, np.nan), peak=peak,
-                            inpainted=filled, x_raw=x_raw, y_raw=y_raw)
+                            inpainted=filled, x_raw=x_raw, y_raw=y_raw, blobs=blobs)
 
 
 def make_tracker(name: str = "tracknetv3", **kw) -> ShuttleTracker:

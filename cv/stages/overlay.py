@@ -1,12 +1,15 @@
 """Stage 11 (MVP): a video with the overlays burned in, for sharing.
 
-Main-camera segments inside the match window only, at 1280 px wide: the shuttle with a
-short trail, a flash at each hit, a panel with the score (from 0-0, rallies with a known
-winner), the rally and touches so far, and the winning shot's estimated speed for a few
-seconds after each rally, "SMASH N km/h" at the hitter for each smash (stats.json), and a
-top-down minimap with both players. The longest rally is in the results page, not the
-video. The web player will draw the same overlays live over the original video later
-(PLAN.md); this is the share version.
+Main-camera segments inside the match window only, at 1280 px wide. The look (LOOK = 3):
+a see-through score card top left (a row per side: the players' colour dots and tags or
+names, and the score), a banner at the bottom for 3 s after each rally ("Rally N - K
+shots", yellow and "New longest rally" when it beats every earlier rally of the game), a
+bubble above the hitter with each smash's speed, and a soft glow with a thin ring on the
+shuttle while it is seen. Text is Roboto (Apache 2.0, assets/fonts) drawn with Pillow into
+small cached patches that are alpha-blended into the frame: no full-frame layer. Labels
+fade in and out over 0.2 s. The video itself has no fades: hard cuts between rallies and
+games (fades were tried, Dec 2, and dropped on request). The web player will draw the same
+overlays live over the original video later (PLAN.md); this is the share version.
 
 Output: overlay.mp4, overlay_times.json (which source times the overlay's frames come
 from, so a page can jump to a source time) and smashes.mp4 (the overlay around each
@@ -16,22 +19,20 @@ smash, a highlights reel).
 from __future__ import annotations
 
 import json
+from functools import cache, lru_cache
 from pathlib import Path
 
 import cv2
 import numpy as np
 import pyarrow.parquet as pq
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-import geometry as geo
 import video_io
-from stages.calibrate import Calibration, draw_label
-from stages.players import _SLOT_COLOR, SLOT_TAG, _load_segments, minimap
+from stages.calibrate import Calibration
+from stages.players import _SLOT_COLOR, SLOT_TAG, _load_segments
 
+LOOK = 3  # version of the drawing; match_render redraws an overlay made in another look
 OUT_W = 1280
-MARK_R = 0.45  # m: player marker, a circle on the floor around the foot point
-MARK_TRAIL_S = 0.6  # s of floor path drawn behind each player (longer looks scribbly)
-_CIRCLE = np.column_stack([np.cos(np.linspace(0, 2 * np.pi, 40)),
-                           np.sin(np.linspace(0, 2 * np.pi, 40))]) * MARK_R
 
 
 class Flight:
@@ -112,56 +113,6 @@ PID_COLOR = {"P1": (0, 140, 255), "P2": (230, 220, 0), "P3": (220, 60, 220),
              "P4": (255, 90, 20), "P5": (80, 200, 80), "P6": (200, 200, 200)}
 
 
-def draw_player_markers(img: np.ndarray, H: np.ndarray, slots: dict, t: float,
-                        names: dict | None = None) -> None:
-    """Each player's position as a circle painted on the court floor (it shrinks and
-    flattens with perspective, like the court lines), a dot at the foot point, and the
-    last MARK_TRAIL_S of their path on the floor. A position filled across a gap (player
-    hidden or missed) is an outline only: an estimate."""
-    layer = img.copy()
-    outlines = []
-    for slot, rows in slots.items():
-        color = _SLOT_COLOR[slot]
-        pid = ""
-        if names and "pid" in rows and len(rows["t"]):
-            j = int(np.argmin(np.abs(rows["t"] - t)))
-            if abs(rows["t"][j] - t) <= 0.3:
-                pid = str(rows["pid"][j])
-            color = PID_COLOR.get(pid, (150, 150, 150)) if pid else (150, 150, 150)
-        # floor path
-        m = (rows["t"] > t - MARK_TRAIL_S) & (rows["t"] <= t) & np.isfinite(rows["x"])
-        if m.sum() >= 2:
-            path = geo.project(H, np.column_stack([rows["x"][m], rows["y"][m]]))
-            if np.isfinite(path).all():
-                outlines.append((np.round(path).astype(np.int32), color, 1, False))
-        pos = player_at_time(rows, t)
-        if pos is None:
-            continue
-        x, y, filled = pos
-        ring = geo.project(H, _CIRCLE + [x, y])
-        if not np.isfinite(ring).all():
-            continue
-        ring = np.round(ring).astype(np.int32)
-        if not filled:
-            cv2.fillPoly(layer, [ring], color, cv2.LINE_AA)
-        outlines.append((ring, color, 2, True))
-        c = geo.project(H, [(x, y)])[0]
-        cv2.circle(img, (int(c[0]), int(c[1])), 3, color, -1, cv2.LINE_AA)
-        # who it is under the circle: the tagged player's name, else the slot (N1, F2 ...)
-        text = names.get(pid, pid) if pid and names else SLOT_TAG.get(slot, "")
-        if text:
-            (tw, th), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 2)
-            tx = int(np.clip(c[0] - tw / 2, 2, img.shape[1] - tw - 2))
-            ty = int(np.clip(ring[:, 1].max() + th + 8, th + 2, img.shape[0] - 4))
-            # a dark tag with the name in the player's colour (readable on any floor)
-            cv2.rectangle(img, (tx - 5, ty - th - 6), (tx + tw + 5, ty + 6), (25, 25, 25), -1)
-            cv2.rectangle(img, (tx - 5, ty - th - 6), (tx + tw + 5, ty + 6), color, 1)
-            cv2.putText(img, text, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2, cv2.LINE_AA)
-    cv2.addWeighted(layer, 0.35, img, 0.65, 0, dst=img)
-    for pts, color, th, closed in outlines:
-        cv2.polylines(img, [pts], closed, color, th, cv2.LINE_AA)
-
-
 def _by_time(t: list[float], *cols: list) -> dict[float, tuple]:
     return {round(tt, 3): vals for tt, *vals in zip(t, *cols, strict=True)}
 
@@ -187,7 +138,10 @@ def keep_spans(out_dir: Path, window) -> list[tuple[float, float]]:
 
 OPTION_KEYS = ("score", "rally_length", "winning_shots", "smash_speed", "movement",
                "heatmap", "markers")
-MOVE_STEP_S = 0.2  # as stats.distance_by_pid: a longer step is a gap and breaks the path
+# the options that change the drawing: winning_shots and movement stay in the JSON and the
+# stats only, the heatmap only in the card after the game
+REUSE_KEYS = ("score", "rally_length", "smash_speed", "markers", "trim_gaps", "trim_before_s",
+              "trim_after_s")
 
 
 def effective_options(out_dir: Path) -> dict:
@@ -217,80 +171,242 @@ def effective_options(out_dir: Path) -> dict:
     return opts
 
 
-def cumulative_distance(players: dict, names: dict | None = None,
-                        max_step_s: float = MOVE_STEP_S) -> dict[str, tuple[np.ndarray, np.ndarray]]:
-    """Metres moved so far per player: label -> (times, running total). The same rule as
-    stats.distance_by_pid (smoothed positions in time order, steps longer than max_step_s
-    break the path), kept as a running sum. A tagged row counts for its player (by name),
-    an untagged one for its slot (N, F, N1 ...)."""
-    names = names or {}
-    pids = players.get("pid") or [""] * len(players["t"])
+# ---- the look: pure functions (what to show) -------------------------------------------
+
+CARD_SIDES = ("near", "far")
+BANNER_S = 3.0  # the end-of-rally banner stays this long from the point's end
+SMASH_S = 1.5  # the speed bubble stays this long from the hit
+LABEL_RAMP_S = 0.2  # labels fade in and out over this
+CUT_FADE_S = 0.0  # video fade at every kept span's edges with trim_gaps: none (hard cuts)
+GAME_FADE_S = 0.0  # ... and at the first span's start and the last span's end: none
+SAME_FRAME_DIFF = 0.5  # mean grey difference (0-255, 64x36) below this: a repeated frame
+YELLOW = (255, 214, 0)  # RGB: the "new longest rally" banner
+GREY = (150, 150, 150)  # BGR: a tagged player without a colour
+
+
+def score_at(rallies: list[dict], t: float) -> dict:
+    """The score shown at time t: after the last rally whose point is over, from 0-0."""
+    done = [r for r in rallies if r.get("point_end_t", r["end_t"]) < t]
+    return done[-1]["score_after"] if done else {"near": 0, "far": 0}
+
+
+def score_card_rows(slots: list[str], tagged: dict | None, score: dict) -> list[dict]:
+    """The rows of the score card, near side then far side: {"side", "items", "score"},
+    items = [(label, BGR colour)]. A side with tagged players shows them (name, player
+    colour; tagged: id -> (label, side)), else its slots (N, F, N1, F2 ...) in the slot
+    colours, the same as everywhere else in the page."""
     rows = []
-    for t, x, y, sl, pid in zip(players["t"], players["x"], players["y"], players["slot"],
-                                pids, strict=True):
-        if not np.isfinite(x):
+    for side in CARD_SIDES:
+        items = [(label, PID_COLOR.get(pid, GREY)) for pid, (label, sd) in (tagged or {}).items()
+                 if sd == side]
+        if not items:
+            items = [(SLOT_TAG.get(s, s), _SLOT_COLOR[s]) for s in slots
+                     if s == side or s.startswith(side + "_")]
+        rows.append({"side": side, "items": items, "score": int(score.get(side, 0))})
+    return rows
+
+
+def ramp(dt: float, dur: float, ramp_s: float = LABEL_RAMP_S) -> float:
+    """Alpha of a label shown for dur seconds, dt seconds after it started: up over ramp_s,
+    down over the last ramp_s, 0 outside."""
+    if dt < 0 or dt > dur:
+        return 0.0
+    return float(min(1.0, dt / ramp_s, (dur - dt) / ramp_s))
+
+
+def rally_banner(rallies: list[dict], i: int) -> tuple[str, bool]:
+    """Text of the end-of-rally banner of rallies[i] and whether it is a new longest rally:
+    from rally 2 on, strictly more touches than every earlier rally of the game."""
+    k = int(rallies[i].get("touches") or 0)
+    longest = i >= 1 and k > max(int(r.get("touches") or 0) for r in rallies[:i])
+    if longest:
+        return f"New longest rally: {k} shots", True
+    return f"Rally {i + 1} · {k} shots", False
+
+
+def banner_at(rallies: list[dict], t: float, k: int,
+              show_s: float = BANNER_S) -> tuple[str, bool, float] | None:
+    """(text, longest, alpha) of the banner at time t in segment k, or None."""
+    for i in range(len(rallies) - 1, -1, -1):
+        r = rallies[i]
+        if r["segment"] != k:
             continue
-        key = names.get(pid, pid) if pid and names else SLOT_TAG.get(sl, sl)
-        rows.append((key, t, x, y))
-    rows.sort()
-    out: dict[str, tuple[list, list]] = {}
-    prev = None
-    for key, t, x, y in rows:
-        ts, cs = out.setdefault(key, ([], []))
-        step = 0.0
-        if prev is not None and prev[0] == key and 0 < t - prev[1] <= max_step_s:
-            step = float(np.hypot(x - prev[2], y - prev[3]))
-        ts.append(t)
-        cs.append((cs[-1] if cs else 0.0) + step)
-        prev = (key, t, x, y)
-    return {k: (np.array(ts), np.array(cs)) for k, (ts, cs) in sorted(out.items())}
+        a = ramp(t - r.get("point_end_t", r["end_t"]), show_s)
+        if a > 0:
+            return (*rally_banner(rallies, i), a)
+    return None
 
 
-def moved_at(cum: dict[str, tuple[np.ndarray, np.ndarray]], t: float) -> dict[str, float]:
-    out = {}
-    for key, (ts, cs) in cum.items():
-        i = int(np.searchsorted(ts, t, side="right")) - 1
-        out[key] = float(cs[i]) if i >= 0 else 0.0
-    return out
+def smash_bubble_text(sm: dict) -> str | None:
+    """"298 km/h" from the launch speed estimate; None without one (nothing is shown)."""
+    kmh = sm.get("kmh_launch_est")
+    return None if kmh is None else f"{kmh:.0f} km/h"
 
 
-def panel_lines(t: float, k: int, rallies: list[dict], opts: dict, tag: str = "",
-                smash_lines: list[str] | None = None, moved: dict[str, float] | None = None,
-                names: dict | None = None, winner_s: float = 3.0) -> list[str]:
-    """The text lines of the panel at time t in segment k. tag ("#3") is always the start
-    of the first line. Each option switches its own lines; with none left besides the
-    tag, the result is just the tag (or empty with no tag)."""
-    done = [r for r in rallies if r.get("point_end_t", r["end_t"]) < t]  # point over
-    cur = next((i for i, r in enumerate(rallies)
-                if r["segment"] == k and r["start_t"] <= t <= r.get("point_end_t", r["end_t"]) + 1.0),
-               None)
-    last = done[-1] if done else None
-    lines: list[str] = []
-    if opts.get("score", True):
-        score = last["score_after"] if last else {"near": 0, "far": 0}  # from 0-0
-        lines.append(f"{tag}  Score (near-far): {score['near']}-{score['far']}".strip())
-    elif tag:
-        lines.append(tag)
-    if opts.get("rally_length", True) and cur is not None:
-        touches = sum(1 for h in rallies[cur]["hit_times"] if h <= t)
-        lines.append(f"Rally {cur + 1}   touches {touches}")
-    if (opts.get("winning_shots", True) and last and last.get("winner")
-            and t - last.get("point_end_t", last["end_t"]) <= winner_s):
-        line = f"Point: {last['winner']}"
-        pid, slot = last.get("winning_shot_pid"), last.get("winning_shot_slot")
-        who = (names or {}).get(pid) if pid else None
-        who = who or (SLOT_TAG.get(slot, slot) if slot else None)
-        if who:
-            line += f" - winning shot {who}"
-            if opts.get("smash_speed", True) and last.get("winning_shot_kmh_est"):
-                line += f" smash {last['winning_shot_kmh_est']:.0f} km/h"
-        lines.append(line)
-    if opts.get("movement", True) and moved:
-        lines.append("Moved: " + "  ".join(f"{n} {v:.0f} m" for n, v in moved.items()))
-    if opts.get("smash_speed", True):
-        lines += smash_lines or []
-    return lines
+def smash_color(sm: dict, tagged: bool) -> tuple[int, int, int]:
+    """BGR colour of the hitter: the tagged player's, else the slot's."""
+    pid = sm.get("pid")
+    if tagged and pid:
+        return PID_COLOR.get(pid, GREY)
+    return _SLOT_COLOR.get(sm.get("slot"), GREY)
 
+
+def fade_spans(keep: list[tuple[float, float]], extent: tuple[float, float]
+               ) -> list[tuple[float, float]]:
+    """The spans the video fades at: the kept spans clipped to the game's extent, or the
+    whole extent without trim_gaps."""
+    if not keep:
+        return [extent]
+    out = [(max(a, extent[0]), min(b, extent[1])) for a, b in keep]
+    return [(a, b) for a, b in out if b > a] or [extent]
+
+
+def fade_alpha(t: float, spans: list[tuple[float, float]], cut_s: float = CUT_FADE_S,
+               game_s: float = GAME_FADE_S) -> float:
+    """Brightness (0-1) of the video at source time t: up over the first and down over the
+    last cut_s of every span, game_s at the start of the first and the end of the last."""
+    for i, (a, b) in enumerate(spans):
+        if a <= t <= b:
+            fin = game_s if i == 0 else cut_s
+            fout = game_s if i == len(spans) - 1 else cut_s
+            scale = min(1.0, (b - a) / max(fin + fout, 1e-9))  # a short span: shorter fades
+            fin, fout = fin * scale, fout * scale
+            up = (t - a) / fin if fin > 0 else 1.0
+            down = (b - t) / fout if fout > 0 else 1.0
+            return float(max(0.0, min(1.0, up, down)))
+    return 1.0
+
+
+# ---- the look: patches (small RGBA images, cached) and blending --------------------------
+
+FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+SS = 3  # patches are drawn 3x and shrunk: smooth shapes (Pillow does not antialias them)
+INK = (12, 16, 22)  # card and banner background (RGB)
+
+
+@cache
+def _font(weight: str, size: float) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONT_DIR / f"Roboto-{weight}.ttf"), round(size * SS))
+
+
+class Patch:
+    """A small image with alpha: bgr (h, w, 3) and a (h, w, 1) as float32, 0-1 alpha."""
+
+    def __init__(self, im: Image.Image):
+        im = im.resize((im.width // SS, im.height // SS), Image.LANCZOS)  # premultiplied
+        arr = np.asarray(im, np.uint8)
+        self.bgr = np.ascontiguousarray(arr[..., 2::-1]).astype(np.float32)
+        self.a = (arr[..., 3:4] / 255.0).astype(np.float32)
+
+    @property
+    def size(self) -> tuple[int, int]:
+        return self.a.shape[1], self.a.shape[0]  # w, h
+
+
+def _canvas(w: int, h: int) -> tuple[Image.Image, ImageDraw.ImageDraw]:
+    im = Image.new("RGBA", (w * SS, h * SS), (0, 0, 0, 0))
+    return im, ImageDraw.Draw(im)
+
+
+def _rgb(bgr) -> tuple[int, int, int]:
+    return int(bgr[2]), int(bgr[1]), int(bgr[0])
+
+
+def blend(img: np.ndarray, p: Patch, x: int, y: int, alpha: float = 1.0) -> None:
+    """Alpha-blend patch p into img (BGR uint8) with its top left at (x, y); only the
+    covered region is touched, and a patch partly outside the picture is clipped."""
+    w, h = p.size
+    H, W = img.shape[:2]
+    x0, y0, x1, y1 = max(x, 0), max(y, 0), min(x + w, W), min(y + h, H)
+    if x1 <= x0 or y1 <= y0 or alpha <= 0:
+        return
+    sl = (slice(y0 - y, y1 - y), slice(x0 - x, x1 - x))
+    reg = img[y0:y1, x0:x1]
+    a = p.a[sl] * alpha
+    reg[:] = (reg + (p.bgr[sl] - reg) * a + 0.5).astype(np.uint8)
+
+
+@lru_cache(maxsize=64)
+def card_patch(rows: tuple) -> Patch:
+    """The score card. rows: ((side, ((label, (b, g, r)), ...), score), ...)."""
+    f_tag, f_score = _font("Bold", 18), _font("Bold", 28)
+    row_w = [sum(12 + 4 + 6 + f_tag.getlength(lb) / SS + 14 for lb, _ in items)
+             for _, items, _ in rows]
+    sc_w = max(f_score.getlength(str(s)) / SS for _, _, s in rows)
+    w = int(16 + max(row_w) + 10 + sc_w + 18 + 0.999)
+    h = 12 + 34 * len(rows) + 4
+    im, d = _canvas(w, h)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), 14 * SS, fill=INK + (185,))
+    for i, (_, items, score) in enumerate(rows):
+        yy = 12 + i * 34
+        x = 16
+        for label, col in items:
+            d.ellipse(((x) * SS, (yy + 9) * SS, (x + 12) * SS, (yy + 21) * SS), fill=_rgb(col) + (255,))
+            d.text(((x + 16) * SS, (yy + 21.5) * SS), label, font=f_tag, fill=(240, 244, 248, 255),
+                   anchor="ls")
+            x += 12 + 4 + f_tag.getlength(label) / SS + 20
+        d.text(((w - 18) * SS, (yy + 25) * SS), str(score), font=f_score,
+               fill=(255, 255, 255, 255), anchor="rs")
+    return Patch(im)
+
+
+@lru_cache(maxsize=64)
+def banner_patch(text: str, longest: bool) -> Patch:
+    """The end-of-rally pill: dark, see-through; the text white, or yellow for a new longest."""
+    f = _font("Bold", 22)
+    tw = f.getlength(text) / SS
+    w, h = int(tw + 52 + 0.999), 46
+    im, d = _canvas(w, h)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), 20 * SS, fill=INK + (200,))
+    d.text((w / 2 * SS, h / 2 * SS), text, font=f, anchor="mm",
+           fill=(YELLOW if longest else (255, 255, 255)) + (255,))
+    return Patch(im)
+
+
+@lru_cache(maxsize=64)
+def bubble_patch(text: str, color: tuple) -> Patch:
+    """The speed bubble: the hitter's colour, white text, a small pointer down at the middle
+    of the bottom edge (so the patch is w x (h + 9), the tip at the bottom centre)."""
+    f = _font("Bold", 20)
+    tw = f.getlength(text) / SS
+    w, h, tip = int(tw + 28 + 0.999), 34, 9
+    im, d = _canvas(w, h + tip)
+    fill = _rgb(color) + (230,)
+    d.rounded_rectangle((0, 0, w * SS - 1, h * SS - 1), 17 * SS, fill=fill)
+    cx = w / 2
+    d.polygon([((cx - 7) * SS, (h - 1) * SS), ((cx + 7) * SS, (h - 1) * SS),
+               (cx * SS, (h + tip) * SS - 1)], fill=fill)
+    d.text((cx * SS, (h / 2 - 1) * SS), text, font=f, fill=(255, 255, 255, 255), anchor="mm")
+    return Patch(im)
+
+
+@lru_cache(maxsize=1)
+def glow_patch() -> Patch:
+    """The shuttle highlight, centred: a soft yellow glow about 28 px across and a thin
+    ring about 18 px across. Precomputed once."""
+    n = 48
+    im, d = _canvas(n, n)
+    c = n / 2 * SS
+    d.ellipse((c - 14 * SS, c - 14 * SS, c + 14 * SS, c + 14 * SS), fill=(255, 240, 120, 150))
+    im = im.filter(ImageFilter.GaussianBlur(6 * SS))
+    d = ImageDraw.Draw(im)
+    d.ellipse((c - 9 * SS, c - 9 * SS, c + 9 * SS, c + 9 * SS), outline=(255, 245, 150, 230),
+              width=2 * SS)
+    return Patch(im)
+
+
+def shuttle_at(curves: list[Flight], t: float, seen_s: float = 0.05):
+    """The shuttle's image position (x, y) at t from the fitted flight curve, while it is
+    seen near t (a detection within seen_s); else None."""
+    for fl in curves:
+        if fl.t0 <= t <= fl.t1 and len(fl.seen) and np.abs(fl.seen - t).min() < seen_s:
+            return fl.at(np.array([t]))[0]
+    return None
+
+
+def reuse_keys(opts: dict) -> dict:
+    """The options that change the drawing (what match_render compares to reuse an overlay)."""
+    return {k: opts.get(k) for k in REUSE_KEYS}
 
 def overlay_time(spans: list, t: float) -> float | None:
     """Source time -> overlay time, from overlay_times.json's spans [src_t0, src_t1, out_t0].
@@ -301,20 +417,22 @@ def overlay_time(spans: list, t: float) -> float | None:
     return None
 
 
-def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
-        flash_s: float = 0.25, winner_s: float = 3.0, smash_s: float = 1.5,
-        reel_before: float = 2.0, reel_after: float = 2.0) -> Path:
+def run(video: Path, out_dir: Path, calib: Calibration, reel_before: float = 2.0,
+        reel_after: float = 2.0) -> Path:
     segments, _ = _load_segments(out_dir, calib)
+    import dataclasses
+
     import match_window
     from stages.hits import clean_shuttle
 
     opts = effective_options(out_dir)
     stats_json = out_dir / "stats.json"
     stats_mtime = stats_json.stat().st_mtime
-    import dataclasses
     keep = keep_spans(out_dir, dataclasses.replace(
         match_window.load(out_dir), trim_gaps=opts["trim_gaps"],
         trim_before_s=opts["trim_before_s"], trim_after_s=opts["trim_after_s"]))
+    fades = fade_spans(keep, (min(a for a, _, _ in segments), max(b for _, b, _ in segments))
+                       ) if segments else []
 
     width = json.loads((out_dir / "shuttle.json").read_text())["frame_width"]
     sh_raw = pq.read_table(out_dir / "shuttle.parquet").to_pydict()
@@ -328,33 +446,17 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
             inl = np.array([round(t, 4) in ok for t in sh["t"]], bool)
         for c in ("x", "y"):
             sh[c] = np.where(inl, np.asarray(sh[c], float), np.nan)
-    hits_all = json.loads((out_dir / "hits.json").read_text())["hits"]
-    curves = flights(sh, [h["t"] for h in hits_all if not h.get("inferred")], width)
-    pl = pq.read_table(out_dir / "players.parquet").to_pydict()
-    p_t = np.array(pl["t"])
-    filled_col = pl.get("filled") or [False] * len(p_t)
-    slots_rows = {}
-    for slot in dict.fromkeys(pl["slot"]):  # near/far, or near_1 ... far_2 in doubles
-        idx = [i for i, sl in enumerate(pl["slot"]) if sl == slot]
-        idx.sort(key=lambda i: p_t[i])
-        slots_rows[slot] = {"t": p_t[idx], "x": np.array([pl["x"][i] for i in idx], float),
-                            "y": np.array([pl["y"][i] for i in idx], float),
-                            "filled": np.array([bool(filled_col[i]) for i in idx]),
-                            "segment": np.array([pl["segment"][i] for i in idx]),
-                            "pid": np.array([(pl.get("pid") or [""] * len(p_t))[i] for i in idx])}
+    hits = json.loads((out_dir / "hits.json").read_text())["hits"]
+    curves = flights(sh, [h["t"] for h in hits if not h.get("inferred")], width)
+    slots = list(dict.fromkeys(pq.read_table(out_dir / "players.parquet", columns=["slot"])
+                               .to_pydict()["slot"]))  # near/far, or near_1 ... far_2 in doubles
     import roster as ro
 
     team = ro.load(out_dir)
-    names = {q.id: q.label for q in team.players} if team else {}
-    hits = json.loads((out_dir / "hits.json").read_text())["hits"]
-    stats = json.loads((out_dir / "stats.json").read_text())
+    tagged = {q.id: (q.label, q.side) for q in team.players} if team else {}
+    stats = json.loads(stats_json.read_text())
     rallies = stats["rallies"]
     smashes = stats.get("smashes", [])
-    cum = cumulative_distance(pl, names) if opts["movement"] else {}
-    # the web app's match number (api/app.py number_matches), so a screenshot names its match
-    meta = out_dir / "meta.json"
-    number = json.loads(meta.read_text()).get("number") if meta.exists() else None
-    tag = f"#{number}" if number else ""
     writer = reel = None
     path = out_dir / "overlay.mp4"
     reel_path = out_dir / "smashes.mp4"
@@ -366,89 +468,65 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     vj = out_dir / "video.json"
     fps = json.loads(vj.read_text()).get("fps_measured") if vj.exists() else None
     fps = float(fps) if fps else (video_io.probe(video).avg_fps or 30.0)
-    _, seg_size = _load_segments(out_dir, calib)
-    for k, (a, b, H_seg) in enumerate(segments):
-        trails: dict[str, list[tuple[float, float]]] = {sl: [] for sl in slots_rows}
-        seg_rows = {sl: {c: v[r["segment"] == k] for c, v in r.items()}
-                    for sl, r in slots_rows.items()}
-        H_out = None
+    for k, (a, b, _H_seg) in enumerate(segments):
+        prev_small, draw_t = None, None
         for f in video_io.iter_frames(video, start_s=a, end_s=b):
             t = f.t
+            # a 30 fps camera in a 60 fps file repeats every frame: draw the shuttle at the
+            # time the picture was taken, or the glow runs ahead of it on every other frame
+            small = cv2.resize(cv2.cvtColor(f.image, cv2.COLOR_BGR2GRAY), (64, 36),
+                               interpolation=cv2.INTER_AREA).astype(np.int16)
+            if (prev_small is None or draw_t is None
+                    or np.abs(small - prev_small).mean() >= SAME_FRAME_DIFF):
+                draw_t = t
+            prev_small = small
             if keep and not any(k0 <= t < k1 for k0, k1 in keep):
                 continue  # a pause between rallies, cut (match.json trim_gaps)
             img = f.image
             s = OUT_W / img.shape[1]
             img = cv2.resize(img, (OUT_W, 2 * round(img.shape[0] * s / 2)),
                              interpolation=cv2.INTER_AREA)
-            # players: a circle on the floor where each one stands
-            if opts["markers"] and H_seg is not None:
-                if H_out is None:
-                    H_out = geo.scale_homography(np.asarray(H_seg), seg_size,
-                                                 (img.shape[1], img.shape[0]))
-                draw_player_markers(img, H_out, seg_rows, t, names)
-            # shuttle trail: the fitted flight curves over the last trail_s
-            for fl in (curves if opts["markers"] else []):
-                a_, b_ = max(fl.t0, t - trail_s), min(fl.t1, t)
-                if b_ <= a_:
-                    continue
-                ts = np.linspace(a_, b_, max(2, int((b_ - a_) * 120)))
-                pts = np.round(fl.at(ts) * s).astype(np.int32)
-                cv2.polylines(img, [pts], False, (0, 220, 255), 2, cv2.LINE_AA)
-                # the shuttle itself, while it is seen now
-                if fl.t1 >= t and len(fl.seen) and np.abs(fl.seen - t).min() < 0.05:
-                    cv2.circle(img, tuple(int(v) for v in pts[-1]), 6, (0, 255, 255), -1,
-                               cv2.LINE_AA)
-            # hit flash
-            for h in (hits if opts["markers"] else []):
-                if h.get("inferred") or not np.isfinite(h["x"]):
-                    continue  # a missed hit counted from the turn-taking: no position
-                if h["segment"] == k and 0 <= t - h["t"] < flash_s:
-                    r = int(12 + 60 * (t - h["t"]))
-                    cv2.circle(img, (int(h["x"] * s), int(h["y"] * s)), r, (255, 255, 255), 2,
-                               cv2.LINE_AA)
-            # smashes: a label at the hitter for smash_s
-            smash_lines = []
-            for sm_ in smashes:
-                if sm_["segment"] != k or not 0 <= t - sm_["t"] < smash_s:
-                    continue
-                who = sm_.get("name") or SLOT_TAG.get(sm_["slot"], sm_["slot"])
-                launch = sm_.get("kmh_launch_est")
-                if launch is None:
-                    continue  # no trusted speed: nothing shown
-                # only the speed (no "~" in video text: the font draws it like a minus sign)
-                smash_lines.append(f"{who}: {launch:.0f} km/h (est.)")
-                hh = next((h for h in hits if h["segment"] == k and abs(h["t"] - sm_["t"]) < 1e-6
-                           and not h.get("inferred")), None)
-                if opts["smash_speed"] and hh is not None and np.isfinite(hh["x"]) and np.isfinite(hh["y"]):
-                    # kept inside the picture (an overhead above the frame has y near 0)
-                    lx = min(max(int(hh["x"] * s) - 60, 8), img.shape[1] - 200)
-                    draw_label(img, f"{launch:.0f} km/h",
-                               (lx, max(int(hh["y"] * s) - 30, 40)), 0.9)
-            # players on the minimap
+            # the shuttle: a glow and a ring on it while it is seen
             if opts["markers"]:
-                j = np.nonzero(np.abs(p_t - t) < 0.04)[0]
-                for jj in j:
-                    x, y = pl["x"][jj], pl["y"][jj]
-                    if np.isfinite(x):
-                        trails[pl["slot"][jj]].append((x, y))
-                mm = minimap(trails, scale=16.0, trail=20)
-                img[8 : 8 + mm.shape[0], img.shape[1] - mm.shape[1] - 8 : img.shape[1] - 8] = mm
-            # panel
-            lines = panel_lines(t, k, rallies, opts, tag, smash_lines,
-                                moved_at(cum, t) if cum else None, names, winner_s)
-            if lines:
-                panel_h = 14 + 30 * len(lines)
-                panel_w = max(cv2.getTextSize(line, cv2.FONT_HERSHEY_SIMPLEX, 0.7, 1)[0][0]
-                              for line in lines) + 30  # as wide as its longest line
-                only_tag = len(lines) == 1 and lines[0] == tag
-                cv2.rectangle(img, (8, 8), (panel_w if only_tag else max(520, panel_w), 8 + panel_h),
-                              (30, 30, 30), -1)
-                for n, line in enumerate(lines):
-                    draw_label(img, line, (18, 36 + 30 * n), 0.7)
+                pos = shuttle_at(curves, draw_t)
+                if pos is not None:
+                    gp = glow_patch()
+                    blend(img, gp, round(pos[0] * s) - gp.size[0] // 2,
+                          round(pos[1] * s) - gp.size[1] // 2)
+            # a speed bubble above the hitter of each smash
+            if opts["smash_speed"]:
+                for sm in smashes:
+                    text = smash_bubble_text(sm)
+                    al = ramp(t - sm["t"], SMASH_S)
+                    if sm["segment"] != k or text is None or al <= 0:
+                        continue
+                    hh = next((h for h in hits if h["segment"] == k and abs(h["t"] - sm["t"]) < 1e-6
+                               and not h.get("inferred")), None)
+                    if hh is None or not (np.isfinite(hh["x"]) and np.isfinite(hh["y"])):
+                        continue
+                    bp = bubble_patch(text, smash_color(sm, bool(tagged)))
+                    bw, bh = bp.size
+                    # the tip at the hit, a little above it; kept inside the picture
+                    bx = min(max(int(hh["x"] * s) - bw // 2, 8), img.shape[1] - bw - 8)
+                    by = min(max(int(hh["y"] * s) - 14 - bh, 8), img.shape[0] - bh - 8)
+                    blend(img, bp, bx, by, al)
+            # the score card
+            if opts["score"]:
+                rows = score_card_rows(slots, tagged, score_at(rallies, t))
+                cp = card_patch(tuple((r["side"], tuple(r["items"]), r["score"]) for r in rows))
+                blend(img, cp, 24, 22)
+            # the end-of-rally banner
+            if opts["rally_length"]:
+                bn = banner_at(rallies, t, k)
+                if bn is not None:
+                    pp = banner_patch(bn[0], bn[1])
+                    blend(img, pp, (img.shape[1] - pp.size[0]) // 2,
+                          img.shape[0] - 64 - pp.size[1], bn[2])
             if writer is None:
                 writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps,
                                          (img.shape[1], img.shape[0]))
-            writer.write(img)
+            fa = fade_alpha(t, fades)
+            writer.write(img if fa >= 1.0 else cv2.convertScaleAbs(img, alpha=fa))
             if last_t is None or t - last_t > 1.5 / fps:
                 spans.append([t, t, n_written])
             spans[-1][1] = t
@@ -471,7 +549,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, trail_s: float = 0.35,
     (out_dir / "overlay_times.json").write_text(json.dumps({
         "fps": fps, "spans": [[round(a, 4), round(b, 4), round(n / fps, 4)]
                               for a, b, n in spans]}))
-    (out_dir / "overlay.json").write_text(json.dumps({"options": opts,
+    (out_dir / "overlay.json").write_text(json.dumps({"options": opts, "look": LOOK,
                                                       "stats_mtime": stats_mtime}))
     return path
 

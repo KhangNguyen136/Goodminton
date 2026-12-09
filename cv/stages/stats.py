@@ -2,16 +2,28 @@
 
 Corrections from edits.json (edits.py) override the inferred winner.
 
-Score: under rally-point scoring the server always won the previous rally, so a rally's
-winner is the server of the next rally, unless a jump cut lies between them (a highlight
-edit skips rallies); camera cuts (replays, close-ups) do not skip rallies. For the last
-rally, or across a jump cut, the winner is unknown and the rally needs confirmation
-(PLAN.md: confirmation queue). The score is counted from 0-0 over the rallies whose
-winner is known; an unknown rally adds nothing until the user confirms it. A winner from
-the next serve is also unknown when the court was largely hidden just before that serve
-(view.parquet: someone walking in front of the camera): the serve may have happened out of
-sight, so the first hit seen may be the receiver's and the server a guess. Players are
-identified by court side (near/far); side switches between games are not handled yet.
+Winner, in order: the user's confirmation; where the last shot came down when that is clear
+(stages/landing.py: in on one side, out on one side, or not over the net; calls within the
+measurement error of a line stay undecided); else the server of the next rally (below).
+
+Score, by default: the winner of a rally is the server of the next rally (rally-point
+scoring). With serve_rule=True (cli stats --serve-rule; experimental, see run): rally-point
+scoring with the serve rule (score_rules.py, BWF Laws 10-11): the winner
+of a point serves the next one, from the right court when its own score is even and the left
+when odd, and a game ends at 21 with a 2-point lead, or at 30. Each rally gets two noisy
+observations: which side serves (the first hit after the serve set-up) and the parity of the
+serving side's score (which diagonal the two front players stand on at the set-up). A
+best-path search over the whole game picks the points, who won each, and which rallies are
+not points (shuttle handling, a rally split in two); rallies after the game ended are marked.
+The winner of the last point stays unknown unless the user confirms it. Users' confirmations
+are fixed. Where a jump cut (a highlight edit) lies between rallies the rules cannot be
+applied, since points were skipped: then the winner is the server of the next rally (unknown
+for the last rally or across a jump cut; camera cuts do not skip rallies), and the score is
+counted from 0-0 over the rallies whose winner is known. A winner is also unknown when the
+court was largely hidden just before the next serve (view.parquet: someone walking in front
+of the camera): the first hit seen may be the receiver's. In the rules path a hidden court
+only drops the weight of that rally's observations. Players are identified by court side
+(near/far); side switches between games are not handled yet.
 
 Stats, each with what it is based on:
 - touches per rally and longest rally: hits from hits.json;
@@ -41,6 +53,7 @@ import pyarrow.parquet as pq
 
 import court_model as cm
 import geometry as geo
+from stages import landing as ld
 from stages import smashes as sm
 
 # A winner read from the next serve is not trusted when this fraction of the court was
@@ -49,6 +62,9 @@ VIEW_BLOCKED = 0.25
 # Seconds before / after the next rally's first hit: a missed serve is up to ~1-2 s before
 # the first hit that was seen.
 VIEW_WINDOW_S = (2.0, 0.2)
+# Cost in the serve-rule search of a winner that disagrees with the landing (a wrong server
+# observation costs 0.5 to 1.0, a wrong parity up to 2.0).
+LANDING_W = 2.0
 
 
 def pid_at(players: dict, slot: str, t: float, max_dt: float = 0.3) -> str:
@@ -300,14 +316,207 @@ def player_colors(slots: list[str], tagged: dict | None) -> dict:
     return out
 
 
-def run(out_dir: Path) -> dict:
+SETUP_Y = {"near": (2.6, 5.3), "far": (8.1, 10.8)}  # front players' y at a serve set-up
+SETUP_STILL_MPS = 0.35  # every tracked player moves less than this at a set-up
+SETUP_STILL_S = 0.8  # ... averaged over this long
+# A set-up is searched for up to this long after the rally's first hit (a serve seen a
+# little late), not later: players also stand still for a moment in the middle of a rally,
+# in the same places (club doubles, Dec 3: the last still moment of a rally was 5 to 18 s
+# after its start in 5 of game 3's first 15 rallies, and its diagonal was wrong).
+SETUP_AFTER_START_S = 1.0
+# Weights of the serve-rule search (score_rules.solve), set on two club games against
+# hand-labelled serves (match 8 games 1 and 3, serve_labels.json: 34 + 29 points; Dec 4): the
+# server of the rally's first hit counts for little (SERVER_W: far serves are seldom seen, so
+# the first hit is often the near side's return) unless it comes right after a strict serve
+# set-up (SETUP_SERVER_W); the serve court's parity counts half (PARITY_SCALE: casual players
+# do not always serve from the right court, the labels break the rule on 6 + 5 points); and
+# ending the game early costs GAME_END_COST per rally after it (games of a recording are
+# already cut by split-games; at 0.3 the search ended game 3 at rally 26).
+# Winners right, both games: 51/61 (game 1 28/33, game 3 23/28); next-serve rule 36/60; the
+# first serve-rule weights 37/55. A grid of 27 settings: the next best gave 48/61. With the
+# handling cue below: 49/61. A lower weight for a near first hit after a set-up (wrong on 10 of
+# 43: missed far serves; far ones 6/6 right) made it worse at every value tried (39-48/61).
+SERVER_W = 0.5
+SETUP_SERVER_W = 2.0
+PARITY_SCALE = 0.5
+GAME_END_COST = 10.0
+# Shuttle handling (Dec 4): a rally with no strict set-up that starts under HANDLING_GAP_S after
+# the previous one ends is the shuttle handed back, not a serve (players need longer to get
+# back in position: every labelled point without a set-up came 6.1 s or more after the
+# previous rally). Skipping it is free and counting it costs HANDLING_W. Points right 64 -> 72
+# of 80 (game 1 21-21 -> 20-14, true 18-15 before its last point), winners 51 -> 49 of 61.
+# Flat for gaps 4.5-5.5 s and any weight; 6 s flags 3 more of game 3's but loses winners.
+HANDLING_GAP_S = 5.0
+HANDLING_W = 1.0
+# Missed far serves are added by hits.add_missed_serves (Dec 8), so r["server"] includes them.
+
+
+def serve_observations(rallies: list[dict], players: dict, view=None) -> list[dict]:
+    """What each rally says about its serve, for score_rules.solve. players is
+    players.parquet as a dict (t, slot, x, y, and segment if present); view(segment, t) is
+    the largest court_hidden around t (None: unknown), as in run().
+
+    A serve set-up at time t: the near front player (nearest the net on the near half) in
+    y 2.6-5.3, the far front player in y 8.1-10.8, and every tracked player moved under
+    0.35 m/s (net displacement over the last 0.8 s). The last set-up up to 1 s after the
+    rally's first hit (SETUP_AFTER_START_S)
+    that at least 2 hits follow is the serve moment; hits before it are handling. Then the
+    parity comes from the diagonal (score_rules.diagonal_parity) and the server is the side
+    of the first hit from t - 0.2 on (if that hit is over 1 s after t the serve was missed
+    and the hit is the return: the other side, less trusted). Without a set-up: the rally's
+    own server guess, trusted less, and a rally of 3 touches or fewer is cheap to skip. A rally
+    with no strict set-up starting under HANDLING_GAP_S after the previous one is shuttle
+    handling: free to skip, HANDLING_W to count (point_w)."""
+    from score_rules import diagonal_parity
+    from stages.setups import Feet, front_players
+
+    feet = Feet(players) if any(r.get("setup_t") is not None for r in rallies) else None
+    seg_all = players.get("segment")
+    by_slot: dict[str, tuple] = {}
+    for slot in sorted(set(players["slot"])):
+        rows = [i for i, (sl, x) in enumerate(zip(players["slot"], players["x"], strict=True))
+                if sl == slot and np.isfinite(x)]
+        rows.sort(key=lambda i: players["t"][i])
+        by_slot[slot] = (np.array([players["t"][i] for i in rows], float),
+                         np.array([players["x"][i] for i in rows], float),
+                         np.array([players["y"][i] for i in rows], float),
+                         np.array([seg_all[i] if seg_all else 0 for i in rows]))
+
+    def rows_in(slot: str, segment: int, lo: float, hi: float):
+        t, x, y, sg = by_slot[slot]
+        a, b = np.searchsorted(t, lo, "left"), np.searchsorted(t, hi, "right")
+        m = sg[a:b] == segment
+        return t[a:b][m], x[a:b][m], y[a:b][m]
+
+    def still(segment: int, t0: float) -> bool:
+        for slot in by_slot:
+            tt, xx, yy = rows_in(slot, segment, t0 - SETUP_STILL_S, t0)
+            if not len(tt) or t0 - tt[-1] > 0.15 or len(tt) < 2 or tt[-1] - tt[0] < 0.4:
+                continue  # not tracked here, or too little to judge
+            if np.hypot(xx[-1] - xx[0], yy[-1] - yy[0]) / (tt[-1] - tt[0]) >= SETUP_STILL_MPS:
+                return False
+        return True
+
+    out = []
+    for i, r in enumerate(rallies):
+        lo = rallies[i - 1]["end_t"] + 0.5 if i else r["start_t"] - 8.0
+        hi = min(r["end_t"], r["start_t"] + SETUP_AFTER_START_S)
+        seg = r["segment"]
+        hit_t = np.array(r["hit_times"], float)
+        # per time in the window: each slot's position
+        at: dict[float, dict[str, tuple[float, float]]] = {}
+        for slot in by_slot:
+            tt, xx, yy = rows_in(slot, seg, lo, hi)
+            for a, b, c in zip(tt, xx, yy, strict=True):
+                at.setdefault(round(float(a), 4), {})[slot] = (float(b), float(c))
+        found = None
+        for t in sorted(at, reverse=True):
+            if int((hit_t > t - 0.2).sum()) < 2:
+                continue
+            pos = at[t]
+            near = [p for s, p in pos.items() if s.startswith("near") and p[1] < cm.NET_Y]
+            far = [p for s, p in pos.items() if s.startswith("far") and p[1] > cm.NET_Y]
+            if not near or not far:
+                continue
+            nf, ff = max(near, key=lambda p: p[1]), min(far, key=lambda p: p[1])
+            if not (SETUP_Y["near"][0] <= nf[1] <= SETUP_Y["near"][1]
+                    and SETUP_Y["far"][0] <= ff[1] <= SETUP_Y["far"][1]):
+                continue
+            if still(seg, t):
+                found = (t, nf[0], ff[0])
+                break
+        o = {"setup_t": None, "parity": None, "parity_w": 0.0, "server": r["server"],
+             "server_w": 0.7, "skip_cost": 0.8 if r["touches"] <= 3 else 1.5}
+        if found:
+            t, nx, fx = found
+            mid = cm.COURT_WIDTH / 2
+            o["setup_t"] = round(t, 3)
+            o["parity"] = diagonal_parity(nx, fx)
+            o["parity_w"] = (2.0 * min(1.0, (abs(nx - mid) + abs(fx - mid)) / 1.0)
+                             if (nx - mid) * (fx - mid) < 0 else 0.5)
+            k = int(np.argmax(hit_t >= t - 0.2))
+            o["server"], o["server_w"], o["skip_cost"] = r["hit_players"][k], 1.0, 3.0
+            # a late hit is the return of a missed serve, unless it is that serve, put back
+            # by hits.add_missed_serves (inferred)
+            inferred = r.get("hit_inferred") or [False] * len(hit_t)
+            if hit_t[k] - t > 1.0 and not inferred[k]:
+                o["server"] = "far" if o["server"] == "near" else "near"
+                o["server_w"] = 0.5
+        if r.get("setup_t") is not None:
+            # the strict set-up from hits.split_at_setups (stages/setups.py) replaces the search
+            fp = front_players(feet, r["setup_t"] - 0.4, seg)
+            if fp is not None:
+                (nx, _), (fx, _) = fp
+                mid = cm.COURT_WIDTH / 2
+                o["setup_t"] = round(r["setup_t"], 2)
+                o["parity"] = diagonal_parity(nx, fx)
+                o["parity_w"] = 2.0 * min(1.0, (abs(nx - mid) + abs(fx - mid)) / 1.0)
+                o["server"], o["skip_cost"] = r["server"], 3.0
+        o["server_w"] = SETUP_SERVER_W if r.get("setup_t") is not None else SERVER_W
+        o["parity_w"] *= PARITY_SCALE
+        # shuttle handling: soon after the previous rally, with no serve set-up
+        quick = (i > 0 and rallies[i - 1]["segment"] == seg
+                 and r["start_t"] - rallies[i - 1]["end_t"] < HANDLING_GAP_S)
+        o["point_w"] = 0.0
+        if quick and r.get("setup_t") is None:
+            o["skip_cost"], o["point_w"] = 0.0, HANDLING_W
+        if view is not None:
+            blocked = view(seg, r["start_t"])
+            if blocked is not None and blocked >= VIEW_BLOCKED:
+                o["server_w"] = o["parity_w"] = 0.0
+        o["parity_w"] = round(o["parity_w"], 3)
+        out.append(o)
+    return out
+
+
+def is_recording_game(out_dir: Path) -> bool:
+    """A game of a long recording (split-games; meta.json kind "game"): a whole game filmed
+    from one phone, no highlight edits."""
+    meta = out_dir / "meta.json"
+    try:
+        return json.loads(meta.read_text()).get("kind") == "game" if meta.exists() else False
+    except (OSError, ValueError):
+        return False
+
+
+def _flip(side: str) -> str:
+    return "far" if side == "near" else "near"
+
+
+def _swap(score: dict) -> dict:
+    return {"near": score["far"], "far": score["near"]}
+
+
+def run(out_dir: Path, serve_rule: bool | None = None) -> dict:
+    """Winner of each rally: where the last shot came down when that is clear (landing.find),
+    else the next rally's server. serve_rule: winners from the serve rule (score_rules.solve,
+    the landing as one more observation) instead of the next rally's server. None (default):
+    on for the games of a recording (is_recording_game), off elsewhere.
+
+    Why on for recordings (decided with the user, Dec 4): on club footage the far pair's
+    serves are rarely seen, so "winner = next server" credited nearly every point to the
+    near pair (match 8 game 3: 29-5). With the serve-court parity from the serve set-ups
+    (stages/setups.py) the serve rule gives 21-7 there, and on the labelled examples it
+    equals the default rule (m44, m13) or decides the one rally the default leaves unknown
+    (doubles-side). Broadcast clips and highlight videos keep the next-serve rule (a jump cut
+    disables the serve rule anyway).
+
+    Deciding game (match.json change_ends_at, `cli change-ends`): the teams change ends when a
+    side reaches that score. Rally winners, servers and each rally's score_after are physical
+    (near/far as on screen); the top-level "score" is by the sides at the start of the game."""
+    if serve_rule is None:
+        serve_rule = is_recording_game(out_dir)
+    import match_window
+
+    ends_at = match_window.load(out_dir).change_ends_at  # deciding game: ends change here
     hits = json.loads((out_dir / "hits.json").read_text())
     players = pq.read_table(out_dir / "players.parquet").to_pydict()
     psum = json.loads((out_dir / "players.json").read_text())
     rallies = hits["rallies"]
     import edits as ed
 
-    fixed = {k: v for k, v in ed.rally_winners(ed.load(out_dir)).items() if v is not None}
+    user_edits = ed.load(out_dir)  # winners confirmed by the user, per rally (None: not)
+    fixed = [ed.rally_winner(user_edits, [r["start_t"], *r["hit_times"]]) for r in rallies]
     view_path = out_dir / "view.parquet"
     view = pq.read_table(view_path).to_pydict() if view_path.exists() else None
 
@@ -330,6 +539,23 @@ def run(out_dir: Path) -> dict:
         return any(mains[k]["start_reason"] == "jump_cut" for k in range(a + 1, b + 1)
                    if k < len(mains))
 
+    lands = ld.find(out_dir, rallies, psum.get("match_type", "singles"))
+
+    def land_winner(i: int) -> str | None:
+        """Rally i's winner from a SEEN landing. A predicted one (the flight run on to the
+        floor after the shuttle was lost) is kept in the output but does not decide: hiding
+        the last 0.35 s of seen landings, the prediction was 0.6 m off on median and 1.1 m
+        at worst (4 rallies, Dec 4), and it made the one wrong call on the labelled examples."""
+        L = lands[i]
+        return L["winner"] if L and L["winner"] and L["how"] != "predicted" else None
+
+    def land_why(i: int) -> str | None:
+        """Short basis of rally i's winner from its landing, None if the landing decides nothing."""
+        if not land_winner(i):
+            return None
+        L = lands[i]
+        return "did not cross the net" if L["call"] == "own_side" else f"landed {L['call']} ({L['side']} court)"
+
     launch_off = launch_off_reason(out_dir)
     smash_list = sm.find(hits["hits"], rallies, position=lambda s, t: player_at(players, s, t),
                          landing=_landing_finder(out_dir),
@@ -344,25 +570,100 @@ def run(out_dir: Path) -> dict:
         x["won_point"] = False
     by_t = {(x["segment"], x["t"]): x for x in smash_list}
 
-    # winners from the next serve, unless the user said otherwise
-    score = {"near": 0, "far": 0}
+    def next_serve_winner(i: int) -> str | None:
+        """The next rally's server when it can be trusted (same footage, view clear)."""
+        nxt = rallies[i + 1] if i + 1 < len(rallies) else None
+        if nxt is None or skipped(rallies[i]["segment"], nxt["segment"]):
+            return None
+        blocked = view_max(nxt["segment"], nxt["start_t"])
+        return None if blocked is not None and blocked >= VIEW_BLOCKED else nxt["server"]
+
+    def winners_next_serve() -> list[dict]:
+        """Old rule (jump cuts between rallies): the winner is the next rally's server."""
+        score = {"near": 0, "far": 0}  # by start side
+        res = []
+        for i, r in enumerate(rallies):
+            swapped = ends_at is not None and max(score.values()) >= ends_at
+            nxt = rallies[i + 1] if i + 1 < len(rallies) else None
+            blocked = None
+            if nxt is not None and not skipped(r["segment"], nxt["segment"]):
+                winner, why = nxt["server"], "served next"
+                blocked = view_max(nxt["segment"], nxt["start_t"])
+                if blocked is not None and blocked >= VIEW_BLOCKED:
+                    winner, why = None, (f"view blocked at the next serve "
+                                         f"(it looked like {nxt['server']} served)")
+            else:
+                winner, why = None, "last rally" if nxt is None else "highlight edit before the next serve"
+            by_serve = winner
+            if winner and why == "served next" and ends_at is not None and not swapped:
+                # the next serve is seen from the next rally's ends: if this point is the one
+                # that reaches ends_at, the winner serves from the other side
+                stay, change = dict(score), dict(score)
+                stay[winner] += 1
+                change[_flip(winner)] += 1
+                stay_ok, change_ok = max(stay.values()) < ends_at, max(change.values()) >= ends_at
+                if change_ok and stay_ok:
+                    winner, why = None, "change of ends: the next serve fits either side"
+                elif change_ok:
+                    winner = _flip(winner)
+            if land_why(i):
+                winner, why = land_winner(i), land_why(i)
+            if fixed[i]:
+                winner, why = fixed[i], "confirmed by the user"
+            if winner:
+                score[_flip(winner) if swapped else winner] += 1
+            res.append({"winner": winner, "why": why, "blocked": blocked, "point": True,
+                        "next_serve_winner": by_serve,
+                        "after_game": False, "server_solved": None, "setup_t": None,
+                        "parity_obs": None,
+                        "score_after": _swap(score) if swapped else dict(score),
+                        "score_after_start": dict(score), "ends_swapped": swapped})
+        return res
+
+    def winners_by_rules() -> list[dict]:
+        """Serve rule and game rules over the whole game (score_rules.solve)."""
+        import score_rules
+
+        so = serve_observations(rallies, players, view_max)
+        pobs = [score_rules.PointObs(
+            server=o["server"], server_w=o["server_w"], parity=o["parity"],
+            parity_w=o["parity_w"], skip_cost=o["skip_cost"], point_w=o["point_w"],
+            fixed_winner=fixed[i],
+            winner=land_winner(i), winner_w=LANDING_W if land_winner(i) else 0.0)
+            for i, (o, r) in enumerate(zip(so, rallies, strict=True))]
+        res = []
+        solved_rules = score_rules.solve(pobs, after_game_cost=GAME_END_COST,
+                                          change_ends_at=ends_at)
+        for i, (o, r, sol) in enumerate(zip(so, rallies, solved_rules, strict=True)):
+            winner = sol["winner"]
+            if fixed[i]:
+                why = "confirmed by the user"
+            elif sol["after_game"]:
+                why = "after the game ended"
+            elif not sol["point"]:
+                why = "not a point (shuttle handling or split rally)"
+            elif winner is None:
+                why = "last rally"
+            elif land_why(i) and winner == land_winner(i):
+                why = land_why(i)
+            else:
+                why = "serve rule"
+            res.append({"winner": winner, "why": why, "blocked": view_max(r["segment"], r["start_t"]),
+                        "next_serve_winner": next_serve_winner(i), "point": sol["point"], "after_game": sol["after_game"],
+                        "server_solved": sol["server"], "setup_t": o["setup_t"],
+                        "parity_obs": o["parity"], "score_after": sol["score_after"],
+                        "score_after_start": sol["score_after_start"],
+                        "ends_swapped": sol["ends_swapped"]})
+        return res
+
+    no_jump = not any(skipped(a["segment"], b["segment"]) for a, b in itertools.pairwise(rallies))
+    solved = winners_by_rules() if serve_rule and no_jump else winners_next_serve()
     out_rallies = []
     over = point_ends(out_dir, rallies)
     for i, r in enumerate(rallies):
-        nxt = rallies[i + 1] if i + 1 < len(rallies) else None
-        blocked = None
-        if nxt is not None and not skipped(r["segment"], nxt["segment"]):
-            winner, why = nxt["server"], "served next"
-            blocked = view_max(nxt["segment"], nxt["start_t"])
-            if blocked is not None and blocked >= VIEW_BLOCKED:
-                winner, why = None, (f"view blocked at the next serve "
-                                     f"(it looked like {nxt['server']} served)")
-        else:
-            winner, why = None, "last rally" if nxt is None else "highlight edit before the next serve"
-        if ed.rally_key(r["start_t"]) in fixed:
-            winner, why = fixed[ed.rally_key(r["start_t"])], "confirmed by the user"
-        if winner:
-            score[winner] += 1
+        sv = solved[i]
+        winner, why, blocked = sv["winner"], sv["why"], sv["blocked"]
+        score = sv["score_after"]
         last_t, last_p = r["hit_times"][-1], r["hit_players"][-1]
         last_slot = (r.get("hit_slots") or r["hit_players"])[-1]  # doubles: which partner
         won_last = winner is not None and last_p == winner  # the winning shot
@@ -375,7 +676,13 @@ def run(out_dir: Path) -> dict:
             "start_t": r["start_t"], "end_t": r["end_t"], "segment": r["segment"],
             "point_end_t": round(over[i], 3),  # the shuttle down after the last hit
             "touches": r["touches"], "server": r["server"], "hit_times": r["hit_times"],
-            "winner": winner, "winner_basis": why, "needs_confirmation": winner is None,
+            "winner": winner, "winner_basis": why,
+            "next_serve_winner": sv["next_serve_winner"],  # debugging: the old rule's answer
+            "landing": lands[i],  # where the last shot came down (landing.find), or None
+            "needs_confirmation": sv["point"] and winner is None,
+            "point": sv["point"], "after_game": sv["after_game"],
+            "server_solved": sv["server_solved"], "setup_t": sv["setup_t"],
+            "parity_obs": sv["parity_obs"],
             "view_blocked_max": blocked,  # court_hidden before the next serve (debugging)
             "confirmed": why == "confirmed by the user",
             "winning_shot_by": last_p if won_last else None,
@@ -383,7 +690,8 @@ def run(out_dir: Path) -> dict:
             "winning_shot_pid": (pid_at(players, last_slot, last_t) or None) if won_last else None,
             "winning_smash": smash,
             "winning_shot_kmh_est": speed,  # smashes only
-            "score_after": dict(score),  # known winners only, from 0-0
+            "score_after": dict(score),  # near/far as on screen; known winners only, from 0-0
+            "ends_swapped": sv["ends_swapped"],  # played after the teams changed ends
         })
     longest = max(out_rallies, key=lambda r: r["touches"], default=None)
     # one entry per tracked player: near/far in singles, near_1 ... far_2 in doubles
@@ -401,7 +709,9 @@ def run(out_dir: Path) -> dict:
         "smashes": smash_list,
         "rallies_total": len(out_rallies),
         "rallies_needing_confirmation": sum(r["needs_confirmation"] for r in out_rallies),
-        "score": dict(score),
+        "score": dict(solved[-1]["score_after_start"]) if solved else {"near": 0, "far": 0},
+        "change_ends_at": ends_at,
+        "ends_changed_t": next((r["start_t"] for r in out_rallies if r["ends_swapped"]), None),
         "longest_rally": {"touches": longest["touches"], "start_t": longest["start_t"]}
         if longest else None,
         "match_type": psum.get("match_type", "singles"),

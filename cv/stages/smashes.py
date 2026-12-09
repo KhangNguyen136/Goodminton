@@ -108,12 +108,17 @@ class SmashParams:
 
 def fly(p0, v0, ts) -> np.ndarray:
     """Positions (N, 3) at times ts (seconds after the hit, increasing) of a shuttle leaving
-    p0 with velocity v0: dv/dt = (0, 0, -g) - (g / VT^2) |v| v, RK4 with a 1/600 s step."""
+    p0 with velocity v0: dv/dt = (0, 0, -g) - (g / VT^2) |v| v, RK4 with a 1/150 s step.
+
+    The step: drag halves a smash's speed in ~35 ms, far longer than 1/150 s, so RK4 at this
+    step moves positions by at most 0.02 mm against 1/600 s (smash, lift, clear, drive
+    flights over 1.5 s), at a quarter of the time. This function is ~90% of the 3D stage's
+    time (inside least_squares), which took 18 of the 20 minutes of a 9-minute club game."""
     # plain floats: this runs thousands of times inside least_squares, and tiny numpy
     # arrays are ~10x slower than scalars here
     px, py, pz = (float(a) for a in p0)
     vx, vy, vz = (float(a) for a in v0)
-    out, t, dt, k = [], 0.0, 1 / 600, G / VT**2
+    out, t, dt, k = [], 0.0, 1 / 150, G / VT**2
 
     def acc(ux, uy, uz):
         c = k * (ux * ux + uy * uy + uz * uz) ** 0.5

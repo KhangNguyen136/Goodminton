@@ -12,6 +12,10 @@ Things to settle before any public or commercial release. Not needed for develop
       testing only; keep the attribution.
 - [ ] **RF-DETR:** only the Nano to Large sizes are Apache 2.0; confirm the shipped size
       and weights.
+- [ ] **ViTPose** (`usyd-community/vitpose-base-simple`, Apache 2.0, trained on COCO only;
+      used by `cli pose`): confirm the weights' licence again, and that COCO-trained
+      weights are acceptable (the same question as RF-DETR's). Do not switch to the
+      "vitpose-plus" checkpoints: they are trained on more datasets, some research-only.
 - [ ] **ffmpeg:** the dev build uses x264 (GPL). Ship an LGPL build with a licensed H.264
       encoder, or transcode in a cloud service.
 - [ ] **yt-dlp** (Unlicense, public domain) downloads YouTube links. Downloading may

@@ -288,6 +288,15 @@ class PlayersEval(BaseModel):
 def evaluate(out_dir: Path, calib: Calibration, tol_s: float | None = None) -> PlayersEval:
     labels = FeetLabels.load(out_dir / LABEL_FILE)
     segments, seg_size = _load_segments(out_dir, calib)
+    # The segment a label is in, by its time: the stored number is the one at labelling
+    # time, and goes stale when the cut stage is redone (ShuttleSet 44's labels were made
+    # before its match window moved). A label no main segment holds now is left out.
+    regrouped = []
+    for lb in labels.labels:
+        k = next((i for i, (a, b, _) in enumerate(segments) if a <= lb.t < b), None)
+        if k is not None:
+            regrouped.append(lb.model_copy(update={"segment": k}))
+    labels = labels.model_copy(update={"labels": regrouped})
     tab = pq.read_table(out_dir / "players.parquet").to_pydict()
     fps = json.loads((out_dir / "players.json").read_text())["fps"]
     tol = tol_s if tol_s is not None else 0.6 / fps

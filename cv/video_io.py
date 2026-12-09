@@ -134,6 +134,60 @@ def iter_frames(
             index += 1
 
 
+def iter_frames_resized(
+    path: str | Path,
+    size: tuple[int, int],
+    *,
+    start_s: float = 0.0,
+    end_s: float | None = None,
+    workers: int = 4,
+    min_interval_s: float = 0.0,
+) -> Iterator[Frame]:
+    """Every frame in presentation order as an RGB array resized to size (width, height)
+    with Pillow's default (bicubic) filter, the recipe TrackNetV3 was trained with.
+    min_interval_s: subsample by time, as in iter_frames.
+
+    Same pixels as BGR decoding + channel reversal + Pillow resize, at a quarter of the
+    cost: the decoder converts straight to RGB, and the resizes (Pillow releases the GIL)
+    run on `workers` threads, a few frames ahead of the consumer. Measured on 1080p60:
+    40 -> 9 ms per frame, bit-identical output on 600 frames."""
+    from collections import deque
+    from concurrent.futures import ThreadPoolExecutor
+
+    def resize(img):
+        return np.asarray(img.resize(size))
+
+    pending: deque = deque()
+    with av.open(str(path)) as c, ThreadPoolExecutor(max(1, workers)) as pool:
+        s = _video_stream(c)
+        s.thread_type = "AUTO"
+        tb = Fraction(s.time_base.numerator, s.time_base.denominator)
+        if start_s > 0:
+            c.seek(int(start_s / tb), stream=s, backward=True)
+        index = 0
+        last_kept: float | None = None
+        for frame in c.decode(s):
+            if frame.pts is None:
+                continue
+            t = float(frame.pts * tb)
+            if t < start_s - 1e-9:
+                continue
+            if end_s is not None and t >= end_s:
+                break
+            if last_kept is not None and t - last_kept < min_interval_s - 1e-9:
+                index += 1
+                continue
+            last_kept = t
+            pending.append((index, int(frame.pts), pool.submit(resize, frame.to_image())))
+            index += 1
+            while len(pending) > 4 * max(1, workers):
+                i, pts, fut = pending.popleft()
+                yield Frame(index=i, pts=pts, time_base=tb, image=fut.result())
+        while pending:
+            i, pts, fut = pending.popleft()
+            yield Frame(index=i, pts=pts, time_base=tb, image=fut.result())
+
+
 def read_frame_at(path: str | Path, t: float, max_width: int | None = None) -> Frame:
     """The first frame at or after time t (seconds)."""
     for frame in iter_frames(path, start_s=t, max_width=max_width):

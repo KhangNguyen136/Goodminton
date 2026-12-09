@@ -248,3 +248,92 @@ def test_player_colors_match_the_overlay():
     assert pc["near_1"] == {"hex": "#ff8c00", "tag": "N1"}  # BGR (0, 140, 255)
     assert pc["far_2"] == {"hex": "#145aff", "tag": "F2"}
     assert pc["P2"] == {"hex": "#00dce6", "tag": "Lee"}
+
+
+def test_last_shot_landing_decides_the_winner_against_the_next_serve(tmp_path):
+    """Far hits the last shot at t=1.0 and it comes down inside the near court at (3, 2) m:
+    near loses, whatever the next rally's server (near) says. The last rally has no landing
+    seen and no next serve: unknown."""
+    import geometry as geo
+    import synthetic
+
+    H = synthetic.broadcast_homography(960, 540)
+    rallies = [_rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+               _rally(0, 5.0, "near", [5.0, 6.0], ["near", "far"])]
+    rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 5, 6] for s in ("near", "far")]
+    _write(tmp_path, rallies, rows, reasons=("video_start",))
+    seg = json.loads((tmp_path / "segments.json").read_text())
+    seg["shots"][0]["homography"] = H.tolist()
+    seg["frame_width"], seg["frame_height"] = 960, 540
+    (tmp_path / "segments.json").write_text(json.dumps(seg))
+    (tmp_path / "shuttle.json").write_text(json.dumps({"frame_width": 960}))
+    ts = np.round(np.arange(1.0 + 1 / 30, 2.0 + 1e-9, 1 / 30), 4)
+    yy = np.where(ts <= 1.5, np.interp(ts, [1.0, 1.5], [11.0, 2.0]), 2.0 - 0.5 * (ts - 1.5))
+    px = geo.project(H, np.column_stack([np.full(len(ts), 3.0), yy]))
+    pq.write_table(pa.table({"t": list(ts), "segment": [0] * len(ts), "x": list(px[:, 0]),
+                             "y": list(px[:, 1]), "inpainted": [False] * len(ts)}),
+                   tmp_path / "shuttle.parquet")
+    r = stats.run(tmp_path)
+    first, last = r["rallies"][0], r["rallies"][1]
+    assert first["winner"] == "far" and first["next_serve_winner"] == "near"
+    assert first["winner_basis"] == "landed in (near court)"
+    assert first["landing"]["call"] == "in" and abs(first["landing"]["xy"][1] - 2.0) < 0.1
+    assert last["landing"] is None and last["winner"] is None and last["needs_confirmation"]
+    assert r["score"] == {"near": 0, "far": 1}
+    # the user's confirmation still wins
+    import edits as ed
+
+    ed.set_rally_winner(tmp_path, 0.0, "near")
+    again = stats.run(tmp_path)["rallies"][0]
+    assert again["winner"] == "near" and again["confirmed"] and again["landing"]["winner"] == "far"
+
+
+def test_deciding_game_score_by_start_side(tmp_path):
+    import match_window
+
+    rallies = [
+        _rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+        _rally(0, 10.0, "far", [10.0, 11.0, 12.0], ["far", "near", "far"]),
+        _rally(0, 20.0, "far", [20.0], ["far"]),
+        _rally(1, 40.0, "near", [40.0], ["near"]),
+    ]
+    rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 10, 11, 12, 20, 40]
+            for s in ("near", "far")]
+    _write(tmp_path, rallies, rows)
+    assert stats.run(tmp_path)["change_ends_at"] is None
+    match_window.MatchWindow(change_ends_at=2).save(tmp_path)
+    r = stats.run(tmp_path)
+    assert [x["ends_swapped"] for x in r["rallies"]] == [False, False, True, True]
+    assert r["ends_changed_t"] == 20.0 and r["change_ends_at"] == 2
+    assert r["rallies"][1]["score_after"] == {"near": 0, "far": 2}
+    assert r["rallies"][2]["score_after"] == {"near": 2, "far": 0}  # physical, as on screen
+    assert r["score"] == {"near": 0, "far": 2}  # by start side
+
+
+def test_next_serve_across_the_change_of_ends(tmp_path):
+    import match_window
+
+    # 1-1 (near won rally 2), near serves rally 3 and wins: 2-1, the ends change, so near now
+    # serves rally 4 from the far side. The next serve says "far": only the change fits it.
+    rallies = [
+        _rally(0, 0.0, "near", [0.0, 1.0], ["near", "far"]),
+        _rally(0, 10.0, "far", [10.0, 11.0], ["far", "near"]),
+        _rally(0, 20.0, "near", [20.0, 21.0], ["near", "far"]),
+        _rally(0, 40.0, "far", [40.0, 41.0], ["far", "near"]),
+    ]
+    rows = [(t, s, 3.0, 2.0 if s == "near" else 11.0) for t in [0, 1, 10, 11, 20, 21, 40, 41]
+            for s in ("near", "far")]
+    _write(tmp_path, rallies, rows)
+    match_window.MatchWindow(change_ends_at=2).save(tmp_path)
+    r = stats.run(tmp_path, serve_rule=False)
+    # at 0-1 a near serve next fits near winning (1-1) and far winning (2-0, ends changed)
+    assert r["rallies"][1]["winner"] is None
+    assert r["rallies"][1]["winner_basis"].startswith("change of ends")
+    import edits as ed
+
+    ed.set_rally_winner(tmp_path, 10.0, "near")  # the user says near won it: 1-1
+    r = stats.run(tmp_path, serve_rule=False)
+    assert [x["winner"] for x in r["rallies"][:3]] == ["far", "near", "near"]
+    assert r["rallies"][2]["next_serve_winner"] == "far"  # the raw reading
+    assert r["score"] == {"near": 2, "far": 1}  # by start side
+    assert r["rallies"][3]["ends_swapped"]

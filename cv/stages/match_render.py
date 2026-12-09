@@ -3,8 +3,8 @@ sound, plus the match statistics and a YouTube title and description.
 
 Reads recording.json in the recording folder (see docs/RECORDINGS.md), and for each
 included game its run folder games/<n>/. A game's overlay.mp4 is reused when it was drawn
-with the same options from the same stats.json (overlay.json), else the overlay stage draws
-it again. Writes matches/<m>/match.mp4, match_times.json, match_stats.json, youtube.json.
+in the current look with the same drawing options from the same stats.json (overlay.json),
+else the overlay stage draws it again. Writes matches/<m>/match.mp4, match_times.json, match_stats.json, youtube.json.
 
 ffmpeg (and ffprobe) run as separate programs, as in overlay.to_h264.
 """
@@ -23,6 +23,8 @@ AUDIO_RATE = 48000
 X264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p"]
 DRIFT_TOL_S = 0.05  # video and audio of a span differing by more than this: stretch the audio
 AAC = ["-c:a", "aac", "-ar", str(AUDIO_RATE), "-ac", "2"]
+CUT_FADE_S = 0.02  # sound ramp at every cut: no audible fade, just no click (hard cuts)
+GAME_FADE_S = 0.02  # ... and at the game's start and end
 
 
 def _log(msg: str) -> None:
@@ -76,7 +78,10 @@ def _video_file(gd: Path) -> Path:
 
 
 def overlay_current(gd: Path, opts: dict) -> bool:
-    """overlay.mp4 can be reused: drawn with these options from this stats.json."""
+    """overlay.mp4 can be reused: drawn in the current look, with these options (only those
+    that change the drawing) from this stats.json."""
+    from stages import overlay as ov
+
     meta, stats = gd / "overlay.json", gd / "stats.json"
     if not (meta.exists() and stats.exists() and (gd / "overlay.mp4").exists()
             and (gd / "overlay_times.json").exists()):
@@ -85,10 +90,8 @@ def overlay_current(gd: Path, opts: dict) -> bool:
         d = json.loads(meta.read_text())
     except ValueError:
         return False
-    def key(o):  # the overlay never draws the heatmap (only the card after it does)
-        return {k: v for k, v in (o or {}).items() if k != "heatmap"}
-
-    return key(d.get("options")) == key(opts) and d.get("stats_mtime") == stats.stat().st_mtime
+    return (d.get("look") == ov.LOOK and ov.reuse_keys(d.get("options") or {}) == ov.reuse_keys(opts)
+            and d.get("stats_mtime") == stats.stat().st_mtime)
 
 
 def _ensure_overlay(gd: Path) -> None:
@@ -137,6 +140,14 @@ def span_drifts(spans: list, fps: float, overlay_s: float) -> list[tuple[float, 
     return out
 
 
+def afade_filter(length: float, fade_in: float, fade_out: float) -> str:
+    """afade filters (with a leading comma) for a span of `length` seconds: in over
+    fade_in, out over fade_out; both shortened for a span too short for them."""
+    scale = min(1.0, length / max(fade_in + fade_out, 1e-9))
+    fi, fo = fade_in * scale, fade_out * scale
+    return (f",afade=t=in:st=0:d={fi:.4f},afade=t=out:st={max(length - fo, 0.0):.4f}:d={fo:.4f}")
+
+
 def _game_part(ff: str, fp: str, gd: Path, out: Path) -> float:
     """overlay.mp4 with the source audio for the overlay's spans -> out (mp4). Returns the
     largest video/audio length difference of a span (seconds, before any correction)."""
@@ -160,8 +171,11 @@ def _game_part(ff: str, fp: str, gd: Path, out: Path) -> float:
             stretch = ""
             if abs(v_len - a_len) > DRIFT_TOL_S and v_len > 0:
                 stretch = "," + atempo_chain(a_len / v_len)  # audio longer: play it faster
+            fade = afade_filter(v_len if stretch else a_len,
+                                GAME_FADE_S if i == 0 else CUT_FADE_S,
+                                GAME_FADE_S if i == len(spans) - 1 else CUT_FADE_S)
             parts.append(f"[1:a:0]atrim=start={max(a - start, 0.0):.4f}:duration={a_len:.4f},"
-                         f"asetpts=PTS-STARTPTS{stretch}[a{i}]")
+                         f"asetpts=PTS-STARTPTS{stretch}{fade}[a{i}]")
         chain = "".join(f"[a{i}]" for i in range(len(spans)))
         fc = (";".join(parts) + f";{chain}concat=n={len(spans)}:v=0:a=1,"
               f"aresample={AUDIO_RATE},aformat=channel_layouts=stereo,apad[a]")
@@ -220,13 +234,14 @@ def _winner_side(score: dict | None) -> str | None:
 
 
 def _roster_names(gd: Path) -> dict[str, dict]:
-    """Named players of a game: roster id -> {"name", "side"}. Unnamed players are left out."""
+    """Named players of a game: roster id -> {"name", "side", "t"}: the side
+    where the player was clicked, at roster time t. Unnamed players are left out."""
     import roster as ro
 
     team = ro.load(gd)
     if team is None:
         return {}
-    return {q.id: {"name": q.name.strip(), "side": q.side} for q in team.players if q.name.strip()}
+    return {q.id: {"name": q.name.strip(), "side": q.side, "t": team.t} for q in team.players if q.name.strip()}
 
 
 def build_stats(match: dict, games: list[dict], stats_by_n: dict[int, dict],
@@ -240,7 +255,8 @@ def build_stats(match: dict, games: list[dict], stats_by_n: dict[int, dict],
         n = g["n"]
         st = stats_by_n[n]
         score = st.get("score") or {"near": 0, "far": 0}
-        winner = _winner_side(score)
+        winner = _winner_side(score)  # a start side (see change_ends_at in stats.json)
+        changed_t = st.get("ends_changed_t")
         lr = st.get("longest_rally")
         touches = lr["touches"] if lr else None
         rallies = st.get("rallies_total", len(st.get("rallies", [])))
@@ -260,7 +276,10 @@ def build_stats(match: dict, games: list[dict], stats_by_n: dict[int, dict],
                 "games": 0, "distance_m": 0.0, "winning_shots": 0, "winning_smashes": 0,
                 "smashes": 0, "fastest_smash_kmh_est": None, "games_won": 0})
             p["games"] += 1
-            p["games_won"] += int(winner is not None and info["side"] == winner)
+            side = info["side"]  # to the side the player started the game on
+            if changed_t is not None and info.get("t", 0.0) >= changed_t:
+                side = "far" if side == "near" else "near"
+            p["games_won"] += int(winner is not None and side == winner)
             p["distance_m"] = round(p["distance_m"] + (q.get("distance_m") or 0.0), 1)
             for k in ("winning_shots", "winning_smashes", "smashes"):
                 p[k] += q.get(k) or 0

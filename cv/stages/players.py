@@ -123,6 +123,36 @@ class PlayerParams:
     hold_overlap: float = 0.25
     max_look_dist: float = 0.7
     id_window_s: float = 1.0  # player ids are a majority vote over this window
+    # Hit anchors (anchor_at_hits). A hit is a fact about a hidden hitter: at that moment the
+    # feet stood within racket reach of the shuttle's ground track. anchor_reach_m is the
+    # 95th percentile of that distance over hits whose hitter was seen (measured, see
+    # docs/REVIEW.md); anchor_z is the height band the shuttle can be at when hit (feet
+    # to overhead smash); anchor_max_gap_s is the longest gap the anchors may fill, split
+    # into pieces of at most fill_max_s. anchor_min_gap_s: shorter gaps keep the straight
+    # line. Hide-and-recover on 994 seen hits (club doubles games 1/3/5, examples; Dec 4):
+    # where the anchor moved the point, the error went 0.21 -> 0.36 m (0.6 s gaps),
+    # 0.37 -> 0.43 (1.0 s), 0.66 -> 0.59 (1.5 s), 1.01 -> 0.79 (2.5 s): it only helps on
+    # long gaps, where the straight line has drifted far.
+    anchor_reach_m: float = 1.1
+    anchor_z: tuple[float, float] = (0.3, 3.3)
+    anchor_max_gap_s: float = 4.0
+    anchor_min_gap_s: float = 1.5
+    # Position smoother: a constant-velocity Kalman filter with RTS smoothing per piece
+    # (kalman_track). Each foot point's noise is the camera's resolution there: a foot-point
+    # error of foot_sigma box heights in the image, carried to the floor through the
+    # homography's Jacobian, so far-court depth (coarse from a low or corner camera) is
+    # trusted less than the near court. smooth_q is the acceleration noise (m^2/s^3). Only
+    # smooth_q / foot_sigma^2 matters. A hit-anchored fill is a soft measurement with
+    # sigma anchor_sigma_m; plain fills, hidden and airborne rows have none (the smoother
+    # bridges them). Measured on clicked feet, q 20, k 0.04 (old median + mean in brackets):
+    # bwf highlights far median 28 -> 22 cm (p90 47 -> 42), near 19 -> 17; ShuttleSet 44 far
+    # 46 -> 44, near 37 -> 36; distance on the amateur clips 10-17% lower.
+    smooth_q: float = 20.0
+    foot_sigma: float = 0.04
+    anchor_sigma_m: float = 0.5
+    # Distance is summed over positions resampled at this step, so the jitter between 15 Hz
+    # frames does not add up.
+    distance_step_s: float = 0.2
 
 
 def box_iou(a: np.ndarray, b) -> np.ndarray:
@@ -266,6 +296,7 @@ class _Row:
     airborne: bool = False
     hidden: bool = False  # foot point behind a closer player's box
     filled: bool = False  # position filled across a gap, not seen
+    anchored: bool = False  # filled through a hit anchor (piecewise), see anchor_point
     look: list[float] | None = None  # roster.appearance of the box (when tagged players)
     pid: str = ""  # the tagged player this is (roster ids P1..P4), "" if unknown
 
@@ -335,6 +366,59 @@ def smooth_track(t: np.ndarray, xy: np.ndarray, p: PlayerParams
             ker = np.ones(k) / k
             out[s] = np.column_stack([np.convolve(pad[:, j], ker, mode="valid") for j in (0, 1)])
     return out, pieces
+
+
+def homography_jacobian(Hinv: np.ndarray, uv, e: float = 1.0) -> np.ndarray:
+    """2x2 Jacobian of the image-to-court map (Hinv: pixels -> metres) at pixel uv:
+    metres of floor per pixel along u and v (central differences over +-e pixels)."""
+    uv = np.asarray(uv, float)
+    a = geo.project(Hinv, [uv + [e, 0], uv - [e, 0], uv + [0, e], uv - [0, e]])
+    return np.column_stack([(a[0] - a[1]) / (2 * e), (a[2] - a[3]) / (2 * e)])
+
+
+def kalman_track(t: np.ndarray, z: np.ndarray, R: np.ndarray, q: float) -> np.ndarray:
+    """Constant-velocity Kalman filter with RTS smoothing. t (n,) seconds, z (n, 2)
+    measured positions (rows of NaN have no measurement and are bridged), R (n, 2, 2)
+    their covariances (m^2), q the acceleration noise (m^2/s^3). Returns (n, 2) positions.
+    At least one row of z must be finite."""
+    n = len(t)
+    x = np.zeros((n, 4))
+    P = np.zeros((n, 4, 4))
+    xp = np.zeros((n, 4))
+    Pp = np.zeros((n, 4, 4))
+    Fs = [np.eye(4)] * n
+    Hm = np.array([[1, 0, 0, 0], [0, 1, 0, 0.0]])
+    first = int(np.argmax(np.isfinite(z[:, 0])))
+    xc = np.array([z[first, 0], z[first, 1], 0.0, 0.0])
+    Pc = np.diag([1.0, 1.0, 4.0, 4.0])
+    for i in range(n):
+        dt = float(t[i] - t[i - 1]) if i else 0.0
+        F = np.array([[1, 0, dt, 0], [0, 1, 0, dt], [0, 0, 1, 0], [0, 0, 0, 1.0]])
+        Q = q * np.array([[dt**3 / 3, 0, dt**2 / 2, 0], [0, dt**3 / 3, 0, dt**2 / 2],
+                          [dt**2 / 2, 0, dt, 0], [0, dt**2 / 2, 0, dt]])
+        xc = F @ xc
+        Pc = F @ Pc @ F.T + Q
+        Fs[i], xp[i], Pp[i] = F, xc, Pc
+        if np.isfinite(z[i, 0]):
+            S = Hm @ Pc @ Hm.T + R[i]
+            K = Pc @ Hm.T @ np.linalg.inv(S)
+            xc = xc + K @ (z[i] - Hm @ xc)
+            Pc = (np.eye(4) - K @ Hm) @ Pc
+        x[i], P[i] = xc, Pc
+    xs = x.copy()
+    for i in range(n - 2, -1, -1):
+        C = P[i] @ Fs[i + 1].T @ np.linalg.inv(Pp[i + 1])
+        xs[i] = x[i] + C @ (xs[i + 1] - xp[i + 1])
+    return xs[:, :2]
+
+
+def resampled_length(t: np.ndarray, xy: np.ndarray, step_s: float) -> float:
+    """Length of the path resampled every step_s seconds (linear in time)."""
+    g = np.arange(t[0], t[-1], step_s)
+    if len(g) < 2:
+        return 0.0
+    pts = np.column_stack([np.interp(g, t, xy[:, 0]), np.interp(g, t, xy[:, 1])])
+    return float(np.linalg.norm(np.diff(pts, axis=0), axis=1).sum())
 
 
 def foot_points(boxes: np.ndarray, H: np.ndarray, lift: float) -> np.ndarray:
@@ -442,6 +526,106 @@ def fill_gaps(t_all: np.ndarray, t: np.ndarray, xy: np.ndarray, max_gap_s: float
     if not len(cand):
         return cand, np.zeros((0, 2))
     return cand, np.column_stack([np.interp(cand, t, xy[:, k]) for k in (0, 1)])
+
+
+def shuttle_ground_segment(cam: geo.Camera, uv, z_range: tuple[float, float] = (0.3, 3.3)
+                           ) -> np.ndarray | None:
+    """Where on the floor the shuttle can be, given where it is in the picture: the viewing
+    ray through uv at the heights z_range, as two ground points (2, 2) in court meters. Only
+    heights in front of the camera count (a low camera never sees a point below its own
+    height along an upward ray); None if none. Clipped to the court plus 3 m."""
+    o, d = cam.ray(np.asarray(uv, float).reshape(1, 2))
+    d = d[0]
+    if abs(d[2]) < 1e-9:
+        return None
+    lam = sorted((z - o[2]) / d[2] for z in z_range)
+    lo, hi = max(lam[0], 1e-6), lam[1]
+    if hi <= lo:
+        return None
+    # clip the parameter range to the box court + 3 m (Liang-Barsky)
+    box = ((-_ANCHOR_BOX_M, cm.COURT_WIDTH + _ANCHOR_BOX_M),
+           (-_ANCHOR_BOX_M, cm.COURT_LENGTH + _ANCHOR_BOX_M))
+    for k, (a, b) in enumerate(box):
+        if abs(d[k]) < 1e-12:
+            if not a <= o[k] <= b:
+                return None
+            continue
+        l0, l1 = sorted(((a - o[k]) / d[k], (b - o[k]) / d[k]))
+        lo, hi = max(lo, l0), min(hi, l1)
+        if hi <= lo:
+            return None
+    return np.array([(o + l * d)[:2] for l in (lo, hi)])
+
+
+_ANCHOR_BOX_M = 3.0  # shuttle_ground_segment keeps the court plus this margin
+
+
+def anchor_point(q, seg: np.ndarray, reach: float) -> np.ndarray:
+    """q if it is within `reach` of the segment seg (2, 2), else the point at distance
+    `reach` from the segment on the way to q (the closest point of the capsule)."""
+    q = np.asarray(q, float)
+    a, b = seg[0], seg[1]
+    ab = b - a
+    n2 = float(ab @ ab)
+    u = 0.0 if n2 < 1e-12 else float(np.clip((q - a) @ ab / n2, 0.0, 1.0))
+    c = a + u * ab
+    dist = float(np.linalg.norm(q - c))
+    if dist <= reach:
+        return q
+    return c + (q - c) * (reach / dist)
+
+
+def _apply_anchors(anchors: list, t: np.ndarray, xy: np.ndarray, t_all: np.ndarray,
+                   t_fill: np.ndarray, xy_fill: np.ndarray, p: PlayerParams, used: list | None
+                   ) -> tuple[np.ndarray, np.ndarray, set[float]]:
+    """Refill the gaps of the seen series (t, xy) that hold a hit anchor (segment, t_hit,
+    seg) piecewise through the anchored positions. Returns the new fill (times, positions)
+    and the (rounded) times that came from an anchor."""
+    by_gap: dict[int, list] = {}
+    for a in anchors:
+        t_hit = a[1]
+        j = int(np.searchsorted(t, t_hit))
+        if j == 0 or j >= len(t):
+            continue  # nothing seen on one side: no straight line to correct
+        if min(t_hit - t[j - 1], t[j] - t_hit) <= 1.5 / p.fps:
+            continue  # the hitter was seen at the hit
+        if not p.anchor_min_gap_s <= t[j] - t[j - 1] <= p.anchor_max_gap_s:
+            continue
+        by_gap.setdefault(j, []).append(a)
+    anchored: set[float] = set()
+    if not by_gap:
+        return t_fill, xy_fill, anchored
+    keep = np.ones(len(t_fill), bool)
+    add_t, add_xy = [], []
+    for j, group in by_gap.items():
+        t0, t1 = float(t[j - 1]), float(t[j])
+        r0, r1 = round(t0, 4), round(t1, 4)  # t_all and t_fill are rounded times
+        cand = t_all[(t_all > r0) & (t_all < r1)]
+        if not len(cand):
+            continue
+        in_gap = (t_fill > r0) & (t_fill < r1)
+        pts = [(t0, xy[j - 1])]
+        for _, t_hit, seg in sorted(group, key=lambda g: g[1]):
+            q = np.array([np.interp(t_hit, [t0, t1], [xy[j - 1][k], xy[j][k]]) for k in (0, 1)])
+            pts.append((float(t_hit), anchor_point(q, seg, p.anchor_reach_m)))
+        pts.append((t1, xy[j]))
+        pt = np.array([q[0] for q in pts])
+        # a gap the plain rules left unfilled needs every piece within fill_max_s
+        if not in_gap.any() and np.diff(pt).max() > p.fill_max_s:
+            continue
+        pxy = np.array([q[1] for q in pts])
+        keep &= ~in_gap
+        add_t.append(cand)
+        add_xy.append(np.column_stack([np.interp(cand, pt, pxy[:, k]) for k in (0, 1)]))
+        anchored.update(float(x) for x in np.round(cand, 4))
+        if used is not None:
+            used.extend(group)
+    if not add_t:
+        return t_fill, xy_fill, set()
+    t_new = np.concatenate([t_fill[keep], *add_t])
+    xy_new = np.vstack([xy_fill[keep], *add_xy])
+    order = np.argsort(t_new, kind="stable")
+    return t_new[order], xy_new[order], anchored
 
 
 def covered_by(box: np.ndarray, others: list[np.ndarray]) -> float:
@@ -638,10 +822,10 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     return result
 
 
-def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = None
-             ) -> PlayersResult:
-    """Redo foot points, jumps, smoothing and distances from the boxes in players.parquet,
-    without detecting again. Parameters not in the saved run take today's defaults."""
+def _rebuild(out_dir: Path, calib: Calibration, params: PlayerParams | None,
+             anchors: dict[str, list] | None = None, used: list | None = None):
+    """Foot points, jumps, fills and smoothing redone from the saved boxes (nothing written):
+    (rows, summaries, params, previous players.json, frame size)."""
     prev = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
     defaults = asdict(PlayerParams())
     detect_keys = ("fps", "margin_m", "crop_margin_m", "crop_head_room", "max_speed_mps",
@@ -659,18 +843,86 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
             for t, g, s, tr, x, y, c, b, f, lk in zip(
                 d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
                 d["box"], filled, looks, strict=True) if not f]  # detections only; fills redone
-    summaries = _smooth_and_summarize(rows, prev.frames, Hs, p, slots_for(prev.match_type))
+    summaries = _smooth_and_summarize(rows, prev.frames, Hs, p, slots_for(prev.match_type),
+                                      anchors, used)
     import roster as roster_mod
 
     team = roster_mod.load(out_dir)
     if team is not None:
         assign_ids(rows, team, p)
+    return rows, summaries, p, prev, frame_size
+
+
+def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = None,
+             anchors: dict[str, list] | None = None) -> PlayersResult:
+    """Redo foot points, jumps, smoothing and distances from the boxes in players.parquet,
+    without detecting again. Parameters not in the saved run take today's defaults.
+    anchors: see _smooth_and_summarize."""
+    rows, summaries, p, prev, frame_size = _rebuild(out_dir, calib, params, anchors)
     _write_rows(rows, out_dir)
     result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
                                      "frame_width": frame_size[0],
                                      "frame_height": frame_size[1]})
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return result
+
+
+def hit_anchors(out_dir: Path, calib: Calibration, p: PlayerParams, slots: set[str]
+                ) -> tuple[dict[str, list], int]:
+    """{slot: [(segment, t_hit, ground segment)]} from hits.json, and the number of hits
+    read. Skipped: inferred hits, hits with no shuttle position, above the picture, or with
+    no slot among `slots` (in singles the side is the slot)."""
+    hj = json.loads((out_dir / "hits.json").read_text())
+    sj = json.loads((out_dir / "shuttle.json").read_text())
+    width = sj["frame_width"]
+    height = round(sj.get("frame_height") or width * 9 / 16)
+    try:  # the 3D camera in the pixels hits.json is in (the shuttle frame)
+        cam = calib.camera(width, height)
+    except Exception:  # noqa: BLE001 - no camera, no anchors
+        return {}, 0
+    out: dict[str, list] = {}
+    n = 0
+    for h in hj["hits"]:
+        slot = h.get("slot") or h.get("player")
+        x, y = h.get("x"), h.get("y")
+        if (h.get("inferred") or h.get("above_frame") or slot not in slots
+                or x is None or y is None or not np.isfinite([x, y]).all()):
+            continue
+        n += 1
+        seg = shuttle_ground_segment(cam, (x, y), p.anchor_z)
+        if seg is not None:
+            out.setdefault(slot, []).append((int(h["segment"]), float(h["t"]), seg))
+    return out, n
+
+
+def anchor_at_hits(out_dir: Path, calib: Calibration, params: PlayerParams | None = None
+                   ) -> dict:
+    """Use every hit as an anchor on its hitter's position (see PlayerParams.anchor_*):
+    redoes the fills of players.parquet / players.json through them. Idempotent, since the
+    fills are rebuilt from the detections. Returns counts: hits read, anchors used, rows
+    whose position changed against the plain fill, rows added."""
+    rows0, _, p, _, _ = _rebuild(out_dir, calib, params)
+    slots = {r.slot for r in rows0}
+    anchors, n_hits = hit_anchors(out_dir, calib, p, slots)
+    if not anchors:
+        return {"hits": n_hits, "anchors_used": 0, "rows_moved": 0, "rows_added": 0}
+    used: list = []
+    rows, summaries, p, prev, frame_size = _rebuild(out_dir, calib, params, anchors, used)
+    base = {(r.segment, r.slot, round(r.t, 4)): (r.x, r.y) for r in rows0}
+    moved = added = 0
+    for r in rows:
+        old = base.get((r.segment, r.slot, round(r.t, 4)))
+        if old is None:
+            added += 1
+        elif not np.allclose([r.x, r.y], old, atol=1e-3, equal_nan=True):
+            moved += 1
+    _write_rows(rows, out_dir)
+    result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
+                                     "frame_width": frame_size[0],
+                                     "frame_height": frame_size[1]})
+    (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
+    return {"hits": n_hits, "anchors_used": len(used), "rows_moved": moved,
+            "rows_added": added}
 
 
 def _pick_order(trackers: dict, t: float, xy: np.ndarray) -> list[str]:
@@ -686,10 +938,14 @@ def _pick_order(trackers: dict, t: float, xy: np.ndarray) -> list[str]:
 
 
 def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
-                          p: PlayerParams, slots: tuple[str, ...] = SLOTS) -> list[SlotSummary]:
+                          p: PlayerParams, slots: tuple[str, ...] = SLOTS,
+                          anchors: dict[str, list] | None = None,
+                          used: list | None = None) -> list[SlotSummary]:
     """Per (segment, player): drop foot points hidden behind the other player, foot points
     with the lift, jumps bridged, short gaps filled, then smoothed. Updates rows in place
-    (x, y, airborne, hidden) and appends filled rows; measures distance."""
+    (x, y, airborne, hidden) and appends filled rows; measures distance. anchors
+    ({slot: [(segment, t_hit, ground segment)]}, see anchor_at_hits) pull the fill of a gap
+    toward where the hitter had to stand; the anchors that were used are appended to `used`."""
     rows[:] = [r for r in rows if not r.filled]  # filled rows are rebuilt every time
     by_frame: dict[tuple[int, float], list[_Row]] = {}
     for r in rows:
@@ -750,6 +1006,10 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
 
             t_fill, xy_fill = fill_gaps(t_all, t, xy, p.fill_max_s, p.hold_hidden_s,
                                         behind_partner)
+            anchored_t: set[float] = set()
+            if anchors and anchors.get(s):
+                t_fill, xy_fill, anchored_t = _apply_anchors(
+                    [a for a in anchors[s] if a[0] == k], t, xy, t_all, t_fill, xy_fill, p, used)
             hidden_at = {round(r.t, 4): r for r in mine if r.hidden}
             filled: list[_Row] = []
             for tf, (x, y) in zip(t_fill, xy_fill, strict=True):
@@ -758,19 +1018,41 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
                     prev = seen[max(0, int(np.searchsorted(t, tf)) - 1)]
                     r = _Row(float(tf), k, s, prev.track, x, y, x, y, 0.0, [], filled=True)
                     rows.append(r)
+                r.anchored = round(float(tf), 4) in anchored_t
                 filled.append(r)
             fill_n += len(t_fill)
             series = sorted([*zip(seen, xy, strict=True), *zip(filled, xy_fill, strict=True)],
                             key=lambda q: q[0].t)
             ts = np.array([q[0].t for q in series])
-            sm, pieces = smooth_track(ts, np.array([q[1] for q in series]), p)
+            xy_s = np.array([q[1] for q in series])
+            z = np.full((len(series), 2), np.nan)
+            R = np.tile(np.eye(2), (len(series), 1, 1))
+            Hinv = np.linalg.inv(H)
+            filled_ids = {id(r) for r in filled}  # includes hidden rows reused as fills
+            for j, (r, pos) in enumerate(series):
+                if id(r) in filled_ids:
+                    if r.anchored:
+                        z[j] = pos
+                        R[j] = p.anchor_sigma_m**2 * np.eye(2)
+                elif not r.airborne:
+                    b = np.asarray(r.box, float)
+                    uv = np.array([(b[0] + b[2]) / 2, b[3] - p.foot_lift * (b[3] - b[1])])
+                    Jm = homography_jacobian(Hinv, uv)
+                    s_px = p.foot_sigma * (b[3] - b[1])
+                    z[j] = pos
+                    R[j] = Jm @ Jm.T * s_px * s_px
+            sm = xy_s.copy()
+            breaks = np.nonzero(np.diff(ts) > p.lost_after_s)[0] + 1
+            pieces = [slice(a, b) for a, b in itertools.pairwise(np.concatenate([[0], breaks, [len(ts)]]))]
+            for sl in pieces:
+                if np.isfinite(z[sl, 0]).any():
+                    sm[sl] = kalman_track(ts[sl], z[sl], R[sl], p.smooth_q)
             for (r, _), (x, y) in zip(series, sm, strict=True):
                 r.x, r.y = float(x), float(y)
-            filled_ids = {id(r) for r in filled}
             for r in mine:  # hidden and not filled (gap too long): no trusted position
                 if r.hidden and id(r) not in filled_ids:
                     r.x = r.y = float("nan")
-            dist += path_length(sm, pieces)
+            dist += sum(resampled_length(ts[q], sm[q], p.distance_step_s) for q in pieces)
             secs += float(sum(ts[q.stop - 1] - ts[q.start] for q in pieces))
         det = sum(1 for r in rows if r.slot == s and not r.filled and not r.hidden)
         summaries.append(SlotSummary(slot=s, frames=n_frames, detected=det,
@@ -828,6 +1110,7 @@ def _write_rows(rows: list[_Row], out_dir: Path) -> None:
         "airborne": [r.airborne for r in rows],
         "hidden": [r.hidden for r in rows],
         "filled": [r.filled for r in rows],
+        "anchored": [r.anchored for r in rows],
         "pid": [r.pid for r in rows],
         "look": pa.array([r.look or [] for r in rows], type=pa.list_(pa.float32())),
     })
