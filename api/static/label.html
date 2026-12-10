@@ -79,8 +79,8 @@
       <kbd>S</kbd> mark the hit at this moment as a smash (again to unmark) &nbsp;
       <kbd>T</kbd> move the selected mark to now &nbsp; <kbd>Del</kbd> delete the selected mark &nbsp;
       <kbd>Z</kbd> undo the last mark &nbsp;
-      <kbd>L</kbd> mark where the shuttle landed for the selected "point over" (or the last one
-      before now): pause on the frame it touches the floor, then click it (Shift+click = out,
+      <kbd>L</kbd> mark where the shuttle landed for the selected "point over" (or this rally's:
+      the next one within 3 s): pause on the frame it touches the floor, then click it (Shift+click = out,
       <kbd>X</kbd> = not seen).
       <br>"Near" is the player on the half closer to the camera. A rally is every hit since the last
       "point over"; hits after the last "point over" are an unfinished rally (winner unknown).
@@ -173,8 +173,16 @@ function drawRing() {
 }
 function landTarget() {
   if (sel && sel.kind === "end") return sel;
-  const ends = marks.filter((m) => m.kind === "end" && m.t <= v.currentTime + 0.05).sort((a, b) => a.t - b.t);
-  return ends.length ? ends[ends.length - 1] : null;
+  const now = v.currentTime;
+  const ends = marks.filter((m) => m.kind === "end").sort((a, b) => a.t - b.t);
+  // the shuttle lands just before its "point over" is marked: the next one, if close
+  const next = ends.find((m) => m.t >= now - 0.05 && m.t <= now + 3);
+  if (next) return next;
+  const before = ends.filter((m) => m.t < now);
+  const prev = before.length ? before[before.length - 1] : null;
+  // hits marked since that "point over" mean it ended an earlier rally, not this one
+  if (prev && marks.some((m) => m.kind === "hit" && m.t > prev.t && m.t <= now)) return null;
+  return prev;
 }
 function setLanding(m, landing) {
   m.landing = landing; undo.push({land: m}); landMode = null;
@@ -207,7 +215,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "escape" && landMode) { leaveLanding(); flash("landing cancelled"); }
   else if (k === "l") {
     const m = landTarget();
-    if (!m) { flash('No "point over" mark before here: mark it with J or K first'); return; }
+    if (!m) { flash('No "point over" for this rally yet: mark it with J or K first'); return; }
     landMode = m; v.pause(); $("banner").style.display = "block"; $("stage").classList.add("landing");
     flash(`landing for the point over at ${fmt(m.t)}`);
   } else if (k === "x" && landMode) setLanding(landMode, {t, u: null, v: null, call: "unseen"});

@@ -576,5 +576,22 @@ def test_assign_ids_never_gives_partners_one_id():
     rows = _id_rows([{"near_1": p1, "near_2": None} if i % 2 == 0 else
                      {"near_1": None, "near_2": p1} for i in range(10)])
     assign_ids(rows, t, PlayerParams())
-    for f in _ids(rows).values():
+    frames = [f for _, f in sorted(_ids(rows).items())]
+    for f in frames:
         assert sorted(f.values()) == ["P1", "P2"]
+    assert len({f["near_1"] for f in frames}) == 1  # no flipping frame by frame
+
+
+def test_assign_ids_split_follows_track_evidence_not_one_frame():
+    from stages.players import PlayerParams, assign_ids
+
+    t = _team()
+    p1, p2 = t.players[0].look, t.players[1].look
+    # near_1 reads P1 four times and P2 once; near_2, never seen with near_1, reads P1
+    # four times: both vote P1. near_2's evidence is cleaner, so it keeps P1 throughout
+    frames = ([{"near_1": p1, "near_2": None}] * 4 + [{"near_1": p2, "near_2": None}]
+              + [{"near_1": None, "near_2": p1}] * 4)
+    rows = _id_rows(frames)
+    assign_ids(rows, t, PlayerParams())
+    got = [f for _, f in sorted(_ids(rows).items())]
+    assert all(f == {"near_1": "P2", "near_2": "P1"} for f in got)

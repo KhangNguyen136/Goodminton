@@ -155,5 +155,38 @@ def test_frames_come_from_rallies_when_hits_exist(tmp_path):
     assert frames and all(any(a <= t <= b for a, b, _ in spans) for t, _, _ in frames)
     # the closer crossing at 3.0 s is between points: the one at 13.0 s is picked
     assert [round(t, 1) for t, _, k in frames if k == "crossing"] == [13.0]
+    (tmp_path / "hits.json").write_text(json.dumps({"rallies": []}))  # no rally found
+    assert fl.rally_spans(tmp_path, segs) is None
+    assert any(t < 5.0 for t, _, _ in fl.pick_frames(tmp_path, segs, 6, crossings=1))
     (tmp_path / "hits.json").unlink()  # no hits: the whole window, as before
     assert any(t < 5.0 for t, _, _ in fl.pick_frames(tmp_path, segs, 6, crossings=1))
+
+
+def test_identity_not_scored_against_a_changed_roster(tmp_path):
+    import roster
+
+    doubles_tracks(tmp_path)
+    team = roster.Roster(5.0, [roster.Player("P1", side="near", box=[10, 20, 30, 40]),
+                               roster.Player("P2", side="near", box=[50, 20, 70, 40])])
+    team.save(tmp_path)
+    people = [{"px": [1.0, 2.0], "pid": "P1"}, {"px": [4.0, 2.0], "pid": "P2"}]
+    write_labels(tmp_path, [{"t": 1.0, "people": people}], match_type="doubles")
+    lab = json.loads((tmp_path / fl.LABEL_FILE).read_text())
+    lab["roster_key"] = fl.roster_key(team)
+    (tmp_path / fl.LABEL_FILE).write_text(json.dumps(lab))
+    assert fl.evaluate(tmp_path, None).identity.right == 2  # same roster: scored
+    # tagged again on another frame: P1 and P2 may be other people now
+    roster.Roster(9.0, [roster.Player("P1", side="near", box=[50, 20, 70, 40]),
+                        roster.Player("P2", side="near", box=[10, 20, 30, 40])]).save(tmp_path)
+    r = fl.evaluate(tmp_path, None)
+    assert r.identity is None and "roster.json changed" in r.identity_note
+    assert r.slots[0].matched == 2  # positions are still scored
+
+
+def test_skipped_player_track_is_not_extra(tmp_path):
+    doubles_tracks(tmp_path)
+    people = [{"px": [1.0, 2.0], "pid": "P1"}]  # P2 hidden: skipped with S
+    write_labels(tmp_path, [{"t": 1.0, "people": people, "skipped": ["P2", "P3", "P4"]}],
+                 match_type="doubles")
+    near = fl.evaluate(tmp_path, None).slots[0]
+    assert (near.matched, near.extra) == (1, 0)

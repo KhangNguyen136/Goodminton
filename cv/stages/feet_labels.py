@@ -74,6 +74,7 @@ class FeetLabels(BaseModel):
     frame_width: int
     frame_height: int
     match_type: str = "singles"
+    roster_key: str | None = None  # doubles: the roster the names were clicked with
     labels: list[FeetLabel] = []
 
     def save(self, path: Path) -> None:
@@ -88,10 +89,18 @@ RALLY_BEFORE_S = 1.0  # frames are picked from this long before a rally's serve 
 RALLY_AFTER_S = 0.5  # ... to this long after its last hit (analysis reads positions there)
 
 
+def roster_key(ros) -> str:
+    """Which roster: tagging time and each id's box. Tagging again (auto picks its frame
+    from the tracks) can give P1..P4 to other people, so labels remember this."""
+    return f"{ros.t:.3f}:" + ",".join(f"{q.id}@{round(q.box[0])},{round(q.box[1])}"
+                                      for q in ros.players if q.box)
+
+
 def rally_spans(out_dir: Path, segments: list[tuple[float, float, np.ndarray]]
                 ) -> list[tuple[float, float, int]] | None:
     """(start, end, segment) around every rally in hits.json, inside its segment; None
-    without hits.json (then frames come from the whole match window)."""
+    without hits.json or without any rally in it (then frames come from the whole match
+    window, as before rallies were used)."""
     path = out_dir / "hits.json"
     if not path.exists():
         return None
@@ -103,7 +112,7 @@ def rally_spans(out_dir: Path, segments: list[tuple[float, float, np.ndarray]]
             b = min(segments[k][1], r["end_t"] + RALLY_AFTER_S)
             if b > a:
                 out.append((a, b, k))
-    return out
+    return out or None
 
 
 def _inside(t: float, g: int, within: list[tuple[float, float, int]] | None) -> bool:
@@ -392,6 +401,11 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
     data.match_type = "doubles"
     done = {round(lb.t, 3): lb for lb in data.labels}
     ros = roster_mod.load(out_dir)
+    if ros and ros.players:
+        if data.roster_key and data.roster_key != roster_key(ros):
+            raise ValueError("roster.json changed since these labels were clicked, so P1..P4 "
+                             "may name other people now: restore it, or start a new label file")
+        data.roster_key = roster_key(ros)
     players = ros.players if ros and ros.players else []
     crops = _roster_crops(video, ros) if players else []
     banner_h = 100 + (STRIP_H + 14 if players else 0)  # local: calibrate's BANNER_H stays
@@ -425,7 +439,8 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
         if state["pts"]:
             last = state["pts"].pop()
             if players and last["pid"] is not None:
-                state["active"] = next(j for j, p in enumerate(players) if p.id == last["pid"])
+                state["active"] = next((j for j, p in enumerate(players) if p.id == last["pid"]),
+                                       state["active"])
 
     def on_mouse(event, x, y, flags, param):
         u, v = x / scale, (y - banner_h) / scale
@@ -530,12 +545,13 @@ def _label_doubles(video: Path, out_dir: Path, calib: Calibration, n: int, cross
                 key = cv2.waitKeyEx(30)
                 if cv2.getWindowProperty(win, cv2.WND_PROP_VISIBLE) < 1:
                     return data
+                special = key > 0xFF  # arrows etc.: on Linux their low byte reads as letters
                 key = key & 0xFF if key != -1 else 255
                 if key == 27:
                     return data
                 if ord("1") <= key <= ord("9") and key - ord("1") < len(players):
                     state["active"] = key - ord("1")
-                elif key in (ord("s"), ord("S")) and players:  # hidden or in the air: not scored
+                elif key in (ord("s"), ord("S")) and players and not special:  # hidden / in the air
                     pid = players[state["active"]].id
                     state["pts"] = [p for p in state["pts"] if p["pid"] != pid]
                     state["skipped"].add(pid)
@@ -627,6 +643,7 @@ class PlayersEval(BaseModel):
     slots: list[SlotEval]
     match_type: str = "singles"
     identity: IdentityEval | None = None
+    identity_note: str | None = None  # why identity is not scored, when it is not
 
 
 def _evaluate_doubles(labels: FeetLabels, rows: list, segments, seg_size, tol: float
@@ -665,7 +682,10 @@ def _evaluate_doubles(labels: FeetLabels, rows: list, segments, seg_size, tol: f
                                                                    strict=True)
                          if cost[a, b] <= MATCH_GAP_M]
             st["missed"] += len(pts[side]) - len(pairs)
-            st["extra"] += len(tracked) - len(pairs)
+            # a track left over is extra, unless it is a player the labeller skipped (S)
+            used = {b for _, b, _ in pairs}
+            st["extra"] += sum(1 for j, r in enumerate(tracked)
+                               if j not in used and not (r[9] and r[9] in lb.skipped))
             for a, b, e_final in pairs:
                 r = tracked[b]
                 gx, gy, pid = pts[side][a]
@@ -741,6 +761,12 @@ def evaluate(out_dir: Path, calib: Calibration, tol_s: float | None = None) -> P
             if np.isfinite(r[5])]  # a hidden player with no filled position counts as missed
     if labels.match_type == "doubles" or any("_" in sl for sl in set(tab["slot"])):
         result = _evaluate_doubles(labels, rows, segments, seg_size, tol)
+        ros = roster_mod.load(out_dir)
+        if labels.roster_key and (ros is None or roster_key(ros) != labels.roster_key):
+            # the tracks' ids come from today's roster, the clicked names from an older one
+            result.identity = None
+            result.identity_note = ("roster.json changed since the labels were clicked: "
+                                    "identity not scored")
         (out_dir / "players_eval.json").write_text(result.model_dump_json(indent=2))
         return result
     # Which player a click belongs to is decided by the side of the net it lands on, as in

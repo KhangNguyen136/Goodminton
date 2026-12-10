@@ -3,6 +3,63 @@
 Decisions taken to keep moving, and MVP shortcuts worth revisiting. Newest at the
 bottom of each list. Nothing here blocks work; each item says what was chosen and why.
 
+## Status (Dec 10): hits, rallies and score frozen; new ideas parked
+
+Decided with you (Dec 10): hit detection, rally segmentation and the score stay at the
+Dec 9 level. Work restarts only for a genuinely new approach. Current scope is the
+players: tracking (identity, positions, pose and footwork) and analysis
+(docs/PLAYER_ANALYSIS.md).
+
+A brainstorm on Dec 10 (an Opus subagent: the docs, the code and recent papers, plus quick
+checks on match 8) found no new automatic method that clearly beats what is parked below.
+These are the candidates, cheapest first. None is started.
+- **B. Final score typed in:** you enter each game's final score, and
+  `score_rules.solve` must end there.
+  - Cost: no compute.
+  - Expected gain: 0 to +3 winners per game.
+- **C. Confirm queue:** a short clip at each rally end, pre-filled by the score search,
+  one key per point.
+  - Cost: about 2 min per game.
+  - Gain: the honest route to an exact score.
+  - Later: point marks while recording, from a Bluetooth camera remote or a watch app.
+- **D. Partner rotation in the score search:** by Laws 10-11, which partner stands in
+  front at consecutive serves decides the winner exactly where the service-court parity
+  cannot.
+  - Needs near-pair identity at serve set-ups, so it waits for the identity work (A1
+    step 2). This refines a one-line idea from Dec 3.
+  - Game 1, colour ids only: 21-23 of 33 winners right.
+  - Expected gain: 0 to +4 winners per game.
+- **A. Far-half crop pass:** TrackNetV3 run again on a 1024x576 crop of the far half.
+  - Far shuttles are about 6 px at 1080p but about 1.6 px at TrackNet's 512x288 input.
+  - First, label about 200 in-rally frames: how many misses are visible shuttles? The
+    same count decides the long-planned fine-tune.
+  - Expected gain: +3 to +8 far serves per game.
+- **E. Called scores by local speech recognition** (faster-whisper):
+  - Useful only if players call the score aloud.
+  - Whisper's training data is undisclosed (licence rule).
+  - Match 8's game videos have no audio; the YouTube source does.
+- **F. A learned event spotter** over the per-frame features. Later, once two corner
+  games have hit labels. ShuttleSet frames are broadcast, so training a shipped model on
+  them is a licence question.
+
+Ruled out, with reasons:
+- **Audio impact onsets:** checked on 120 s of match 8 with sound.
+  - Only 21-28% of hits have a distinct onset.
+  - Onsets are as frequent outside rallies as inside, swamped by neighbouring courts
+    and voices.
+- **TrackNetV4/V5:** the same broadcast training data; no released weights or licence.
+- **T-DEED:** GPL-3.0.
+- **BST:** classifies strokes at known times; it does not find them.
+- **New datasets (BFMD, DShuttleNet, RacketVision):** all broadcast.
+- **Smartwatch motion:** all four players would need watches.
+- **A local vision-language model:** heavy on a CPU and weak on small far players.
+- **Shuttle hand-over tap direction:** 12 of 22 right, which is chance.
+
+Found on the way: in the game 3 serve labels, 5 of 15 consecutive same-server points show
+no change of service court (game 1: 2 of 17). These are lets, serves from the wrong court,
+or slips. Any rule-based score has a ceiling on casual play. Report:
+`score_rally_brainstorm.md` (session scratchpad, Dec 10); its findings are summarised here.
+
 ## Status (Dec 9): game tracking wrapped up
 
 Decided with you (Dec 9): game tracking stays at this level and work moves to player
@@ -156,8 +213,9 @@ decided with you: doubles first, for players and coaches)
 3. Evidence rule: the difference is larger than the combined error, each side has at
    least 8 events, and points are involved. Otherwise the finding is shown only to the
    coach, as "not enough evidence".
-4. Thresholds are chosen on match 8 game 3 (game A) and scored on game 1 (game B), never
-   on the game they were tuned on.
+4. Thresholds are chosen on one game and scored on another, never on the game they were
+   tuned on. Since Dec 10, game A is match 8 game 1 (labelled first) and game B is game 3.
+   Game 3's serve labels no longer matter while the score is frozen.
 5. Detailed analysis depends on height in the picture (about 300 px to start, set from
    the keypoint labels), not on the court half, so both pairs qualify on a side camera.
 6. Pair measures (formation, spacing, rotation) come first because they need no identity;
@@ -472,10 +530,29 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
 - **Overlay:** burned-in video for sharing only; the interactive web player is later.
 - **Segments outside the match window** stay as empty spans so segment numbers never
   change; if `cuts` is re-run, later stages must be re-run too (segment numbers change).
-- **Player identity** (updated Dec 4): by default it is the court side (near/far) per
-  segment. Players tagged once by clicking (Dec 1, `roster.py`, shirt and shorts colours)
-  keep their identity and names. Open: partners in the same kit, and the change of ends
-  at 11 in a deciding game (Priorities, P1 2).
+- **Player identity** (updated Dec 10): by default it is the court side (near/far) per
+  segment. Players tagged once, by clicking (Dec 1, `roster.py`, shirt and shorts colours)
+  or automatically (`tag-players --auto`, Dec 9), keep their identity and names. Since
+  Dec 9, `assign_ids` matches each half only to one team (which team is on which half is
+  picked per frame, so ids follow the teams across a change of ends) and never gives
+  partners one id; on match 8 game 1 that took shared near ids from 32% of frames to none.
+  Open: partners in the same kit (game 1's near pair both wear black; whether each id is
+  the right person waits for the identity labels), and stats.py's per-side scores at the
+  change of ends at 11 in a deciding game (Priorities, P1 2).
+  Dec 10: who keeps a shared id is decided from each track's votes over its window, not
+  one frame (that flipped ids frame by frame). Still open: on game 1, ids change 299 times
+  inside single tracks, 89 of those runs under 1 s. Some are real (the tracker moving from
+  one partner to the other), most are likely noise; a minimum run length per track is the
+  cheap fix, to choose once the identity labels say how many are wrong.
+- **Tagged reruns move rallies (Dec 10).** Re-tracking match 8 game 3 with tagged players
+  changed hits 337 -> 335 and the score 21-16 -> 21-15, and 9 of the user's 36 serve labels
+  no longer match a rally (labels for rallies now joined or split). On the 27 still matched,
+  winners are 8/13, against 20/28 on all 36 before, so better or worse is unknown. To
+  decide: re-check those labels (`label-serves --rallies 2,3,11,13,16,19,21,26,34`), or
+  restore `games/3/backup_pretag/`. Game 1 (Claude's serve labels) moved 21-16 -> 21-17.
+- **Landing clicks on rotated video:** the page measures clicks on the rotated picture but
+  scales them by video.json's unrotated size, so a 180° phone video maps a landing to the
+  opposite corner. Calibration clicks share this; fix both together.
 - **Backend (api/):** FastAPI with local folders instead of S3/PostgreSQL, one worker
   thread running the cv CLI instead of Celery/RQ + a GPU worker, jobs lost on restart, no
   accounts or upload sessions (tus). Fine for one user on one machine.

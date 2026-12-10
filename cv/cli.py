@@ -458,6 +458,33 @@ def heatmap(
 
 
 @app.command()
+def movement(
+    video: VideoArg,
+    out: OutOpt = None,
+    debug: Annotated[bool, typer.Option("--debug", help="Write movement_debug.mp4")] = False,
+) -> None:
+    """Player analysis A1: movement events and measures (movement.parquet, movement.json)."""
+    from stages import movement as mv
+
+    out_dir = _out(video, out)
+    r = mv.run(out_dir, video, debug)
+    c = r["coverage"]
+    typer.echo(f"{c['events']} events in {c['point_rallies']} point rallies "
+               f"({c['unaligned_rallies']} without hits); all slots seen in "
+               f"{c['all_slots_seen']}; position error {r['errors']['near_m']:.2f} m near, "
+               f"{r['errors']['far_m']:.2f} m far ({r['errors']['source']})")
+    for sd, pr in r["pairs"].items():
+        sh = pr["d1_formation"]["overall"]
+        typer.echo(f"  {sd} pair formation (n {sh['n']}): "
+                   + ", ".join(f"{k} {v:.0%}" for k, v in sh["shares"].items()))
+    for pid, pl in r["players"].items():
+        rec = pl["p1_recovery"]["all"]
+        typer.echo(f"  {pid} {pl['name']:<10} {pl['side']:<5} identity "
+                   f"{pl['identity_coverage']}  recovery median {rec['value']} m (n {rec['n']})")
+    typer.echo(f"wrote {out_dir / 'movement.json'}")
+
+
+@app.command()
 def shuttle3d(
     video: VideoArg,
     out: OutOpt = None,
@@ -981,6 +1008,8 @@ def players_eval(
         typer.echo(f"identity: {i.right} of {i.with_id} right ({rate}), {i.wrong} wrong, "
                    f"{i.matched - i.with_id} without id"
                    + (f", crossing frames {cross['right']}/{cross['with_id']}" if cross else ""))
+    if r.identity_note:
+        typer.echo(f"identity: {r.identity_note}")
     typer.echo(f"-> {out_dir / 'players_eval.json'}")
 
 

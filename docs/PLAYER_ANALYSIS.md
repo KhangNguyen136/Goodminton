@@ -116,14 +116,15 @@ the licence rule first.
 
 Thresholds are chosen on one labelled doubles game from a corner camera (game A) and
 scored on a second (game B), never on the game they were tuned on. Earlier stages were
-often tuned and scored on the same labels (docs/REVIEW.md). Game A is match 8 game 3
-(its serves are already labelled), game B is match 8 game 1; a recording from another
-hall comes next.
+often tuned and scored on the same labels (docs/REVIEW.md). Game A is match 8 game 1
+(labelled first, Dec 10) and game B is match 8 game 3. A recording from another hall
+comes next. The roles were swapped on Dec 10: game 3 was chosen as A for its serve
+labels, and those no longer matter while the score is frozen.
 
 | Label | Per game | Tool | Checks |
 | --- | --- | --- | --- |
-| Feet of all 4 players | 30 frames: 15 evenly spread, 15 where the tracked feet jump most; plus the 30 crossing frames below | `label-feet` on doubles, keys 1-4 for the tagged players (built Dec 9) | position error near and far; D1, D2, P1 |
-| Identity of the near pair | the same 30 frames plus 30 at partner crossings (same-side partners under 1.2 m apart) | the same tool (built Dec 9) | swap rate; identity after swap edits |
+| Feet of all 4 players | 60 frames inside rallies: 15 evenly spread over rally time, 15 where the tracked feet jump most, 30 where partners cross (under 1.2 m apart) | `label-feet` on doubles; keys 1-4 pick the tagged player, S skips one who is hidden or in the air (built Dec 9-10) | position error near and far; D1, D2, P1 |
+| Identity of the near pair | the same 60 frames | the same tool; clicks are blind (no tracker points or ids on screen) | swap rate; identity after swap edits |
 | Hits with hitter, side and height | 12 rallies (about 100 hits) | the existing hit labelling page, with side and height added | P2, P4, N4, phase |
 | Rally ends | every rally | `L` on the labelling page: click the landing point on the video frame, in or out, or unseen (built Dec 9) | D2, points per zone; the landing rule's margins (REVIEW.md) |
 | Rotations | 20 transitions | mark the time | D3 |
@@ -133,6 +134,42 @@ hall comes next.
 
 Claude labels from frames, as with the serves, and the user reviews. Split steps and
 first steps need a badminton eye at 60 fps, so the user, or a coach, reviews every one.
+
+### Labelling process (per game)
+
+Games A and B both go through these steps, in this order. The feet and identity labels
+are clicked blind: the window never shows the tracker's points or ids, so the measured
+error is not pulled toward the tracker's answer.
+
+1. **Track:** `cli players VIDEO --out GAME_DIR` (the untagged run the auto tagger reads).
+2. **Tag automatically:** `cli tag-players VIDEO --out GAME_DIR --auto`. Open `roster.png`:
+   four boxes on the right people, near P1 and P2, far P3 and P4. If a frame is wrong, tag
+   by hand with `--t` and `--at`.
+3. **Track again, tagged:** `cli players VIDEO --out GAME_DIR` (full detection: about
+   1.7 s per video second on the Mac's CPU, 16 min for game 1). Only a tagged run saves
+   the clothing colours that ids come from; after it, `players --resmooth` reassigns ids
+   in seconds (for example after a change to `assign_ids`).
+4. **Rerun the stages after players:** `shuttle --reselect` (the shuttle choice weighs
+   where our players stand), `hits`, `pose`, `anchor`, `shuttle3d`, `stats`, `heatmap`.
+   Compare hit, rally and score counts with the previous run; a few hits moving is
+   expected (game 1: 371 -> 369 hits, 42 -> 41 rallies, 21-16 -> 21-17).
+5. **Feet and identity:** delete any trial `feet_labels.json`, then
+   `cli label-feet VIDEO --out GAME_DIR`. 60 frames, all inside rallies (1 s before a
+   serve to 0.5 s after the last hit). Keys 1-4 pick a player, click between the feet,
+   S skips a player who is hidden or in the air, Enter goes on. A skipped player is not
+   scored.
+6. **Rally ends (on hold since Dec 10):** these labels serve the landing rule and the
+   D2 gap classes, and both wait while the score is frozen. On the labelling page (from api/: `uv run uvicorn app:app --port 8000`,
+   then `http://localhost:8000/label?match=RECORDING.gN`, for example
+   `2b2dc186e95f.g1`), `L` on each "point over" of a rally with hits: click the landing,
+   Shift+click for out, `X` if not seen. A "point over" with no hits before it is not saved.
+7. **Score:** `cli players-eval VIDEO --out GAME_DIR` (feet error per half, identity right
+   and wrong, crossing frames apart). After any change to tracking or ids, also
+   `cli eval-examples --rerun`.
+
+Thresholds are set on game A and scored on game B, as above. Not built yet: a slip check
+after labelling (frames where the click and the track disagree by more than 1 m or name
+different players, reopened by hand so only typing slips change). It waits for a yes.
 
 The end metric is tip precision: the user (and a coach when there is one) marks each
 top tip of a game right or wrong, and useful or not.
@@ -192,16 +229,36 @@ Build, in order:
    rallies with side and height, rally ends. This means `label-feet` for doubles with
    tagged names, and a rally-end click (the landing point and in or out) on the
    labelling page.
-   Status Dec 9: both tools are built and tested on their logic, not yet used by hand
-   (the OpenCV window and the page's landing mode). Hit side and height on the page are
-   not built. Before labelling, tag the 4 players of games 1 and 3 (identity needs the
-   roster).
-2. **Roster:** handedness asked when tagging (`roster.json`). A swap edit in `edits.py`
+   Status Dec 10: the tools are built, and the process above is written down. Tagging is
+   automatic (`tag-players --auto`, checked on game 1); feet and identity frames come
+   from rallies; the S key skips a player. The full 60-frame set for game 1 is not
+   confirmed yet, nor the landings. Hit side and height on the page are not built.
+   Identity on game 1 (three of the four players wear black): before the Dec 9 fix to
+   `assign_ids`, the near partners shared one id in 32% of frames; after it, in none.
+   Whether each id is the right person is unmeasured until the identity labels exist.
+   Game 1's 60 frames were labelled on Dec 10.
+   - Feet error: near median 14 cm (90% under 32 cm), far 30 cm (90% under 61 cm).
+   - Identity: the far pair is right 86 of 88 times, the near pair 53 of 105 (50%).
+   - Every near error is a full swap, in stretches of tens of seconds (60-84 s, 162-210 s,
+     318-406 s and others), so ids do not flicker frame to frame.
+   - Both near partners wear black shirts and black shorts, the only colours the ids use
+     today. Near-pair identity is step 2's first job: new cues, then the swap edit.
+2. **Identity and roster:**
+   - Identity cues that separate partners in the same kit: finer colour regions
+     (sleeves, knees, head), standing height from the 3D camera, a re-ID model if one
+     passes the licence rule. Target: 95% on game A, then scored on game B.
+   - Handedness asked when tagging (`roster.json`).
+   - A swap edit in `edits.py`
    ("these two partners swapped from time t"); it reruns the id assignment and the
    analysis, not the tracking.
 3. **`stages/movement.py`:** events (every hit, with all four players' positions,
    formation, phase, zones, distance from base) to `movement.parquet`, and the measures
    D1-D3 and P1-P4 with n, error and coverage.
+   Status Dec 10: built (`cli movement`, debug video `movement_debug.mp4`) and run on
+   games 1 and 3. Error bars come from `players_eval.json` only from 20 matched clicks per
+   side, else defaults (0.25 m near, 0.35 m far). D3 counts a pair already in formation
+   at the hit apart and times only real rotations, so its n is small per game (1-6).
+   Untouched-landing classes are sparse: stats.json has a landing for 8 of 37 points.
 4. **`findings.py`:** comparisons, the evidence rule, ranking, clip times; writes
    `analysis.json`. Debug mode writes `analysis_debug.mp4`: minimap with the formation
    line, each player's base, and the zone and phase at each hit.

@@ -1104,6 +1104,7 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
         for a, b in zip(ri, ci, strict=True):
             if cost[a, b] <= p.max_look_dist:
                 raw[id(group[a])] = ids[b]
+    support: dict[int, int] = {}
     for slot in {r.slot for r in rows}:
         mine = sorted((r for r in rows if r.slot == slot), key=lambda r: r.t)
         tm = np.array([r.t for r in mine])
@@ -1113,8 +1114,12 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
                     if id(q) in raw and q.track == r.track]
             if near:
                 vals, counts = np.unique(near, return_counts=True)
-                r.pid = str(vals[int(np.argmax(counts))])
-    # partners never share an id: the frame's own assignment, else the teammate's id
+                best = int(np.argmax(counts))
+                r.pid = str(vals[best])
+                support[id(r)] = 2 * int(counts[best]) - len(near)  # votes for it minus against
+    # partners never share an id. Who keeps it is decided from each track's window of votes,
+    # never from one frame's reading (that flips the ids frame by frame); ties go to the
+    # first slot, so the choice stays put. The other takes the teammate's id.
     pairs: dict[tuple[int, float, str], list[_Row]] = {}
     for r in rows:
         if r.pid:
@@ -1122,13 +1127,7 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
     for pair in pairs.values():
         if len(pair) != 2 or pair[0].pid != pair[1].pid:
             continue
-        a, b = pair
-        ra, rb = raw.get(id(a)), raw.get(id(b))
-        if ra and rb and ra != rb:
-            a.pid, b.pid = ra, rb
-            continue
-        # the one whose own frame disagrees gives way (b, unless only a's frame disagrees)
-        keep, move = (b, a) if (rb == b.pid and ra != a.pid) else (a, b)
+        keep, move = sorted(pair, key=lambda r: (-support.get(id(r), 0), r.slot))
         k = ids.index(keep.pid)
         mates = [ids[j] for j in range(len(ids)) if team_of[j] == team_of[k] and j != k]
         move.pid = mates[0] if mates else ""

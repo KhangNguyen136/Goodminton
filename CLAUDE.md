@@ -56,8 +56,8 @@ uv run python -m cli download URL --out DIR  # YouTube link -> DIR/video.<ext> (
 uv run python -m cli detect-court VIDEO  # propose the 4 court corners (court_guess.json; inside the match window if set)
 uv run python -m cli start VIDEO --at 62.5 --end 280   # match window: skip warm-up and after-match
 uv run python -m cli players VIDEO       # milestone 2: detect and track both players
-uv run python -m cli label-feet VIDEO    # click feet (ground truth): 20 frames singles; doubles 30
-                                         # + 30 partner crossings, keys 1-4 name the tagged player
+uv run python -m cli label-feet VIDEO    # click feet (ground truth, blind), frames inside rallies:
+                                         # 20 singles, 60 doubles (keys 1-4 name the player, S skips)
 uv run python -m cli players-eval VIDEO  # player position error vs the clicks (+ identity, doubles)
 uv run python -m cli shuttle VIDEO       # milestone 3: shuttle in the image (TrackNetV3)
 uv run python -m cli shuttle VIDEO --reselect   # choose our shuttle again from saved blobs (seconds)
@@ -70,12 +70,14 @@ uv run python -m cli stats VIDEO --serve-rule   # experimental: BWF serve-rule s
 uv run python -m cli label-serves VIDEO  # click who served from which court (serve_labels.json)
 uv run python -m cli score-eval VIDEO    # stats vs serve_labels.json
 uv run python -m cli heatmap VIDEO       # where each player stood in rallies (heatmap.png)
+uv run python -m cli movement VIDEO      # player analysis A1: events + measures (movement.json)
 uv run python -m cli smashes VIDEO       # every smash, average speed (vs labels if shot types)
 uv run python -m cli overlay VIDEO       # overlay.mp4 with trail, hits, panel, minimap
 uv run python -m cli run VIDEO           # everything after calibration, in order
 uv run python -m cli split-games VIDEO   # long recording -> one run folder per game
 uv run python -m cli match-render REC_DIR --match m1   # one video of a match's games, stats
-uv run python -m cli tag-players VIDEO --t T --at P1=U,V:NAME ...   # tag players (roster.json)
+uv run python -m cli tag-players VIDEO --out DIR --auto   # tag players with no clicks (roster.json, roster.png)
+uv run python -m cli tag-players VIDEO --t T --at P1=U,V:NAME ...   # tag by hand (roster.json)
 uv run python -m cli video-options VIDEO --trim-gaps   # cut pauses between rallies in the overlay
 uv run python -m cli change-ends VIDEO   # deciding game: ends change at 11 (match.json); then cli stats
 uv run python -m cli examples            # saved test matches (samples/examples)
@@ -123,13 +125,17 @@ detects people with RF-DETR (Nano by default, `--detector rfdetr-small` availabl
 court (`stages/players.py`; our own matching, ByteTrack left supervision in 0.32).
 Outputs `players.parquet`, `players.json` (coverage, tracks, distance moved) and
 `players_debug.mp4` (boxes plus minimap). Ground truth: `cli label-feet VIDEO` (20
-frames: 10 evenly spread, 10 where the raw foot point jumps most; click each player's
-feet in any order, the side of the net decides which player), then
+frames: 10 evenly spread, 10 where the raw foot point jumps most, inside rallies when
+hits.json exists (Dec 10); click each player's feet in any order, the side of the net
+decides which player), then
 `cli players-eval VIDEO` for the error in cm, typical and hard frames reported apart.
-Doubles (Dec 9): 30 frames plus 30 where partners cross (`--n`, `--crossings`); keys 1-4
-pick which tagged player you click (tag players first, or clicks stay unnamed, two per
-side). The evaluation matches clicks to tracks per side (Hungarian, 2.5 m gate) and
-reports identity: right / wrong among frames with a tracked id, crossing frames apart.
+Doubles (Dec 9-10): 60 frames inside rallies (`--n`, `--crossings`: 15 spread, 15 where
+tracking jumps most, 30 where partners cross), taken from hits.json. Keys 1-4 pick the
+tagged player you click; S skips one who is hidden or in the air (not scored); clicks are
+blind, with no tracker points or ids on screen. The evaluation matches clicks to tracks per
+side (Hungarian, 2.5 m gate) and reports identity: right / wrong among frames with a tracked
+id, crossing frames apart. The per-game steps are in docs/PLAYER_ANALYSIS.md, Labelling
+process.
 Rally-end landings are clicked on the labelling page (api/static/label.html): `L` on a
 "point over" mark, click = in, Shift+click = out, `X` = unseen; saved by time in
 labels.json and scored against stats.json landings by `stages/landing_labels.py`. Both
@@ -186,8 +192,10 @@ little when the view is unchanged (it drifted metres on that video).
 
 Doubles and side views (Dec 1): `cli start --doubles` (or the page) tracks two players
 per half; hit rules use the court geometry, so cameras beside the net work; players can
-be tagged once by clicking them (`roster.py`: colours of shirt and shorts), which
-ignores spectators and keeps each player's identity; stats per tagged player. Saved
+be tagged once, automatically (`tag-players --auto`) or by clicking them (`roster.py`:
+colours of shirt and shorts), which ignores spectators and keeps each player's identity;
+stats per tagged player. Partners never share an id, and each half's players match only
+to that half's team (stages/players.py, `assign_ids`). Saved
 examples with their accuracy: `samples/examples/` and the end of docs/PLAN.md.
 
 Samples: clip 1 `dJsE8rE8cbo` (80 s highlights; hand-clicked feet), clip 2
@@ -228,15 +236,18 @@ when other courts' are in view), `stages/shuttle3d.py` (3D flight fits, in-play 
 `stages/landing.py` (where the last shot came down: in/out/net call, margins from the
 camera's resolution), `score_rules.py` (BWF serve and game rules, best-path score
 search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/games.py`
-(games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video).
+(games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video),
+`stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4).
 Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
-wrapped up (Dec 9): what it gives and the parked work, ranked, are in the Status section at
-the top of docs/REVIEW.md. Next: player analysis (movement and advice), planned in its
-own file, [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md): doubles first, for players
-and coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the movement report
-from existing positions, labelled games A and B = match 8 games 3 and 1) comes first; its
-label tools (doubles feet and identity, rally-end landings) are built (Dec 9), the labels
-are not made yet.
+wrapped up (Dec 9). Since Dec 10, hits, rallies and the score are frozen: work on them
+restarts only for a genuinely new approach. The candidates and the ideas ruled out are in
+the Status section at the top of docs/REVIEW.md. Current scope: the players, both
+tracking and analysis, planned in its own file,
+[docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md): doubles first, for players and
+coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the
+movement report from existing positions) comes first. Its labelled games: A = match 8
+game 1 (feet and identity labelled Dec 10), B = game 3. Game 1 near-pair identity is 50%
+right (both partners in black), so identity cues come next.
 Alongside it: AI review of uncertain decisions (PLAN.md, that section): Claude checks the
 court proposal, game boundaries and serves only where the code is unsure (R0-R3).
 
