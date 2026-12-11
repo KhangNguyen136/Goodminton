@@ -241,12 +241,21 @@ Build, in order:
    - Identity: the far pair is right 86 of 88 times, the near pair 53 of 105 (50%).
    - Every near error is a full swap, in stretches of tens of seconds (60-84 s, 162-210 s,
      318-406 s and others), so ids do not flicker frame to frame.
-   - Both near partners wear black shirts and black shorts, the only colours the ids use
-     today. Near-pair identity is step 2's first job: new cues, then the swap edit.
+   - Both near partners wear black shirts and black shorts, the only colours the ids
+     used.
+   - Fixed the same day by track pieces (step 2): game 1 identity 192/194 (99%), near
+     106/106. Details in docs/REVIEW.md, Player identity.
 2. **Identity and roster:**
-   - Identity cues that separate partners in the same kit: finer colour regions
-     (sleeves, knees, head), standing height from the 3D camera, a re-ID model if one
-     passes the licence rule. Target: 95% on game A, then scored on game B.
+   - Identity of partners in the same kit. Status Dec 10: built.
+     - How: tracks are cut where the partners come within 1 m; pieces seen together
+       are two people; the groups' flips are chosen by colour coherence; the tagged
+       frame names them.
+     - Used when the two clusters look alike; partners in different kit keep the
+       per-frame ids.
+     - Game A (game 1): 99%. Game B (game 3) waits for its labels.
+     - Not needed so far: finer colour regions, standing height (it did not separate
+       game 1's pair: 1.66 against 1.67 m), a re-ID model.
+     - The swap edit stays as the safety net, for the cases this misses.
    - Handedness asked when tagging (`roster.json`).
    - A swap edit in `edits.py`
    ("these two partners swapped from time t"); it reruns the id assignment and the

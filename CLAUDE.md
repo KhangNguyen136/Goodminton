@@ -195,7 +195,10 @@ per half; hit rules use the court geometry, so cameras beside the net work; play
 be tagged once, automatically (`tag-players --auto`) or by clicking them (`roster.py`:
 colours of shirt and shorts), which ignores spectators and keeps each player's identity;
 stats per tagged player. Partners never share an id, and each half's players match only
-to that half's team (stages/players.py, `assign_ids`). Saved
+to that half's team (stages/players.py, `assign_ids`). Partners who look alike (same kit)
+are told apart by track pieces, cut where they come within 1 m, rather than by
+per-frame colours (`_partner_pieces`, Dec 10; `players.json` `identity` says which
+method each half used). Saved
 examples with their accuracy: `samples/examples/` and the end of docs/PLAN.md.
 
 Samples: clip 1 `dJsE8rE8cbo` (80 s highlights; hand-clicked feet), clip 2
@@ -246,8 +249,9 @@ tracking and analysis, planned in its own file,
 [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md): doubles first, for players and
 coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the
 movement report from existing positions) comes first. Its labelled games: A = match 8
-game 1 (feet and identity labelled Dec 10), B = game 3. Game 1 near-pair identity is 50%
-right (both partners in black), so identity cues come next.
+game 1 (feet and identity labelled Dec 10), B = game 3. Game 1 identity is 99% right after
+the track-pieces fix (it was 72%; the near pair, both in black, was at 50%). Game 3's labels
+will score it.
 Alongside it: AI review of uncertain decisions (PLAN.md, that section): Claude checks the
 court proposal, game boundaries and serves only where the code is unsure (R0-R3).
 

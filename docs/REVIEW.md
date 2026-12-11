@@ -25,8 +25,9 @@ These are the candidates, cheapest first. None is started.
 - **D. Partner rotation in the score search:** by Laws 10-11, which partner stands in
   front at consecutive serves decides the winner exactly where the service-court parity
   cannot.
-  - Needs near-pair identity at serve set-ups, so it waits for the identity work (A1
-    step 2). This refines a one-line idea from Dec 3.
+  - Needs near-pair identity at serve set-ups. That identity was built later on Dec 10
+    (99% on game 1, see Player identity), so D can now be tried. This refines a one-line
+    idea from Dec 3.
   - Game 1, colour ids only: 21-23 of 33 winners right.
   - Expected gain: 0 to +4 winners per game.
 - **A. Far-half crop pass:** TrackNetV3 run again on a 1024x576 crop of the far half.
@@ -189,7 +190,8 @@ winners on the page; the numbers below say how often they will need to.
    a missed last hit gives the wrong hitter; landings lost on the way down.
 5. Distance moved from low or corner cameras reads high (far player): report the near
    player only on such views (this is also the plan for player analysis).
-6. Doubles: partners in the same kit (tracking swaps), hits with no slot.
+6. Doubles: hits with no slot. Partners in the same kit: fixed by track pieces on Dec 10
+   (see Player identity), to confirm on game 3.
 7. Smash speed has no ground truth (needs a 240 fps clip or a broadcast speed graphic).
 8. Game split: match 8 games 5 and 9 score 24-23 and 22-22 (impossible ends) with 56-57
    rallies, against 31-44 for the others: probably two games in one, or a warm-up left in.
@@ -540,10 +542,30 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   the right person waits for the identity labels), and stats.py's per-side scores at the
   change of ends at 11 in a deciding game (Priorities, P1 2).
   Dec 10: who keeps a shared id is decided from each track's votes over its window, not
-  one frame (that flipped ids frame by frame). Still open: on game 1, ids change 299 times
-  inside single tracks, 89 of those runs under 1 s. Some are real (the tracker moving from
-  one partner to the other), most are likely noise; a minimum run length per track is the
-  cheap fix, to choose once the identity labels say how many are wrong.
+  one frame (that flipped ids frame by frame).
+  Dec 10, later, after game 1's identity labels: the near pair (both in black) was 53/105
+  right (50%), wrong in full swaps lasting tens of seconds.
+  - Why: the colours did separate the two partners (90% per frame against templates
+    averaged over labelled frames), but the single tagged frame was a poor template (49%).
+    Standing height from the 3D camera did not separate them (1.66 m against 1.67 m).
+  - Fix, `_partner_pieces` in `assign_ids`:
+    - Tracks are cut into pieces where the partners come within 1 m (where a tracker
+      can swap them). Pieces seen together are two people, so each connected group needs
+      one decision.
+    - The groups' flips are chosen jointly by colour coherence (21 starts, all converge),
+      and the tagged frame names the two clusters.
+    - Used only when the two clusters look alike (separation under 0.35); partners in
+      different kit keep the per-frame ids, which scored better on them (far pair: 98%
+      against 93-94% by pieces).
+  - Game 1: identity 139/194 -> 192/194 (near 106/106 at every cut distance from 0.6 to
+    1.5 m; far unchanged, 86/88, its 2 misses are probably clicking slips).
+  - Game 3, where the look-alike pair plays far: the pieces took over (separation 0.22).
+    A contact sheet of 16 times looked consistent by eye; not labelled yet.
+  - Tuned on game 1 (game A); it is scored when game 3 (game B) is labelled.
+  - Cost: re-assigning ids takes about 30 s per game (`anchor` runs it twice).
+  - `players.json` `identity` records, per half, the method, separation, pieces and
+    groups. The within-track id changes noted above are replaced by this step on
+    look-alike pairs.
 - **Tagged reruns move rallies (Dec 10).** Re-tracking match 8 game 3 with tagged players
   changed hits 337 -> 335 and the score 21-16 -> 21-15, and 9 of the user's 36 serve labels
   no longer match a rally (labels for rallies now joined or split). On the 27 still matched,

@@ -123,6 +123,11 @@ class PlayerParams:
     hold_overlap: float = 0.25
     max_look_dist: float = 0.7
     id_window_s: float = 1.0  # player ids are a majority vote over this window
+    # Partners who look alike (same shirt and shorts) cannot be told apart frame by frame.
+    # Their tracks hold the identity instead, except where they come close and may swap.
+    partner_close_m: float = 1.0  # partners closer than this may have swapped tracks: cut there
+    partner_sep_max: float = 0.35  # pieces are used when the two clusters are closer than this
+    partner_link_frames: int = 3  # pieces seen together in this many frames: two people
     # Hit anchors (anchor_at_hits). A hit is a fact about a hidden hitter: at that moment the
     # feet stood within racket reach of the shuttle's ground track. anchor_reach_m is the
     # 95th percentile of that distance over hits whose hitter was seen (measured, see
@@ -279,6 +284,7 @@ class PlayersResult(BaseModel):
     frame_height: int | None = None
     view_blocked_frames: int = 0  # frames with court_hidden >= VIEW_BLOCKED (view.parquet)
     height_rejected: int = 0  # boxes dropped by the 3D height gate (PlayerParams.height_range_m)
+    identity: dict | None = None  # how partner ids were set per half (assign_ids), None: no roster
 
 
 @dataclass
@@ -804,8 +810,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
     frame_size = size or seg_size
     Hs = [geo.scale_homography(H, seg_size, frame_size) for _, _, H in segments]
     summaries = _smooth_and_summarize(rows, sum(frames_per_seg), Hs, p, slots)
-    if team is not None:
-        assign_ids(rows, team, p)
+    identity = assign_ids(rows, team, p) if team is not None else None
     _write_rows(rows, out_dir)
     pq.write_table(pa.table({"t": [v[0] for v in view], "segment": [v[1] for v in view],
                              "court_hidden": [v[2] for v in view]}), out_dir / "view.parquet")
@@ -816,7 +821,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
         seconds_per_video_second=round(elapsed / video_seconds, 2) if video_seconds else 0.0,
         params=asdict(p), frame_width=frame_size[0], frame_height=frame_size[1],
         view_blocked_frames=sum(1 for v in view if v[2] >= VIEW_BLOCKED),
-        height_rejected=height_rejected,
+        height_rejected=height_rejected, identity=identity,
     )
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return result
@@ -825,7 +830,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
 def _rebuild(out_dir: Path, calib: Calibration, params: PlayerParams | None,
              anchors: dict[str, list] | None = None, used: list | None = None):
     """Foot points, jumps, fills and smoothing redone from the saved boxes (nothing written):
-    (rows, summaries, params, previous players.json, frame size)."""
+    (rows, summaries, params, previous players.json, frame size, identity of assign_ids)."""
     prev = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
     defaults = asdict(PlayerParams())
     detect_keys = ("fps", "margin_m", "crop_margin_m", "crop_head_room", "max_speed_mps",
@@ -848,9 +853,8 @@ def _rebuild(out_dir: Path, calib: Calibration, params: PlayerParams | None,
     import roster as roster_mod
 
     team = roster_mod.load(out_dir)
-    if team is not None:
-        assign_ids(rows, team, p)
-    return rows, summaries, p, prev, frame_size
+    identity = assign_ids(rows, team, p) if team is not None else None
+    return rows, summaries, p, prev, frame_size, identity
 
 
 def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = None,
@@ -858,11 +862,11 @@ def resmooth(out_dir: Path, calib: Calibration, params: PlayerParams | None = No
     """Redo foot points, jumps, smoothing and distances from the boxes in players.parquet,
     without detecting again. Parameters not in the saved run take today's defaults.
     anchors: see _smooth_and_summarize."""
-    rows, summaries, p, prev, frame_size = _rebuild(out_dir, calib, params, anchors)
+    rows, summaries, p, prev, frame_size, identity = _rebuild(out_dir, calib, params, anchors)
     _write_rows(rows, out_dir)
     result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
                                      "frame_width": frame_size[0],
-                                     "frame_height": frame_size[1]})
+                                     "frame_height": frame_size[1], "identity": identity})
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return result
 
@@ -901,13 +905,14 @@ def anchor_at_hits(out_dir: Path, calib: Calibration, params: PlayerParams | Non
     redoes the fills of players.parquet / players.json through them. Idempotent, since the
     fills are rebuilt from the detections. Returns counts: hits read, anchors used, rows
     whose position changed against the plain fill, rows added."""
-    rows0, _, p, _, _ = _rebuild(out_dir, calib, params)
+    rows0, _, p, _, _, _ = _rebuild(out_dir, calib, params)
     slots = {r.slot for r in rows0}
     anchors, n_hits = hit_anchors(out_dir, calib, p, slots)
     if not anchors:
         return {"hits": n_hits, "anchors_used": 0, "rows_moved": 0, "rows_added": 0}
     used: list = []
-    rows, summaries, p, prev, frame_size = _rebuild(out_dir, calib, params, anchors, used)
+    rows, summaries, p, prev, frame_size, identity = _rebuild(out_dir, calib, params, anchors,
+                                                              used)
     base = {(r.segment, r.slot, round(r.t, 4)): (r.x, r.y) for r in rows0}
     moved = added = 0
     for r in rows:
@@ -919,7 +924,7 @@ def anchor_at_hits(out_dir: Path, calib: Calibration, params: PlayerParams | Non
     _write_rows(rows, out_dir)
     result = prev.model_copy(update={"slots": summaries, "params": asdict(p),
                                      "frame_width": frame_size[0],
-                                     "frame_height": frame_size[1]})
+                                     "frame_height": frame_size[1], "identity": identity})
     (out_dir / "players.json").write_text(result.model_dump_json(indent=2))
     return {"hits": n_hits, "anchors_used": len(used), "rows_moved": moved,
             "rows_added": added}
@@ -1064,14 +1069,18 @@ def _smooth_and_summarize(rows: list[_Row], n_frames: int, Hs: list[np.ndarray],
     return summaries
 
 
-def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
+def assign_ids(rows: list[_Row], team, p: PlayerParams) -> dict:
     """Which tagged player each row is. Per frame, the people seen are matched to the
     tagged players by colours (optimal assignment, one person per player), and partners
     only to one team: the players tagged on one half are a team, and each half holds one
     team (whichever fits the colours better that frame, so a change of ends needs no
     time). Then per tracked slot a majority vote over id_window_s smooths single-frame
     mistakes (a box cut by the net, a blur); partners the vote leaves with one id are
-    split again. Filled rows take the id of the slot around them."""
+    split again. Filled rows take the id of the slot around them.
+
+    Last, partners who look alike (_partner_pieces) are told apart by their tracks instead.
+    Returns, per half, how the ids were set: {"method", "separation", ...} (a list of those
+    when the half had two teams, a change of ends)."""
     from scipy.optimize import linear_sum_assignment
 
     import roster as roster_mod
@@ -1087,7 +1096,8 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
     options = ([{"near": "near", "far": "far"}, {"near": "far", "far": "near"}]
                if {"near", "far"} <= set(team_of) else [None])
     raw: dict[int, str] = {}
-    for group in by_frame.values():
+    opt_of: dict[tuple[int, float], dict | None] = {}
+    for key, group in by_frame.items():
         base = np.array([[roster_mod.distance(np.asarray(r.look, np.float32), q) for q in looks]
                          for r in group])
         best = None
@@ -1099,8 +1109,9 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
                 cost[other] = 1e6
             ri, ci = linear_sum_assignment(cost)
             if best is None or cost[ri, ci].sum() < best[0]:
-                best = (cost[ri, ci].sum(), ri, ci, cost)
-        _, ri, ci, cost = best
+                best = (cost[ri, ci].sum(), ri, ci, cost, opt)
+        _, ri, ci, cost, _ = best
+        opt_of[key] = best[4]
         for a, b in zip(ri, ci, strict=True):
             if cost[a, b] <= p.max_look_dist:
                 raw[id(group[a])] = ids[b]
@@ -1131,6 +1142,209 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> None:
         k = ids.index(keep.pid)
         mates = [ids[j] for j in range(len(ids)) if team_of[j] == team_of[k] and j != k]
         move.pid = mates[0] if mates else ""
+    return _partner_pieces(rows, team, p, opt_of)
+
+
+def _partner_pieces(rows: list[_Row], team, p: PlayerParams, opt_of: dict) -> dict:
+    """Partners in similar kit (both in black) read as a coin flip frame by frame, but each
+    tracker piece is one person, except where the partners come close and the tracker may
+    swap them. So per half: cut tracks at the close episodes into pieces; two pieces seen
+    together are two people (2-colour the graph of those pairs); then choose which way each
+    group of pieces faces so that the looks within each of the two clusters agree most
+    (colour coherence, many starts). Names come from the tagged frame, else from colours.
+    Used only when the two clusters look alike: for partners in clearly different kit the
+    per-frame ids are better. Returns, per half: how the ids were set."""
+    import roster as roster_mod
+
+    out: dict[str, object] = {}
+    for half in ("near", "far"):
+        half_rows = [r for r in rows if side_of(r.slot) == half]
+        if not half_rows:
+            continue
+        slots = {r.slot for r in half_rows}
+        has_opts = any(o is not None for o in opt_of.values())
+        skipped = {"method": "skipped", "separation": None, "pieces": 0, "groups": 0,
+                   "conflicts": 0, "named_by": None}
+        if not has_opts or not slots or not all(s.endswith(("_1", "_2")) for s in slots):
+            out[half] = skipped
+            continue
+        out[half] = _half_pieces(half, [r for r in half_rows if not r.filled and r.look],
+                                 half_rows, team, p, opt_of, roster_mod)
+    return out
+
+
+def _flip_search(arr: dict, comps: list[int], dim: int):
+    """Which colour of each component is cluster A: flips chosen so that the looks inside each
+    cluster agree most (summed roster.distance to the cluster's mean look). Alternating
+    search from all-zero flips and 20 random starts; the lowest total wins.
+    arr[c] = [looks of colour 0, looks of colour 1]. Returns (flips, template A, template B,
+    looks in A, looks in B)."""
+    import roster as roster_mod
+
+    def dist_rows(X, t):
+        return np.array([roster_mod.distance(x, t) for x in X]) if len(X) else np.zeros(0)
+
+    def templates(flip):
+        XA = np.concatenate([arr[c][f] for c, f in flip.items()])
+        XB = np.concatenate([arr[c][1 - f] for c, f in flip.items()])
+        ta = XA.mean(0) if len(XA) else np.zeros(dim, np.float32)
+        tb = XB.mean(0) if len(XB) else np.zeros(dim, np.float32)
+        return XA, XB, ta, tb
+
+    def solve(flip):
+        flip = dict(flip)
+        for _ in range(20):
+            _, _, ta, tb = templates(flip)
+            new = dict(flip)
+            for c, f in flip.items():
+                keep = dist_rows(arr[c][f], ta).sum() + dist_rows(arr[c][1 - f], tb).sum()
+                swap = dist_rows(arr[c][1 - f], ta).sum() + dist_rows(arr[c][f], tb).sum()
+                if swap < keep:
+                    new[c] = 1 - f
+            if new == flip:
+                break
+            flip = new
+        XA, XB, ta, tb = templates(flip)
+        return flip, dist_rows(XA, ta).sum() + dist_rows(XB, tb).sum(), ta, tb, len(XA), len(XB)
+
+    rng = np.random.default_rng(0)
+    starts = [{c: 0 for c in comps}] + [
+        {c: int(v) for c, v in zip(comps, rng.integers(0, 2, len(comps)), strict=True)}
+        for _ in range(20)]
+    best = None
+    for s0 in starts:
+        cand = solve(s0)
+        if best is None or cand[1] < best[1]:
+            best = cand
+    flip, _, ta, tb, na, nb = best
+    return flip, ta, tb, na, nb
+
+
+def _half_pieces(half, rows, all_half_rows, team, p, opt_of, roster_mod):
+    """_partner_pieces for one half: a dict, or a list of dicts (one per team) after a
+    change of ends."""
+    frames: dict[tuple[int, float], dict[str, _Row]] = {}
+    for r in rows:
+        frames.setdefault((r.segment, round(r.t, 4)), {})[r.slot[-1]] = r
+    keys = sorted(frames)
+    piece_of: dict[int, tuple] = {}
+    cut: dict[tuple, int] = {}
+    inclose: dict[tuple, bool] = {}
+    for key in keys:
+        fr = frames[key]
+        close = (len(fr) == 2 and bool(np.hypot(fr["1"].x - fr["2"].x, fr["1"].y - fr["2"].y)
+                                       < p.partner_close_m))
+        for r in fr.values():
+            k = (r.segment, r.slot, r.track)
+            if close != inclose.get(k, False):  # a close episode starts or ends: new piece
+                cut[k] = cut.get(k, 0) + 1
+            inclose[k] = close
+            piece_of[id(r)] = k + (cut.get(k, 0),)
+    pieces: dict[tuple, list[_Row]] = {}
+    for r in rows:
+        pieces.setdefault(piece_of[id(r)], []).append(r)
+    edge: dict[tuple, int] = {}
+    for fr in frames.values():
+        if len(fr) == 2:
+            e = tuple(sorted((piece_of[id(fr["1"])], piece_of[id(fr["2"])])))
+            edge[e] = edge.get(e, 0) + 1
+    adj: dict[tuple, list[tuple]] = {}
+    for (a, b), n in edge.items():
+        if n >= p.partner_link_frames:
+            adj.setdefault(a, []).append(b)
+            adj.setdefault(b, []).append(a)
+    colour: dict[tuple, int] = {}
+    comp: dict[tuple, int] = {}
+    ncomp = conflicts = 0
+    for start in pieces:
+        if start in colour:
+            continue
+        colour[start], comp[start] = 0, ncomp
+        queue = [start]
+        while queue:
+            u = queue.pop(0)
+            for v in adj.get(u, []):
+                if v not in colour:
+                    colour[v], comp[v] = 1 - colour[u], ncomp
+                    queue.append(v)
+                elif colour[v] == colour[u]:
+                    conflicts += 1  # ignored; seen from both ends, so counted twice
+        ncomp += 1
+    conflicts //= 2
+    # the team on this half in each component: the majority over its frames
+    votes: list[dict[str, int]] = [{} for _ in range(ncomp)]
+    for key, fr in frames.items():
+        o = opt_of.get(key)
+        if o is None:
+            continue
+        for r in fr.values():
+            c = comp[piece_of[id(r)]]
+            votes[c][o[half]] = votes[c].get(o[half], 0) + 1
+    by_team: dict[str, list[int]] = {}
+    for c in range(ncomp):
+        if votes[c]:
+            by_team.setdefault(max(votes[c], key=lambda k: (votes[c][k], k)), []).append(c)
+    results = []
+    for tname, comps in sorted(by_team.items()):
+        res = {"method": "per-frame", "separation": None, "pieces": 0, "groups": len(comps),
+               "conflicts": conflicts, "named_by": None}
+        results.append(res)
+        tagged = [q for q in team.players if q.side == tname]
+        if len(tagged) != 2:
+            res["method"] = "skipped"
+            continue
+        cset = set(comps)
+        gpieces = {k: v for k, v in pieces.items() if comp[k] in cset}
+        res["pieces"] = len(gpieces)
+        dim = len(next(iter(rows)).look)
+        L = {c: [[], []] for c in comps}
+        for k, idx in gpieces.items():
+            L[comp[k]][colour[k]] += [np.asarray(r.look, np.float32) for r in idx]
+        arr = {c: [np.array(v, np.float32).reshape(-1, dim) for v in L[c]] for c in comps}
+
+        flip, ta, tb, na, nb = _flip_search(arr, comps, dim)
+        sep = roster_mod.distance(ta, tb)
+        res["separation"] = round(float(sep), 3)
+        if sep >= p.partner_sep_max or na == 0 or nb == 0:
+            continue  # clearly different kit (or one cluster only): per-frame ids are better
+        # names: from the tagged frame if it is in this group, else by colours
+        a_name = None
+        kk = min(keys, key=lambda k: abs(k[1] - team.t))
+        in_group = [r for r in frames[kk].values() if comp[piece_of[id(r)]] in cset]
+        if abs(kk[1] - team.t) <= 0.5 and in_group and all(q.box for q in tagged):
+            r0 = in_group[0]
+            ctr = lambda b: np.array([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2])
+            who = min(tagged, key=lambda q: np.linalg.norm(ctr(q.box) - ctr(r0.box)))
+            mate = next(q for q in tagged if q is not who)
+            k0 = piece_of[id(r0)]
+            is_a = colour[k0] == flip[comp[k0]]
+            a_name = who.id if is_a else mate.id
+            res["named_by"] = "tagged frame"
+        else:
+            q0, q1 = tagged
+            straight = (roster_mod.distance(ta, np.asarray(q0.look, np.float32))
+                        + roster_mod.distance(tb, np.asarray(q1.look, np.float32)))
+            crossed = (roster_mod.distance(ta, np.asarray(q1.look, np.float32))
+                       + roster_mod.distance(tb, np.asarray(q0.look, np.float32)))
+            a_name = q0.id if straight <= crossed else q1.id
+            res["named_by"] = "colours"
+        b_name = next(q.id for q in tagged if q.id != a_name)
+        res["method"] = "pieces"
+        named: dict[tuple, list[_Row]] = {}
+        for k, idx in gpieces.items():
+            nm = a_name if colour[k] == flip[comp[k]] else b_name
+            for r in idx:
+                r.pid = nm
+                named.setdefault(k[:3], []).append(r)
+        # filled rows and rows with no look take the id of the nearest row of their track
+        for r in all_half_rows:
+            tk = (r.segment, r.slot, r.track)
+            if tk in named and (r.filled or not r.look):
+                r.pid = min(named[tk], key=lambda q: abs(q.t - r.t)).pid
+    if not results:
+        return {"method": "skipped", "separation": None, "pieces": 0, "groups": 0,
+                "conflicts": conflicts, "named_by": None}
+    return results[0] if len(results) == 1 else results
 
 
 def _write_rows(rows: list[_Row], out_dir: Path) -> None:

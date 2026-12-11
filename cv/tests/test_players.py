@@ -595,3 +595,81 @@ def test_assign_ids_split_follows_track_evidence_not_one_frame():
     assign_ids(rows, t, PlayerParams())
     got = [f for _, f in sorted(_ids(rows).items())]
     assert all(f == {"near_1": "P2", "near_2": "P1"} for f in got)
+
+
+def _pos_rows(frames):
+    """frames: list of {slot: (x, y, look)}, one per 0.1 s; one track per slot; the box
+    follows x so a tagged box can name a row."""
+    from stages.players import _Row
+
+    return [_Row(round(i / 10, 3), 0, slot, k, x, y, x, y, 1.0, [x * 10, 0, x * 10 + 10, 20],
+                 look=lk)
+            for i, f in enumerate(frames) for k, (slot, (x, y, lk)) in enumerate(f.items())]
+
+
+def test_assign_ids_lookalike_partners_follow_tracks_through_a_crossing():
+    import roster
+    from stages.players import PlayerParams, assign_ids
+
+    la = _look(black=0.8, grey=0.2)  # the two people really wear similar kit
+    lb = _look(black=0.7, grey=0.3)
+    # tagged looks are poor, noisy versions: per frame they would match the wrong person
+    t = roster.Roster(0.0, [
+        roster.Player("P1", side="near", box=[10, 0, 20, 20], look=_look(black=0.72, grey=0.28)),
+        roster.Player("P2", side="near", box=[50, 0, 60, 20], look=_look(black=0.75, grey=0.25)),
+        roster.Player("P3", side="far", look=_look(blue=1.0)),
+        roster.Player("P4", side="far", look=_look(black=0.9, grey=0.1))])
+    rng = np.random.default_rng(1)
+
+    def noisy(v):
+        n = len(v) // 2
+        w = np.array(v, float)
+        w[:n] *= 1 + rng.normal(0, 0.05, n)  # noise on the bins in use only
+        return list(w[:n] / w[:n].sum()) + list(w[n:])
+
+    frames = []
+    for f in range(60):
+        close = 20 <= f < 40
+        ax, bx = (2.8, 3.2) if close else (1.0, 5.0)  # person A starts left, B right
+        swap = f >= 30  # the tracker swaps them in the middle of the close episode
+        n1, n2 = ((bx, noisy(lb)), (ax, noisy(la))) if swap else ((ax, noisy(la)), (bx, noisy(lb)))
+        frames.append({"near_1": (n1[0], 0.0, n1[1]), "near_2": (n2[0], 0.0, n2[1]),
+                       "far_1": (1.5, 10.0, noisy(t.players[2].look)),
+                       "far_2": (4.5, 10.0, noisy(t.players[3].look))})
+    rows = _pos_rows(frames)
+    info = assign_ids(rows, t, PlayerParams())
+    got = _ids(rows)
+    assert info["near"]["method"] == "pieces"
+    assert info["near"]["named_by"] == "tagged frame"
+    for f in list(range(20)) + list(range(40, 60)):  # outside the close episode
+        ids = got[round(f / 10, 3)]
+        # person A (P1, near_1 before the swap) is near_2 after it
+        want = {"near_1": "P1", "near_2": "P2"} if f < 30 else {"near_1": "P2", "near_2": "P1"}
+        assert {k: ids[k] for k in want} == want, f
+    assert info["far"]["method"] == "per-frame", info
+
+
+def test_assign_ids_distinct_partners_keep_per_frame_ids():
+    from stages.players import PlayerParams, assign_ids
+
+    t = _team()
+    p3, p4 = t.players[2].look, t.players[3].look  # blue against black: clearly different
+    frames = [{"near_1": t.players[0].look, "near_2": t.players[1].look,
+               "far_1": p3, "far_2": p4}] * 10
+    rows = _id_rows(frames)
+    info = assign_ids(rows, t, PlayerParams())
+    assert info["far"]["method"] == "per-frame"
+    assert info["far"]["separation"] >= PlayerParams().partner_sep_max
+    assert all(f["far_1"] == "P3" and f["far_2"] == "P4" for f in _ids(rows).values())
+    # the same ids as the steps before the partner step give (as the existing tests do)
+    assert all(f["near_1"] == "P1" and f["near_2"] == "P2" for f in _ids(rows).values())
+
+
+def test_assign_ids_singles_skips_partner_step():
+    from stages.players import PlayerParams, assign_ids
+
+    t = _team()
+    rows = _id_rows([{"near": t.players[0].look, "far": t.players[2].look}] * 5)
+    info = assign_ids(rows, t, PlayerParams())
+    assert all(v["method"] == "skipped" for v in info.values())
+    assert [r.pid for r in rows if r.slot == "near"] == ["P1"] * 5
