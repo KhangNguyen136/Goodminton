@@ -151,7 +151,9 @@ Foot point: box bottom center, lifted by 4% of box height (the bottom edge is th
 of the shoes). Jumps are frequent in badminton and push the foot point away from the
 camera (a 40 cm jump reads as ~1.7 m in this view): a short bump of the box bottom
 above the take-off-to-landing line is marked airborne and bridged with a straight line
-from take-off to landing. Then median + mean smoothing over 5 frames. All of this
+from take-off to landing. Then a constant-velocity Kalman filter with backward (RTS)
+smoothing per track piece, each point weighted by the camera's resolution there
+(`kalman_track`; hidden, airborne and plain filled rows are bridged). All of this
 reruns from the saved boxes with `cli players VIDEO --resmooth` (seconds, no detection).
 
 Hidden players (cheap handling, by choice): a foot point inside a closer player's box
@@ -250,8 +252,8 @@ tracking and analysis, planned in its own file,
 coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the
 movement report from existing positions) comes first. Its labelled games: A = match 8
 game 1 (feet and identity labelled Dec 10), B = game 3. Game 1 identity is 99% right after
-the track-pieces fix (it was 72%; the near pair, both in black, was at 50%). Game 3's labels
-will score it.
+the track-pieces fix (it was 72%; the near pair, both in black, was at 50%). Game 3, not
+tuned on, scores 96% (its look-alike pair 89%, was 46%).
 Alongside it: AI review of uncertain decisions (PLAN.md, that section): Claude checks the
 court proposal, game boundaries and serves only where the code is unsure (R0-R3).
 

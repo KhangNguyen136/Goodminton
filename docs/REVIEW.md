@@ -191,7 +191,7 @@ winners on the page; the numbers below say how often they will need to.
 5. Distance moved from low or corner cameras reads high (far player): report the near
    player only on such views (this is also the plan for player analysis).
 6. Doubles: hits with no slot. Partners in the same kit: fixed by track pieces on Dec 10
-   (see Player identity), to confirm on game 3.
+   (see Player identity); confirmed on game 3 on Dec 11 (96%, the look-alike pair 89%).
 7. Smash speed has no ground truth (needs a 240 fps clip or a broadcast speed graphic).
 8. Game split: match 8 games 5 and 9 score 24-23 and 22-22 (impossible ends) with 56-57
    rallies, against 31-44 for the others: probably two games in one, or a warm-up left in.
@@ -559,9 +559,31 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
       against 93-94% by pieces).
   - Game 1: identity 139/194 -> 192/194 (near 106/106 at every cut distance from 0.6 to
     1.5 m; far unchanged, 86/88, its 2 misses are probably clicking slips).
-  - Game 3, where the look-alike pair plays far: the pieces took over (separation 0.22).
-    A contact sheet of 16 times looked consistent by eye; not labelled yet.
-  - Tuned on game 1 (game A); it is scored when game 3 (game B) is labelled.
+  - Game 3 (game B, labelled Dec 11, not tuned on), where the look-alike pair plays far:
+    the pieces took over (separation 0.22). Identity 132/165 -> 163/170 (96%); far pair
+    28/61 (a coin flip) -> 59/66 (89%); near pair 104/104 both ways.
+    - The 7 far misses: 4 are frames where the partners stand 0.16-0.51 m apart, below the
+      far court's position error at crossings (median 28 cm, 90% under 84 cm), so which
+      track a click belongs to is itself a coin flip there. 2 more at 0.8-1.0 m, and one
+      stretch of about 12 s (1496-1508 s) that is probably one group named wrongly.
+  - Direction cue at crossings, tried Dec 11 and not kept. For each crossing (frames
+    where the partners are within 1 m or one is unseen, between two clean frames at most
+    3 s apart), the pieces before were paired with the pieces after by constant-velocity
+    extrapolation (last and first 0.4 s, capped at 0.6 s each way).
+    - As a cue it is mostly right: at a margin of 0.5 m or more it agreed with the colour
+      ids in 44 of 49 crossings (games 1 and 3).
+    - As hard links (margin 0.3-1.0 m) it hurt badly: game 1 near 106 -> 36, game 3
+      163 -> 143. A wrong link joins pieces whose colours disagree, and the colour
+      search then flips long stretches.
+    - As a soft cost weighed against colour (weights 1 to 100): no labelled frame changed
+      up to 10; at 30-100 game 3 lost 1-2 frames. The confident disagreements on game 3
+      look like direction being wrong, not colour.
+    - Re-assigning only the rows inside each crossing along the named players'
+      interpolated paths: game 1 +1, game 3 -1.
+    - So it is not worth its code. What's left is mostly below what position can tell.
+      The next gain would need a cue that works at contact range (pose, racket hand) or
+      more labels.
+  - Tuned on game 1 (game A); scored on game 3 (game B) above.
   - Cost: re-assigning ids takes about 30 s per game (`anchor` runs it twice).
   - `players.json` `identity` records, per half, the method, separation, pieces and
     groups. The within-track id changes noted above are replaced by this step on

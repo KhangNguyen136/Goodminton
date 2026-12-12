@@ -252,7 +252,11 @@ Build, in order:
        frame names them.
      - Used when the two clusters look alike; partners in different kit keep the
        per-frame ids.
-     - Game A (game 1): 99%. Game B (game 3) waits for its labels.
+     - Game A (game 1): 99%. Game B (game 3, not tuned on): 96%, the look-alike far pair
+       89% (it was 46%). Most misses are partners under 0.5 m apart, below what position
+       can tell.
+     - A direction cue at crossings (motion before and after) was tried Dec 11 and not
+       kept: no gain on either game (REVIEW.md, Player identity).
      - Not needed so far: finer colour regions, standing height (it did not separate
        game 1's pair: 1.66 against 1.67 m), a re-ID model.
      - The swap edit stays as the safety net, for the cases this misses.
