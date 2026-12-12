@@ -485,6 +485,31 @@ def movement(
 
 
 @app.command()
+def analyze(
+    video: VideoArg,
+    out: OutOpt = None,
+    debug: Annotated[bool, typer.Option("--debug", help="Write analysis_debug.mp4")] = False,
+) -> None:
+    """Player analysis A1: findings and tips from movement (analysis.json)."""
+    from stages import findings as fd
+
+    out_dir = _out(video, out)
+    if not (out_dir / "movement.parquet").exists():
+        typer.echo(f"{out_dir / 'movement.parquet'} not found: run `cli movement VIDEO` first",
+                   err=True)
+        raise typer.Exit(1)
+    r = fd.run(out_dir, video, debug)
+    by_id = {f["id"]: f for f in r["findings"]}
+    for tid in r["tips"]:
+        f = by_id[tid]
+        typer.echo(f"  #{f['rank']} {f['kind']:<8} {f['coach_line']}")
+    c = r["counts"]
+    typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
+               + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
+    typer.echo(f"wrote {out_dir / 'analysis.json'}")
+
+
+@app.command()
 def shuttle3d(
     video: VideoArg,
     out: OutOpt = None,

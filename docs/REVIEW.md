@@ -588,6 +588,31 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - `players.json` `identity` records, per half, the method, separation, pieces and
     groups. The within-track id changes noted above are replaced by this step on
     look-alike pairs.
+- **Findings (Dec 12): one game gives no tips; decisions for the user.** `stages/findings.py`
+  compares about 74 things a game (players: recovery, time and speed to the shuttle,
+  overhead share; pairs: formation and spacing).
+  - Chance check: the winner of each rally, and which partner hit, were shuffled across
+    rallies 20 times.
+    - Threshold 2x the bootstrap error: real tips 3 (game 1) and 4 (game 3, two mirrored
+      pairs); shuffled data gave 3.3 and 1.9 on average. So those tips were noise level.
+    - 2.5x: real 1 and 0 against chance 1.5 and 0.7. 3x (now the default): real 0 and 0
+      against chance 0.5 and 0.2.
+  - Confounds seen in the dropped tips:
+    - Time to the shuttle is mostly the opponent's shot's flight time: a drive arrives in
+      0.5 s, a clear in 1.5 s. Game 1's "P2 reaches rear-left in 0.56 s" is about which
+      shots went there, not P2.
+    - Partner comparisons mix up roles: the front player's shots come faster, so the one
+      who plays front more looks quicker (game 3, P2 vs P1).
+  - Options:
+    1. Pool a session's games by tagged player (`analyze-match`, step 5). This is the
+       planned answer to "few events", and match 8 has 9 games. It needs players named
+       consistently across games (roster names are empty today).
+    2. Compare like with like: time to the shuttle per incoming shot class (at least
+       overhead or not, from hits.json height), partner comparisons only within the same
+       role (front or back at the opponent's hit).
+    3. Keep a chance check in the output: analysis.json reports how many tips shuffled
+       data gives at the chosen threshold, so a reader sees the noise level.
+  - Recommended: 2 and 3 now (small changes in movement.py and findings.py), then 1.
 - **Tagged reruns move rallies (Dec 10).** Re-tracking match 8 game 3 with tagged players
   changed hits 337 -> 335 and the score 21-16 -> 21-15, and 9 of the user's 36 serve labels
   no longer match a rally (labels for rallies now joined or split). On the 27 still matched,

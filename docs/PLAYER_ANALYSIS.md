@@ -275,6 +275,20 @@ Build, in order:
 4. **`findings.py`:** comparisons, the evidence rule, ranking, clip times; writes
    `analysis.json`. Debug mode writes `analysis_debug.mp4`: minimap with the formation
    line, each player's base, and the zone and phase at each hit.
+   Status Dec 12: built (`cli analyze VIDEO [--debug]`).
+   - Comparisons: P1 recovery, P2 time and speed to the shuttle, P4 overhead share
+     (won vs lost, early vs late, left vs right zone, partner); D1 front-back when
+     attacking and side-by-side when defending (won vs lost, early vs late); D2 spacing
+     (won vs lost). D3 and untouched landings are left out: too few events a game.
+   - The error of a difference is a bootstrap over rallies (hits in one rally are not
+     independent), never below the hand-label error.
+   - The debug video plays each tip's clips with a caption, instead of the minimap:
+     `movement_debug.mp4` already has the minimap.
+   - Result on games 1 and 3: no tips. With about 74 comparisons a game, a threshold of
+     2x the error gave as many tips on shuffled outcomes as on the real ones (3-4 a game).
+     At 3x (the default), chance gives about 0.4 a game and no real finding passes.
+     One game is not enough evidence; tips need a session's games pooled by tagged player
+     (step 5, `analyze-match`). See docs/REVIEW.md, Findings.
 5. **CLI:** `cli analyze VIDEO` for one game; `cli analyze-match REC_DIR --match m8`
    joins a match's games by tagged player, across the change of ends.
 6. **Page:** a Player analysis section per game and match. Each finding shows its numbers
