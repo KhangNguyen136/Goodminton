@@ -11,6 +11,17 @@ The error of a difference is a bootstrap over rallies (events inside a rally are
 correlated, so they are never resampled one by one), and never below the measurement floor
 from the hand-label check.
 
+Like with like (strata): recovery is compared within bins of the time available (the
+opponent's next hit minus the own hit), and partner comparisons also within the hitter's
+role at the hit (front / back / side / other, `role_at`). The difference is the average of
+the per-stratum differences weighted n_a * n_b / (n_a + n_b); strata where one side has no
+event are dropped (so are their events from n, points and clips). Time to the shuttle and
+speed to the shuttle (P2) are mostly set by the opponent's shot (a drive arrives in 0.5 s, a
+clear in 1.5 s), not by the player: those findings get status 'context' and are never tips.
+`chance_check` reruns the whole analysis on shuffled data (winners, game thirds, partner
+ids and zone sides permuted per rally): any tip there is a false alarm, so its mean count
+says how much to trust the real tips. It is written to analysis.json as `chance`.
+
 `build_findings` is pure (events in, dict out, no files) so tests feed synthetic events.
 Times come from frame timestamps (video_io), never frame index / fps.
 """
@@ -22,7 +33,7 @@ import json
 import math
 import textwrap
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -46,6 +57,10 @@ class FindingsParams:
     debug_max_width: int = 1280  # debug video width
     default_pos_error_m: float = 0.35  # position error when meta has none for a side
     default_time_error_s: float = 1 / 15  # time error when meta has none
+    recovery_time_bins_s: tuple[float, float] = (0.8, 1.3)  # recovery is compared within bins
+    # of the time available (opponent's next hit minus own hit): short < 0.8, mid, long >= 1.3
+    n_null: int = 20  # shuffles in the chance check
+    null_n_boot: int = 200  # bootstrap repetitions per finding inside a shuffle
 
 
 # metric key -> (measure, description for the coach line, better direction, categorical)
@@ -104,28 +119,79 @@ def _stat(vals: list[float], categorical: bool) -> float | None:
     return float(np.mean(vals)) if categorical else float(np.median(vals))
 
 
-def _bootstrap_se(a: list[tuple[int, float]], b: list[tuple[int, float]], categorical: bool,
-                  p: FindingsParams) -> float | None:
-    """SE of stat(a) - stat(b), resampling whole rallies (with multiplicity) so that the
-    events of one rally stay together."""
-    rallies = sorted({r for r, _ in a} | {r for r, _ in b})
+def _combine(parts: list[tuple[int, int, float, float]]):
+    """Stratified difference from (n_a, n_b, stat_a, stat_b) per stratum with both sides
+    present: weights n_a * n_b / (n_a + n_b). Returns (d, value_a, value_b), or None."""
+    if not parts:
+        return None
+    if len(parts) == 1:  # one stratum: exactly the plain difference
+        _, _, sa, sb = parts[0]
+        return sa - sb, sa, sb
+    ws = [na * nb / (na + nb) for na, nb, _, _ in parts]
+    tot = sum(ws)
+    va = sum(w * x[2] for w, x in zip(ws, parts)) / tot
+    vb = sum(w * x[3] for w, x in zip(ws, parts)) / tot
+    d = sum(w * (x[2] - x[3]) for w, x in zip(ws, parts)) / tot
+    return d, va, vb
+
+
+def _by_stratum(rows, stratum_of) -> dict[str, list]:
+    out: dict[str, list] = defaultdict(list)
+    for r in rows:
+        out[stratum_of(r[0]) if stratum_of else "all"].append(r)
+    return out
+
+
+def _stratify(a, b, categorical: bool, stratum_of):
+    """Keep only strata where both sides have events. Returns (a_used, b_used, d, va, vb,
+    strata list)."""
+    ga, gb = _by_stratum(a, stratum_of), _by_stratum(b, stratum_of)
+    names = sorted(n for n in ga if n in gb)
+    parts, strata, a_used, b_used = [], [], [], []
+    for n in names:
+        va_ = [v for _, v in ga[n]]
+        vb_ = [v for _, v in gb[n]]
+        sa, sb = _stat(va_, categorical), _stat(vb_, categorical)
+        parts.append((len(va_), len(vb_), sa, sb))
+        strata.append({"name": n, "n_a": len(va_), "n_b": len(vb_), "a": sa, "b": sb})
+        a_used += ga[n]
+        b_used += gb[n]
+    comb = _combine(parts)
+    if comb is None:
+        return [], [], None, None, None, []
+    return a_used, b_used, comb[0], comb[1], comb[2], strata
+
+
+def _bootstrap_se(a: list[tuple[int, float, str]], b: list[tuple[int, float, str]],
+                  categorical: bool, p: FindingsParams) -> float | None:
+    """SE of the (stratified) difference, resampling whole rallies (with multiplicity) so
+    that the events of one rally stay together. a, b: (rally, value, stratum)."""
+    rallies = sorted({r for r, _, _ in a} | {r for r, _, _ in b})
     if not rallies or not a or not b:
         return None
     pos = {r: i for i, r in enumerate(rallies)}
-    va = np.array([v for _, v in a], float)
-    ia = np.array([pos[r] for r, _ in a])
-    vb = np.array([v for _, v in b], float)
-    ib = np.array([pos[r] for r, _ in b])
+    names = sorted({s for _, _, s in a} & {s for _, _, s in b})
+    arr = {}
+    for n in names:
+        arr[n] = tuple((np.array([v for _, v, s in rows if s == n], float),
+                        np.array([pos[r] for r, _, s in rows if s == n]))
+                       for rows in (a, b))
     rng = np.random.default_rng(p.seed)
     red = np.mean if categorical else np.median
     ds = []
     for _ in range(p.n_boot):
         counts = np.bincount(rng.integers(0, len(rallies), len(rallies)),
                              minlength=len(rallies))
-        sa = np.repeat(va, counts[ia])
-        sb = np.repeat(vb, counts[ib])
-        if len(sa) and len(sb):
-            ds.append(red(sa) - red(sb))
+        parts = []
+        for n in names:
+            (va, ia), (vb, ib) = arr[n]
+            sa = np.repeat(va, counts[ia])
+            sb = np.repeat(vb, counts[ib])
+            if len(sa) and len(sb):
+                parts.append((len(sa), len(sb), red(sa), red(sb)))
+        comb = _combine(parts)
+        if comb is not None:
+            ds.append(comb[0])
     return float(np.std(ds)) if len(ds) > 1 else None
 
 
@@ -156,6 +222,44 @@ def _floor(metric: str, side: str, a: list[tuple[dict, float]], b: list[tuple[di
     return 0.0
 
 
+def role_at(e: dict, side: str) -> str:
+    """The hitter's role at the hit: 'front' / 'back' when the pair is front-back (who is
+    closer to the net), 'side' when side by side, else (mixed, unknown, no position) 'other'."""
+    form = e.get(f"formation_{side}")
+    if form == "side_by_side":
+        return "side"
+    if form != "front_back":
+        return "other"
+    slot = e.get("hitter_slot")
+    mate = f"{side}_2" if slot == f"{side}_1" else f"{side}_1"
+    yh, ym = _num(e.get(f"{slot}_y")), _num(e.get(f"{mate}_y"))
+    if yh is None or ym is None:
+        return "other"
+    return "front" if abs(yh - 6.70) < abs(ym - 6.70) else "back"
+
+
+def _time_bin(e: dict, next_t: dict, p: FindingsParams) -> str:
+    nt = next_t.get(id(e))
+    if nt is None:
+        return "time?"
+    lo, hi = p.recovery_time_bins_s
+    dt = nt - float(e["t"])
+    return f"time<{lo:g}" if dt < lo else f"time{lo:g}-{hi:g}" if dt < hi else f"time>={hi:g}"
+
+
+def _strata_of(metric: str, comparison: str, side: str, next_t: dict, p: FindingsParams):
+    """(stratum function, text for the coach line), or (None, '') for one stratum."""
+    partner = comparison == "partner"
+    if metric == "recovery_m":
+        if partner:
+            return (lambda e: f"{role_at(e, side)}|{_time_bin(e, next_t, p)}",
+                    "matched by time available and role")
+        return lambda e: _time_bin(e, next_t, p), "matched by time available"
+    if partner and metric in ("overhead_share", "reach_s", "reach_mps"):
+        return lambda e: role_at(e, side), "matched by role"
+    return None, ""
+
+
 def _fmt(v, categorical: bool) -> str:
     if v is None:
         return "n/a"
@@ -182,7 +286,8 @@ def _clip_window(metric: str, e: dict, next_t: dict, p: FindingsParams) -> tuple
 
 
 def _make_clips(f: dict, a: list[tuple[dict, float]], b: list[tuple[dict, float]],
-                point_rallies: set, next_t: dict, p: FindingsParams) -> list[dict]:
+                point_rallies: set, next_t: dict, p: FindingsParams,
+                stratum_of=None) -> list[dict]:
     if not point_rallies or f["kind"] is None:
         return []
     better, kind, metric = f["better"], f["kind"], f["metric_key"]
@@ -207,12 +312,14 @@ def _make_clips(f: dict, a: list[tuple[dict, float]], b: list[tuple[dict, float]
     for e, v in ranked[:p.max_clips]:
         s, en = _clip_window(metric, e, next_t, p)
         clips.append({"start": s, "end": en, "t": e["t"], "rally": e["rally"],
-                      "role": "example", "value": v})
+                      "role": "example", "value": v,
+                      "stratum": stratum_of(e) if stratum_of else "all"})
     if b and med_b is not None:
         e, v = min(b, key=lambda ev: (abs(ev[1] - med_b), ev[0]["t"]))
         s, en = _clip_window(metric, e, next_t, p)
         clips.append({"start": s, "end": en, "t": e["t"], "rally": e["rally"],
-                      "role": "contrast", "value": v})
+                      "role": "contrast", "value": v,
+                      "stratum": stratum_of(e) if stratum_of else "all"})
     return clips
 
 
@@ -234,6 +341,8 @@ def _coach_line(f: dict) -> str:
         parts.append(f"clips {', '.join(ex)} s")
     if ct:
         parts.append(f"contrast {', '.join(ct)} s")
+    if f.get("match_text"):
+        parts.append(f["match_text"])
     return "; ".join(parts) + "."
 
 
@@ -243,11 +352,11 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
              categorical: bool, kind_mode: str, identity_ok: bool, floor_metric: str,
              meta: dict, next_t: dict, rally_span: dict, p: FindingsParams) -> dict:
     """kind_mode: 'won_vs_lost' (a = lost, b = won) or 'other' (a = the cited side)."""
-    sa = _stat([v for _, v in a], categorical)
-    sb = _stat([v for _, v in b], categorical)
-    d = sa - sb if sa is not None and sb is not None else None
-    se = _bootstrap_se([(e["rally"], v) for e, v in a], [(e["rally"], v) for e, v in b],
-                       categorical, p)
+    stratum_of, match_text = _strata_of(metric_key, comparison, side, next_t, p)
+    a, b, d, sa, sb, strata = _stratify(a, b, categorical, stratum_of)
+    sf = stratum_of or (lambda e: "all")
+    se = _bootstrap_se([(e["rally"], v, sf(e)) for e, v in a],
+                       [(e["rally"], v, sf(e)) for e, v in b], categorical, p)
     floor = _floor(floor_metric, side, a, b, categorical, meta, p)
     thr = max(p.k_se * (se or 0.0), floor)
 
@@ -289,6 +398,8 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
     if not identity_ok:
         reasons.append("identity unsure")
     status = "not_enough_evidence" if reasons else "tip"
+    if metric_key in ("reach_s", "reach_mps"):  # set by the opponent's shot: context only
+        status, reasons = "context", ["set by the opponent's shot"]
 
     f = {"id": fid, "measure": measure, "metric": metric_key, "subject": subject, "side": side,
          "approximate": side == "far", "comparison": comparison,
@@ -299,11 +410,12 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
          "points": {"count": len(rallies),
                     "rallies": [{"rally": r, "start": rally_span[r][0], "end": rally_span[r][1]}
                                 for r in rallies]},
+         "strata": strata, "match_text": match_text,
          "metric_key": metric_key, "categorical": categorical, "metric_text": metric_text}
-    f["clips"] = _make_clips(f, a, b, point_rallies, next_t, p)
+    f["clips"] = _make_clips(f, a, b, point_rallies, next_t, p, stratum_of)
     f["coach_line"] = _coach_line(f)
     f["rank"] = None
-    for k in ("metric_key", "categorical", "metric_text"):
+    for k in ("metric_key", "categorical", "metric_text", "match_text"):
         del f[k]
     f["subject"] = {"type": subject["type"], "id": subject["id"]}
     return f
@@ -441,6 +553,67 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
     })
 
 
+def _shuffled(events: list[dict], meta: dict, seed: int) -> list[dict]:
+    """A copy of the events with outcomes and labels permuted across rallies."""
+    rng = np.random.default_rng(seed)
+    ev = [dict(e) for e in events]
+    rallies = sorted({e["rally"] for e in ev})
+    first = {}
+    for e in ev:
+        first.setdefault(e["rally"], e)
+    winners = [first[r].get("winner") for r in rallies]
+    thirds = [first[r].get("game_third") for r in rallies]
+    w_new = {r: winners[i] for r, i in zip(rallies, rng.permutation(len(rallies)))}
+    t_new = {r: thirds[i] for r, i in zip(rallies, rng.permutation(len(rallies)))}
+    pairs = []
+    for side in SIDES:
+        tagged = sorted(pid for pid, pl in (meta.get("players") or {}).items()
+                        if pl.get("side") == side)
+        if len(tagged) == 2:
+            pairs.append(tagged)
+    swap = {r: [bool(rng.random() < 0.5) for _ in pairs] for r in rallies}
+    mirror = {r: bool(rng.random() < 0.5) for r in rallies}
+    flip = {"left": "right", "right": "left"}
+    for e in ev:
+        r = e["rally"]
+        e["winner"], e["game_third"] = w_new[r], t_new[r]
+        for (x, y), do in zip(pairs, swap[r]):
+            if do and e.get("hitter_pid") in (x, y):
+                e["hitter_pid"] = y if e["hitter_pid"] == x else x
+        if mirror[r]:
+            for slot in ("near_1", "near_2", "far_1", "far_2"):
+                z = e.get(f"{slot}_zone")
+                if isinstance(z, str) and "_" in z:
+                    depth, lr = z.split("_", 1)
+                    e[f"{slot}_zone"] = f"{depth}_{flip.get(lr, lr)}"
+    return ev
+
+
+def chance_check(events: list[dict], meta: dict, p: FindingsParams | None = None) -> dict:
+    """Rerun the analysis on shuffled data; tips there are false alarms. The input events
+    are not changed."""
+    p = p or FindingsParams()
+    pn = replace(p, n_boot=p.null_n_boot)
+    tips, by_cmp = [], defaultdict(list)
+    for seed in range(p.n_null):
+        res = build_findings(_shuffled(events, meta, seed), meta, pn)
+        tips.append(len(res["tips"]))
+        ids = set(res["tips"])
+        n = defaultdict(int)
+        for f in res["findings"]:
+            n[f["comparison"]] += f["id"] in ids
+        for c in ("won_vs_lost", "early_vs_late", "zone", "partner"):
+            by_cmp[c].append(n[c])
+    return {"shuffles": p.n_null, "null_n_boot": p.null_n_boot,
+            "mean_tips": float(np.mean(tips)) if tips else 0.0,
+            "max_tips": int(max(tips)) if tips else 0,
+            "by_comparison": {c: float(np.mean(v)) for c, v in by_cmp.items()},
+            "real_tips": None,
+            "note": "Shuffles permute rally winners and game thirds across rallies and swap "
+                    "partner ids and mirror zone sides per rally (each with probability 0.5); "
+                    "tips found there are chance."}
+
+
 # ---- files ----------------------------------------------------------------------------
 
 
@@ -458,12 +631,16 @@ def load_inputs(out_dir: Path) -> tuple[list[dict], dict]:
     return events, meta
 
 
-def run(out_dir: Path, video: Path | None = None, debug: bool = False,
+def run(out_dir: Path, video: Path | None = None, debug: bool = False, chance: bool = True,
         params: FindingsParams | None = None) -> dict:
     p = params or FindingsParams()
     out_dir = Path(out_dir)
     events, meta = load_inputs(out_dir)
     result = build_findings(events, meta, p)
+    result["chance"] = None
+    if chance:
+        result["chance"] = chance_check(events, meta, p)
+        result["chance"]["real_tips"] = len(result["tips"])
     (out_dir / "analysis.json").write_text(json.dumps(result, indent=1))
     if debug and video is not None:
         write_debug_video(video, result, out_dir / "analysis_debug.mp4", p)

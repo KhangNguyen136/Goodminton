@@ -489,6 +489,7 @@ def analyze(
     video: VideoArg,
     out: OutOpt = None,
     debug: Annotated[bool, typer.Option("--debug", help="Write analysis_debug.mp4")] = False,
+    no_chance: Annotated[bool, typer.Option("--no-chance", help="Skip the shuffle check")] = False,
 ) -> None:
     """Player analysis A1: findings and tips from movement (analysis.json)."""
     from stages import findings as fd
@@ -498,7 +499,7 @@ def analyze(
         typer.echo(f"{out_dir / 'movement.parquet'} not found: run `cli movement VIDEO` first",
                    err=True)
         raise typer.Exit(1)
-    r = fd.run(out_dir, video, debug)
+    r = fd.run(out_dir, video, debug, chance=not no_chance)
     by_id = {f["id"]: f for f in r["findings"]}
     for tid in r["tips"]:
         f = by_id[tid]
@@ -506,6 +507,10 @@ def analyze(
     c = r["counts"]
     typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
                + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
+    ch = r["chance"]
+    if ch:
+        typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
+                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
     typer.echo(f"wrote {out_dir / 'analysis.json'}")
 
 

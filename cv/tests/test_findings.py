@@ -1,5 +1,6 @@
 """Findings stage: the pure core on synthetic events (no files, no video)."""
 
+import copy
 import json
 import math
 
@@ -67,7 +68,8 @@ def test_tip_weakness_with_clips():
 def test_recovery_window_uses_next_row():
     events = recovery_events(1.6, 0.6, per_rally=1)
     events[0]["recovery_m"] = 3.0  # the most extreme, so it is an example clip
-    events.append(ev(events[0]["t"] + 1.2, 0, "P3", side="far", winner="far"))
+    for e in list(events):  # the opponent's next hit, 1.2 s later, in every rally
+        events.append(ev(e["t"] + 1.2, e["rally"], "P3", side="far", winner=e["winner"]))
     res = fd.build_findings(events, META, P)
     f = find(res, "P1.recovery_m.won_vs_lost")
     c = next(c for c in f["clips"] if c["rally"] == 0)
@@ -80,7 +82,8 @@ def test_reach_window():
               for i in range(24)]
     res = fd.build_findings(events, META, P)
     f = find(res, "P1.reach_s.won_vs_lost")
-    assert f["status"] == "tip"
+    assert f["status"] == "context" and f["kind"] == "weakness"  # reach is context only
+    assert f["reasons"] == ["set by the opponent's shot"]
     c = f["clips"][0]
     assert math.isclose(c["start"], c["t"] - 1.5 - 1.5) and math.isclose(c["end"], c["t"] + 1.0)
 
@@ -188,3 +191,131 @@ def test_pair_findings_and_far_approximate():
     d2 = find(res, "far.D2_spacing.won_vs_lost")
     assert d2["kind"] == "habit" and d2["better"] is None and d2["status"] == "tip"
     assert any("D3" in n for n in res["notes"])
+
+
+# ---- strata, context, chance ----------------------------------------------------------
+
+
+def timed_events(spec, seed=5, spread=0.03):
+    """spec: list of (n rallies, lost?, time available, recovery). One P1 hit per rally,
+    followed by the opponent's next hit `time available` later."""
+    rng = np.random.default_rng(seed)
+    out, t, r = [], 100.0, 0
+    for n, lost, dt, rec in spec:
+        for _ in range(n):
+            out.append(ev(t, r, "P1", winner="far" if lost else "near",
+                          recovery_m=float(rec + rng.normal(0, spread))))
+            out.append(ev(t + dt, r, "P3", side="far", winner="far" if lost else "near"))
+            t += 5.0
+            r += 1
+    return out
+
+
+def test_strata_remove_the_time_available_confound():
+    # same recovery per bin for won and lost; lost points mostly have little time
+    events = timed_events([(20, True, 0.6, 1.5), (4, True, 1.6, 0.5),
+                           (4, False, 0.6, 1.5), (20, False, 1.6, 0.5)])
+    mine = [e for e in events if e["hitter_pid"] == "P1"]
+    raw = (np.median([e["recovery_m"] for e in mine if e["winner"] == "far"])
+           - np.median([e["recovery_m"] for e in mine if e["winner"] == "near"]))
+    res = fd.build_findings(events, META, P)
+    f = find(res, "P1.recovery_m.won_vs_lost")
+    assert raw > f["threshold"] and raw > 0.5  # without strata it would be a tip
+    assert abs(f["difference"]) < 0.1 and f["status"] != "tip"
+    assert {s["name"] for s in f["strata"]} == {"time<0.8", "time>=1.3"}
+    assert math.isclose(f["a"]["value"] - f["b"]["value"], f["difference"], abs_tol=1e-9)
+
+
+def test_within_bin_difference_is_a_tip():
+    events = timed_events([(10, True, 0.6, 1.8), (2, True, 1.6, 1.0),
+                           (2, False, 0.6, 1.0), (10, False, 1.6, 0.4)])
+    f = find(fd.build_findings(events, META, P), "P1.recovery_m.won_vs_lost")
+    assert f["status"] == "tip" and f["kind"] == "weakness"
+    assert f["difference"] > 0.5
+    assert all("stratum" in c for c in f["clips"])
+    assert "matched by time available" in f["coach_line"]
+
+
+def test_role_at():
+    def row(form, slot, y1, y2):
+        e = ev(1.0, 0, slot=slot, formation_near=form)
+        e["near_1_y"], e["near_2_y"] = y1, y2
+        return e
+    assert fd.role_at(row("front_back", "near_1", 5.0, 2.0), "near") == "front"
+    assert fd.role_at(row("front_back", "near_2", 5.0, 2.0), "near") == "back"
+    assert fd.role_at(row("side_by_side", "near_1", 3.0, 3.0), "near") == "side"
+    assert fd.role_at(row("mixed", "near_1", 3.0, 4.0), "near") == "other"
+    assert fd.role_at(row(None, "near_1", 3.0, 4.0), "near") == "other"
+    assert fd.role_at(row("front_back", "near_1", None, 2.0), "near") == "other"
+    e = ev(1.0, 0, side="far", slot="far_1", formation_far="front_back")
+    e["far_1_y"], e["far_2_y"] = 8.0, 12.0
+    assert fd.role_at(e, "far") == "front"
+
+
+def test_partner_by_role_has_nothing_to_compare():
+    events = []
+    for i in range(24):
+        pid, slot = ("P1", "near_1") if i % 2 == 0 else ("P2", "near_2")
+        e = ev(100.0 + 3 * i, i, pid, slot=slot, winner="far" if i < 12 else "near",
+               formation_near="front_back", contact="overhead" if i % 4 < 2 else "side")
+        e["near_1_y"], e["near_2_y"] = 5.0, 2.0  # P1 always front, P2 always back
+        events.append(e)
+    f = find(fd.build_findings(events, META, P), "P1.overhead_share.partner")
+    assert f["a"]["n"] == 0 and f["b"]["n"] == 0 and f["status"] != "tip"
+    assert f["strata"] == [] and f["difference"] is None
+
+
+def test_reach_is_context_never_a_tip():
+    events = [ev(100.0 + 3 * i, i, winner="far" if i < 12 else "near",
+                 reach_s=1.5 if i < 12 else 0.7, reach_m=2.0, reach_mps=1.3 - 0.4 * (i < 12))
+              for i in range(24)]
+    res = fd.build_findings(events, META, P)
+    reach = [f for f in res["findings"] if f["metric"] in ("reach_s", "reach_mps")]
+    assert reach and all(f["status"] == "context" for f in reach)
+    assert not any(t.split(".")[1] in ("reach_s", "reach_mps") for t in res["tips"])
+    assert res["counts"]["by_status"]["context"] == len(reach)
+
+
+def test_chance_check():
+    events = recovery_events(1.6, 0.6, n=24)
+    for e in events:
+        e["game_third"] = "early" if e["rally"] % 2 else "late"
+    pp = fd.FindingsParams(n_null=6, null_n_boot=60)
+    before = copy.deepcopy(events)
+    real = fd.build_findings(events, META, pp)
+    c1 = fd.chance_check(events, META, pp)
+    c2 = fd.chance_check(events, META, pp)
+    assert json.dumps(events, default=str) == json.dumps(before, default=str)  # NaN-safe
+    assert c1 == c2
+    assert {"shuffles", "null_n_boot", "mean_tips", "max_tips", "by_comparison", "real_tips",
+            "note"} <= set(c1)
+    assert c1["shuffles"] == 6 and len(real["tips"]) >= 1
+    assert c1["mean_tips"] < len(real["tips"]) / 2
+
+
+def old_se(a, b, categorical, p):
+    """The bootstrap before strata, as it was (rally resampling, one stratum)."""
+    rallies = sorted({r for r, _ in a} | {r for r, _ in b})
+    pos = {r: i for i, r in enumerate(rallies)}
+    va, ia = np.array([v for _, v in a]), np.array([pos[r] for r, _ in a])
+    vb, ib = np.array([v for _, v in b]), np.array([pos[r] for r, _ in b])
+    rng = np.random.default_rng(p.seed)
+    red = np.mean if categorical else np.median
+    ds = []
+    for _ in range(p.n_boot):
+        counts = np.bincount(rng.integers(0, len(rallies), len(rallies)), minlength=len(rallies))
+        sa, sb = np.repeat(va, counts[ia]), np.repeat(vb, counts[ib])
+        if len(sa) and len(sb):
+            ds.append(red(sa) - red(sb))
+    return float(np.std(ds))
+
+
+def test_one_stratum_reproduces_unstratified_numbers():
+    events = recovery_events(1.6, 0.9, n=12, spread=0.4)  # no next hit: stratum 'time?'
+    f = find(fd.build_findings(events, META, P), "P1.recovery_m.won_vs_lost")
+    lost = [(e["rally"], e["recovery_m"]) for e in events if e["winner"] == "far"]
+    won = [(e["rally"], e["recovery_m"]) for e in events if e["winner"] == "near"]
+    assert [s["name"] for s in f["strata"]] == ["time?"]
+    assert f["a"]["value"] == float(np.median([v for _, v in lost]))
+    assert f["difference"] == f["a"]["value"] - f["b"]["value"]
+    assert f["se"] == old_se(lost, won, False, P)

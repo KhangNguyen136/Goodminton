@@ -6,37 +6,51 @@ list (YouTube / TikTok links, documents) at the end, or give it in the first mes
 ## Context
 
 shuttle-stats turns a recorded badminton match into statistics and player analysis.
-Read `CLAUDE.md` and `docs/PLAYER_ANALYSIS.md` first: the evidence rule and the measures
+Read `AGENTS.md` and `docs/PLAYER_ANALYSIS.md` first: the evidence rule and the measures
 table (D1-D3, P1-P4, N1-N4) are what this task feeds.
 
 Current scope: players, both tracking and analysis. Hits, rallies and the score are
 frozen. Don't propose work on them.
 
-Another session is building `cv/stages/findings.py` (A1 step 4). It turns the movement
-measures into findings and tips. Don't edit `cv/` code in this session.
+`cv/stages/findings.py` (A1 step 4) is built: it turns the movement measures into
+findings and tips. Don't edit `cv/` code in this session.
 
 ## Goal
 
 Distil coaching sources into one written knowledge file. It is not a trained model:
 coaching videos are not training data. They are filmed from other cameras and aren't
-labelled, and they are copyrighted. The file serves three uses:
+labelled, and they are copyrighted. The file serves four uses:
 
 1. **Which direction is "better" for each measure.** findings.py assumes these today;
    the file should confirm or correct each one:
    - P1 recovery: the distance from base at the opponent's next hit. Lower is better.
-   - P2 time to reach the shuttle: lower is better. Speed to the shuttle: higher is better.
    - P4 overhead contact share: higher is better.
    - D1: front-back when our pair is attacking is better; side-by-side when defending
      is better.
    - D2 spacing between partners at the opponent's hit: no direction assumed.
-2. **New measures worth tracking,** with how each could be measured from what we have
-   (positions at 15 fps, hit times, hit height, pose later in A2). Mark each as feasible
-   now, needs pose (A2/A3), or not feasible.
-3. **Advice text for A4:** why a weakness matters, and one or two drills for it.
+   - P2 time and speed to the shuttle are context only now: the opponent's shot sets
+     them. Say what sources measure instead (e.g. arriving early, first step).
+2. **Definitions that need a coach's view.** "Attacking" is now "our last hit was
+   overhead", which also counts defensive clears from the back. On game 1 this gave
+   front-back as the losing shape when attacking, which is likely the definition's
+   fault. What do sources call attacking and defending, and what can we see of it
+   (shot direction down or up, shot speed, where it lands)?
+3. **Technique criteria (new evidence type), smash first.** See docs/PLAYER_ANALYSIS.md,
+   "Technique checks". A technique tip compares a player's measured motion with a
+   coaching criterion, so every criterion needs sources. For the smash, collect:
+   contact point (height above the head, in front of the body), arm extension at contact,
+   jump or standing, body rotation and racket preparation, landing and recovery after the
+   smash, and the common faults of club players. For each criterion, give what the
+   sources say in a form a 2D pose can check from a corner camera (the near player is
+   370-450 px tall, video at 60 fps), and mark it checkable, partly checkable (2D angle,
+   same player only) or not checkable from that view. Clears, drops, net shots and
+   defence can follow later in the same format.
+4. **Advice text for A4:** why a weakness matters, and one or two drills for it.
 
-The evidence rule stays as it is: a tip compares a player with themselves, their
-partner or their opponents, never with textbook values or pro footage. Knowledge
-explains and directs findings; it never acts as the comparison.
+The evidence rule stays as it is for movement and pair findings: a tip compares a
+player with themselves, their partner or their opponents, never with textbook values or
+pro footage. The one exception is a technique check (use 3), which needs a sourced
+criterion; there knowledge is the comparison, so its sources matter most.
 
 ## Sources
 
@@ -67,9 +81,20 @@ One entry per principle:
 - Sources: title, author/channel, link, timestamp. Note where sources agree or disagree.
 ```
 
+Technique criteria use one entry each too, with two more lines:
+
+```
+- Check from 2D pose: which keypoints, at which moment (e.g. the contact frame), and
+  the rule (e.g. wrist above the head by at least X head heights). Say if the
+  sources give no number.
+- Checkable from a corner camera: yes / partly (same player only) / no, and why.
+```
+
 The file should also have:
 - A table near the top: measure → direction assumed in findings.py → verdict from the
   sources (confirmed / corrected / unclear) → entries.
+- A section "Smash technique criteria", with a table of criterion → checkable → how many
+  sources state it → whether they agree.
 - A section "Candidate new measures", ranked by how many sources stress them and how
   feasible they are.
 - A section "Unread or unusable sources".
@@ -91,8 +116,9 @@ tip threshold anyway.
 
 ## Done when
 
-The table covers P1, P2, P4, D1 and D2 with a verdict each. Every entry has a source.
-The candidate new measures are ranked. The user has read the file.
+The table covers P1, P2, P4, D1 and D2 with a verdict each, and the attack/defence
+definition has an answer. The smash criteria table is filled. Every entry has a
+source. The candidate new measures are ranked. The user has read the file.
 
 ## Sources from the user
 

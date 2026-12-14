@@ -53,7 +53,8 @@ A finding has three parts:
   4. the opponents, from the games where they were near (never near against far);
   5. the same player in earlier sessions (a trend, once there are several).
   Not used: textbook values, or pro footage from another camera, which has different
-  biases.
+  biases. The one exception is a technique check against a sourced coaching
+  criterion (Technique checks, below).
 - **Clips:** 2 to 4 moments in the original video, from 1.5 s before the event to 1 s
   after: the clearest examples, plus one good example for contrast.
 
@@ -77,6 +78,42 @@ An example of one finding in both views (made-up numbers):
 - Coach: "P1 recovery after own net shot, player B, game 3 (near): distance from base at
   the opponent's next hit, lost 1.4 m (n 11) vs won 0.6 m (n 14), error +-0.25 m;
   6 points; clips 1312.4, 1388.0, 1544.7 s; contrast 1401.2 s."
+
+### Technique checks (decided Dec 14)
+
+One exception to "no textbook values": a stroke's technique, smash first, is compared
+with a coaching criterion. "Your contact is below head height on most smashes" has no
+partner or won/lost comparison that would show it, and it is the advice players ask
+for.
+
+A technique check has:
+- **Criterion:** a rule a 2D pose can check at a known moment (e.g. the contact frame),
+  from docs/BADMINTON_KNOWLEDGE.md, with its sources. A criterion no source states is
+  not used.
+- **Measure:** per stroke, the value and pass or fail; per player, "k of n strokes".
+- **Clips:** the clearest failing strokes, plus the player's own best stroke for contrast.
+
+Confidence, three parts, all shown to a coach, combined into High / Medium / Low for
+the player:
+- **Consistency:** k of n strokes, with a 90% interval (Wilson). It needs n of at least 8
+  strokes and the interval's lower end above half to call a habit.
+- **Measurement:** how well pose measures this check, from about 30 hand-clicked contact
+  frames (keypoints and, where useful, the racket). A check whose error is too large
+  next to its rule (e.g. elbow angle +-12 degrees on a 15 degree rule) is not shown.
+- **Source:** how many sources in the knowledge file state the criterion, and whether
+  they agree. Disagreement means coach view only.
+
+High needs all three: consistency's lower end above 70%, measurement error under a
+third of the rule's margin, and two or more agreeing sources. Low is coach view only.
+These cut-offs are first guesses, chosen on game A and checked on game B like every
+threshold.
+
+Only near players, and only checks that a corner view can see: height and jump are
+checkable; arm angles only against the same player's other strokes (a 2D angle depends
+on the view); in front of the body and trunk rotation are not checkable from a corner.
+Smashes are few (the near players hit 6-11 overhead shots a game in games 1 and 3, and
+smashes are a part of those), so technique checks are gathered across a session's games
+(`analyze-match`) and say "not enough strokes" otherwise.
 
 ## What we measure
 
@@ -106,6 +143,7 @@ scored on game B (see Hand labels).
 | N2 | Split step | A small hop around the opponent's hit: both ankles go up and come down within 0.15-0.45 s while the hips dip. Share of opponent hits with one, and landing time minus hit time | won vs lost; N1 with vs without a split step; early vs late | Per opponent hit: split step yes/no and its landing frame, at 60 fps; target precision and recall 0.85, timing 33 ms | A3 |
 | N3 | Lunge | At a low own hit: front ankle well ahead of the back one with both feet down (stride from both ankles through the homography), hips low against standing height. Stride length, time from front-foot landing to push-back, recovery time; trunk lean and knee angle in the image | forehand vs backhand front corner; won vs lost; early vs late. Image angles depend on the view, so only the same player at the same corner and end | About 30 lunges per game: front-foot landing frame, both ankles clicked; target stride error 12 cm, detection 0.85 | A3 |
 | N4 | Hitter and stroke side | The wrist nearest the shuttle at every near hit (today: only at unclear doubles hits); forehand or backhand from the wrist's side of the body and handedness | feeds P2, P4, N3 | Hit labels with hitter and side | A2 |
+| T1 | Smash technique (technique check) | At each near player's smash: the shuttle's 3D flight after the hit (`shuttle3d`, `smashes.py`) says it is a smash; pose at 60 fps around the hit (about 0.5 s before to 0.3 s after), contact frame from the hit time. Criteria from the knowledge file: contact height (wrist over the head, in head heights), jump or standing (both ankles up), arm extension at contact (elbow angle, same player only), landing and recovery (P1 after own smash) | the criterion (Technique checks); the player's own best smashes for contrast; fast vs slow smashes of the same player once smash speed is checked | About 30 smash contact frames clicked (shoulder, elbow, wrist, both ankles, racket head if visible); smash yes/no on the hits of game A; target: keypoint error small next to each rule (see Technique checks) | A3 |
 
 Far players: D1, D2 and P1-P3 from positions, marked approximate. COCO keypoints have
 no toes, so "knee past the toes" is not measured. Posture in 3D (lifting 2D keypoints
@@ -211,7 +249,7 @@ full sessions go through `notebooks/cloud_run.ipynb`.
 | --- | --- | --- |
 | A1 | Movement report v0: doubles, from existing positions and hits, no new tracking. Findings with comparisons and clips | below |
 | A2 | Detailed players at 30 fps with pose: pose stage, ankle feet, hitter and stroke side at every near hit, pose identity cues | near feet error and hitter accuracy measured, no worse than today; pose model chosen and its cost measured |
-| A3 | First step, split step, lunge (N1-N3) | each reports precision, recall and timing error |
+| A3 | First step, split step, lunge (N1-N3); smash technique checks (T1), pose at 60 fps around near smashes, with the knowledge file's criteria | each reports precision, recall and timing error; T1 reports keypoint error on clicked contact frames and smash precision and recall, and shows only checks within their error |
 | A4 | Advice text with clips, two views. Sentences filled from findings by templates; a language model may rephrase them only if code checks that every number in its text appears in the finding. Player view: top 3 tips, plain words, clips. Coach view: every finding with n, error and comparisons, plus a wrong/hide mark. Per player across the session's games by tagged name | tip precision 2 of 3 right and useful on game B and on one new recording |
 
 The order follows the agreed one. A1 already produces findings with clips, so the
@@ -289,6 +327,13 @@ Build, in order:
      At 3x (the default), chance gives about 0.4 a game and no real finding passes.
      One game is not enough evidence; tips need a session's games pooled by tagged player
      (step 5, `analyze-match`). See docs/REVIEW.md, Findings.
+   - Like with like (Dec 12):
+     - Recovery is compared within bins of the time available. Partner comparisons are
+       made within the same role at the hit.
+     - P2 time and speed to the shuttle are context only, because the opponent's shot
+       sets them.
+     - `analysis.json` carries a chance check: tips on 20 shuffles of the data. Games 1
+       and 3: real tips 0, chance 0.1.
 5. **CLI:** `cli analyze VIDEO` for one game; `cli analyze-match REC_DIR --match m8`
    joins a match's games by tagged player, across the change of ends.
 6. **Page:** a Player analysis section per game and match. Each finding shows its numbers

@@ -613,6 +613,25 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     3. Keep a chance check in the output: analysis.json reports how many tips shuffled
        data gives at the chosen threshold, so a reader sees the noise level.
   - Recommended: 2 and 3 now (small changes in movement.py and findings.py), then 1.
+  - Done Dec 12 (2 and 3):
+    - Time and speed to the shuttle are context only, never tips. Splitting by incoming
+      shot does not fix them: "overhead" holds both smashes and clears, and within any
+      class the time is still the opponent's shot.
+    - Recovery is compared within bins of the time available (under 0.8 s, 0.8-1.3 s,
+      1.3 s and over). Partner comparisons are made within the same role at the hit:
+      front, back, side or other.
+    - `analysis.json` has a `chance` block with 20 shuffles. Games 1 and 3: real tips 0,
+      chance 0.1 a game (max 1).
+  - Candidates for a real movement-speed measure, since time to the shuttle is out:
+    - Arrival margin: how long before the hit the player reached the hitting spot, from
+      positions. It is not labelled; a check would need arrival frames clicked.
+    - First step (N1, pose, A3).
+  - To look at (game 1, near pair): front-back while attacking was 90% in lost points
+    against 20% in won ones (n 10 each). It is flagged "unexpected direction", since
+    front-back is the textbook attacking shape. A likely cause: phase "attack" means our
+    last hit was overhead, which includes defensive clears from the back. The phase
+    definition may need the shot's direction (down or up) as well. The badminton
+    knowledge task (docs/prompts/badminton-knowledge.md) should cover this.
 - **Tagged reruns move rallies (Dec 10).** Re-tracking match 8 game 3 with tagged players
   changed hits 337 -> 335 and the score 21-16 -> 21-15, and 9 of the user's 36 serve labels
   no longer match a rally (labels for rallies now joined or split). On the 27 still matched,
