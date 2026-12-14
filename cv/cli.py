@@ -515,6 +515,73 @@ def analyze(
 
 
 @app.command()
+def people(
+    rec_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False,
+                                            help="Recording folder (api/data/<id>)")],
+    match: Annotated[str, typer.Option("--match", help="Match id, e.g. m8")],
+    redo: Annotated[bool, typer.Option("--redo", help="Recompute even if confirmed")] = False,
+    name: Annotated[list[str] | None, typer.Option("--name", help="A=Khang (repeatable)")] = None,
+    move: Annotated[list[str] | None, typer.Option(
+        "--move", help="5:P2=B moves a member to a person (repeatable)")] = None,
+    confirm: Annotated[bool, typer.Option("--confirm", help="Mark people.json confirmed")] = False,
+) -> None:
+    """Who is who across a match's games: people.json (editable) and people.png."""
+    from stages import people as pp
+
+    try:
+        doc = pp.run(rec_dir, match, redo, name, move, confirm)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    for g, why in doc["skipped"].items():
+        typer.echo(f"  game {g} skipped: {why}")
+    for person in doc["people"]:
+        mem = ", ".join(f"g{m['game']}:{m['pid']}" for m in person["members"])
+        typer.echo(f"  {person['id']} {person.get('name') or '-':<10} "
+                   f"{('one game' if len(person['members']) == 1 else 'sure' if person.get('sure') else 'guess'):<8} {mem}")
+    if doc.get("kept_confirmed"):
+        typer.echo("people.json is confirmed and was kept (use --redo to recompute)")
+    d = pp.people_path(rec_dir, match)
+    typer.echo(f"confirmed: {doc['confirmed']}")
+    typer.echo(f"wrote {d} and {d.with_name('people.png')}")
+
+
+@app.command("analyze-match")
+def analyze_match(
+    rec_dir: Annotated[Path, typer.Argument(exists=True, file_okay=False,
+                                            help="Recording folder (api/data/<id>)")],
+    match: Annotated[str, typer.Option("--match", help="Match id, e.g. m8")],
+    allow_guess: Annotated[bool, typer.Option(
+        "--allow-guess", help="Use people.json even if not confirmed")] = False,
+    debug: Annotated[bool, typer.Option("--debug", help="Write analysis_debug.mp4")] = False,
+    no_chance: Annotated[bool, typer.Option("--no-chance", help="Skip the shuffle check")] = False,
+) -> None:
+    """Findings over a match's games pooled by person (matches/<match>/analysis.json)."""
+    from stages import findings as fd
+
+    try:
+        r = fd.run_match(rec_dir, match, debug, chance=not no_chance, allow_guess=allow_guess)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from e
+    typer.echo(f"games used: {r['games']}")
+    for g, why in r["skipped"].items():
+        typer.echo(f"  game {g} skipped: {why}")
+    by_id = {f["id"]: f for f in r["findings"]}
+    for tid in r["tips"]:
+        f = by_id[tid]
+        typer.echo(f"  #{f['rank']} {f['kind']:<8} {f['coach_line']}")
+    c = r["counts"]
+    typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
+               + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
+    ch = r["chance"]
+    if ch:
+        typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
+                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
+    typer.echo(f"wrote {rec_dir / 'matches' / match / 'analysis.json'}")
+
+
+@app.command()
 def shuttle3d(
     video: VideoArg,
     out: OutOpt = None,

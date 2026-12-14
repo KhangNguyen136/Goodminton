@@ -336,6 +336,25 @@ Build, in order:
        and 3: real tips 0, chance 0.1.
 5. **CLI:** `cli analyze VIDEO` for one game; `cli analyze-match REC_DIR --match m8`
    joins a match's games by tagged player, across the change of ends.
+   Status Dec 14: built.
+   - **`cli people REC_DIR --match m8`** (`stages/people.py`) proposes who is who across
+     the games:
+     - a colour template per player per game, averaged over the game;
+     - the 4 players of a game are 4 people; a game with the same players as the one
+       before maps one to one;
+     - then greedy merging up to a colour distance of 0.6.
+     - It writes `matches/m8/people.json`, which you edit, and `people.png`: one row per
+       person, one column per game, 3 crops of typical height with nobody within 1.5 m.
+   - **Colours only guess.** Most players wear black, and on games 1 and 3 the guessed
+     links are 0.47-0.51 apart: in the "same person" range and the "different person"
+     range alike. The user names people and confirms (`--name`, `--move`, `--confirm`);
+     `analyze-match` refuses unconfirmed links unless `--allow-guess`.
+   - **Pooling:** a subject is a person on one side (near games and far games apart).
+     Rallies are numbered per game, partner comparisons use only the games played
+     together, pair findings use only the same two people, and the chance check
+     shuffles within each game's teams.
+   - **First result**, on games 1 and 3 only (games 2 and 4-9 being prepared): 98
+     findings, 0 tips, chance 0.1. Run it again on all 9 games once people are confirmed.
 6. **Page:** a Player analysis section per game and match. Each finding shows its numbers
    and clip buttons that jump the video to the clip's time range.
 7. **Evaluation:** `stages/evaluate.py` and `eval-examples` gain position error per

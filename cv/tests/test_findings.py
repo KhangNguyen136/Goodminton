@@ -5,6 +5,7 @@ import json
 import math
 
 import numpy as np
+import pytest
 
 from stages import findings as fd
 
@@ -319,3 +320,194 @@ def test_one_stratum_reproduces_unstratified_numbers():
     assert f["a"]["value"] == float(np.median([v for _, v in lost]))
     assert f["difference"] == f["a"]["value"] - f["b"]["value"]
     assert f["se"] == old_se(lost, won, False, P)
+
+
+# ---- pooled games (people) ------------------------------------------------------------
+
+
+COMPAT_DIGEST = "f6c8ab7a5e54b34d49b6124e6991932ed1c395ac67e378e181676d667411b288"
+
+
+def summary_digest(res):
+    import hashlib
+
+    rows = [(f["id"], f["status"], f["a"]["n"], f["b"]["n"], f["points"]["count"],
+             None if f["difference"] is None else round(f["difference"], 6),
+             None if f["se"] is None else round(f["se"], 6)) for f in res["findings"]]
+    return hashlib.sha256(json.dumps([rows, res["tips"], res["counts"]]).encode()).hexdigest()
+
+
+def compat_events():
+    events = recovery_events(1.6, 0.9, per_rally=2, spread=0.4)
+    events += [ev(500.0 + 3 * i, 100 + i, "P2", slot="near_2", winner="far" if i < 10 else "near",
+                  recovery_m=1.0 + 0.1 * (i % 3), contact="overhead" if i % 3 else "side",
+                  game_third="early" if i % 2 else "late") for i in range(20)]
+    return events
+
+
+def test_single_game_output_unchanged():
+    """No game field and no teams/partners/pairs in meta: the same findings as before the
+    pooled-games change (digest taken with the previous version of the module)."""
+    res = fd.build_findings(compat_events(), META, P)
+    assert COMPAT_DIGEST == summary_digest(res)
+    text = json.dumps(res)
+    assert '"game"' not in text and "rally_local" not in text
+    assert "P1.recovery_m.partner" in {f["id"] for f in res["findings"]}
+
+
+def pooled_events(games=(1, 2), n=12, seed=1):
+    """Subject X@near plays game 1 with Y and game 2 with Z; n lost and n won rallies per
+    game, X's recovery 1.6 in lost and 0.6 in won, the mates' 1.0."""
+    rng = np.random.default_rng(seed)
+    out = []
+    for g in games:
+        mate = {1: "Y@near", 2: "Z@near"}[g]
+        t = 1000.0 * g
+        for i in range(2 * n):
+            lost = i < n
+            w = "far" if lost else "near"
+            kw = {"game": g, "rally_local": i}
+            out.append(ev(t, g * 1000 + i, "X@near", winner=w, recovery_m=float(
+                (1.6 if lost else 0.6) + rng.normal(0, 0.1)), **kw))
+            out.append(ev(t + 1.0, g * 1000 + i, "", side="far", slot="far_1", winner=w, **kw))
+            out.append(ev(t + 2.0, g * 1000 + i, mate, slot="near_2", winner=w,
+                          recovery_m=float(1.0 + rng.normal(0, 0.1)), **kw))
+            out.append(ev(t + 3.0, g * 1000 + i, "", side="far", slot="far_1", winner=w, **kw))
+            t += 8.0
+    return out
+
+
+def pooled_meta(games=(1, 2)):
+    mates = {1: "Y@near", 2: "Z@near"}
+    players = {"X@near": {"side": "near", "name": "X", "identity_coverage": 0.99}}
+    for g in games:
+        players[mates[g]] = {"side": "near", "name": mates[g][0], "identity_coverage": 0.99}
+    teams = [{"game": g, "side": "near", "members": sorted(["X@near", mates[g]])}
+             for g in games]
+    partners = {"X@near": {mates[g]: [g] for g in games}}
+    for g in games:
+        partners[mates[g]] = {"X@near": [g]}
+    pairs = {f"X+{mates[g][0]}@near": {"side": "near", "games": [g],
+                                       "label": f"X+{mates[g][0]}@near pair"} for g in games}
+    return {"errors": {"near_m": 0.25, "far_m": 0.35}, "time_error_s": 1 / 15,
+            "players": players, "teams": teams, "partners": partners, "pairs": pairs}
+
+
+def test_pooled_events_add_up_and_partners_are_per_mate():
+    res = fd.build_findings(pooled_events(), pooled_meta(), P)
+    f = find(res, "X@near.recovery_m.won_vs_lost")
+    assert f["a"]["n"] == 24 and f["b"]["n"] == 24  # 12 + 12 in each game
+    assert f["subject"]["id"] == "X@near" and f["status"] == "tip"
+    assert all("game" in c for c in f["clips"])
+    assert all("game" in r and "rally_local" in r for r in f["points"]["rallies"])
+    ids = {x["id"] for x in res["findings"]}
+    assert "X@near.recovery_m.partner.Y@near" in ids
+    assert "X@near.recovery_m.partner.Z@near" in ids
+    assert "X@near.recovery_m.partner" not in ids
+    assert "Y@near.recovery_m.partner" in ids  # one mate in total: no suffix
+    xy = find(res, "X@near.recovery_m.partner.Y@near")
+    assert xy["a"]["n"] == 24 and xy["b"]["n"] == 24  # game 1 only, both players
+    assert {c["game"] for c in xy["clips"]} == {1}
+    # pair findings per pair, from that pair's games only
+    assert "near.D2_spacing.won_vs_lost" not in ids
+
+
+def test_rally_ids_of_two_games_do_not_collide():
+    evs = pooled_events()
+    by_game = {g: {e["rally"] for e in evs if e["game"] == g} for g in (1, 2)}
+    assert not by_game[1] & by_game[2]
+    res = fd.build_findings(evs, pooled_meta(), P)
+    f = find(res, "X@near.recovery_m.won_vs_lost")
+    assert f["points"]["count"] == 24  # 12 lost rallies per game, not merged by number
+
+
+def test_chance_swaps_stay_within_a_games_team():
+    evs = pooled_events()
+    meta = pooled_meta()
+    swapped = 0
+    for seed in range(12):
+        sh = fd._shuffled(evs, meta, seed)
+        for e0, e1 in zip(evs, sh):
+            ok = {1: {"X@near", "Y@near"}, 2: {"X@near", "Z@near"}}[e0["game"]] | {""}
+            assert e1["hitter_pid"] in ok
+            swapped += e1["hitter_pid"] != e0["hitter_pid"]
+    assert swapped > 0
+    assert evs == pooled_events()  # input untouched
+
+
+def test_pooled_finding_passes_where_each_game_alone_fails():
+    evs = pooled_events(n=5)  # 5 lost and 5 won rallies per game: under min_n alone
+    meta = pooled_meta()
+    both = find(fd.build_findings(evs, meta, P), "X@near.recovery_m.won_vs_lost")
+    assert both["status"] == "tip" and both["a"]["n"] == 10
+    for g in (1, 2):
+        one = [e for e in evs if e["game"] == g]
+        res = fd.build_findings(one, pooled_meta((g,)), P)
+        f = find(res, "X@near.recovery_m.won_vs_lost")
+        assert f["status"] == "not_enough_evidence" and "n_a < 8" in f["reasons"]
+
+
+def write_match(tmp_path, confirmed=True, with_people=True):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    rec = tmp_path / "rec"
+    for g, mate in ((1, "P2"), (2, "P3")):
+        gd = rec / "games" / str(g)
+        gd.mkdir(parents=True)
+        rows = []
+        for i in range(4):  # the same local rally numbers in both games
+            for pid in ("P1", mate):
+                e = ev(100.0 + 10 * i + (pid == mate), i, pid, slot="near_1" if pid == "P1"
+                       else "near_2", winner="near", recovery_m=0.5)
+                for sl in ("near_1", "near_2", "far_1", "far_2"):
+                    e[f"{sl}_pid"] = None
+                e[f"{e['hitter_slot']}_pid"] = pid
+                rows.append(e)
+        pq.write_table(pa.Table.from_pylist(rows), gd / "movement.parquet")
+        (gd / "movement.json").write_text(json.dumps({
+            "errors": {"near_m": 0.2 + 0.1 * g, "far_m": 0.3},
+            "params": {"time_error_s": 1 / 15},
+            "players": {"P1": {"side": "near", "identity_coverage": 0.9},
+                        mate: {"side": "near", "identity_coverage": 1.0}}}))
+    if with_people:
+        mdir = rec / "matches" / "m1"
+        mdir.mkdir(parents=True)
+        people = [
+            {"id": "A", "name": "Ann", "sure": True, "members": [
+                {"game": 1, "pid": "P1"}, {"game": 2, "pid": "P1"}]},
+            {"id": "B", "name": "", "sure": True, "members": [{"game": 1, "pid": "P2"}]},
+            {"id": "C", "name": "", "sure": False, "members": [{"game": 2, "pid": "P3"}]}]
+        (mdir / "people.json").write_text(json.dumps({
+            "match": "m1", "games": [1, 2, 3], "skipped": {}, "people": people,
+            "assign": {"1": {"P1": "A", "P2": "B"}, "2": {"P1": "A", "P3": "C"}},
+            "confirmed": confirmed}))
+    return rec
+
+
+def test_load_match_pools_by_person(tmp_path):
+    rec = write_match(tmp_path)
+    m = fd.load_match(rec, "m1")
+    assert m["games"] == [1, 2] and "3" in m["skipped"]
+    ev_ = m["events"]
+    assert len({e["rally"] for e in ev_}) == 8  # 4 rallies per game, ids do not collide
+    assert {e["rally"] for e in ev_ if e["game"] == 2} == {2000, 2001, 2002, 2003}
+    assert all(e["hitter_pid"] in ("Ann@near", "B@near", "C@near") for e in ev_)
+    assert {e["near_1_pid"] for e in ev_} == {"Ann@near", None}
+    assert {e.get("near_2_pid") for e in ev_ if e["game"] == 2} - {None} == {"C@near"}
+    meta = m["meta"]
+    assert meta["partners"]["Ann@near"] == {"B@near": [1], "C@near": [2]}
+    assert set(meta["pairs"]) == {"Ann+B@near", "Ann+C@near"}
+    assert meta["errors"]["near_m"] == pytest.approx(0.4)  # the larger of the games
+    assert meta["players"]["Ann@near"]["identity_coverage"] == pytest.approx(0.9)
+    assert len(meta["teams"]) == 2
+    fd.build_findings(ev_, meta, P)  # runs on the pooled meta
+
+
+def test_load_match_refuses_missing_or_unconfirmed_people(tmp_path):
+    with pytest.raises(ValueError, match="cli people"):
+        fd.load_match(write_match(tmp_path / "a", with_people=False), "m1")
+    rec = write_match(tmp_path / "b", confirmed=False)
+    with pytest.raises(ValueError, match="not confirmed"):
+        fd.load_match(rec, "m1")
+    assert fd.load_match(rec, "m1", allow_guess=True)["games"] == [1, 2]

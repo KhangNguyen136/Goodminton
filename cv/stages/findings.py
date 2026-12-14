@@ -285,6 +285,15 @@ def _clip_window(metric: str, e: dict, next_t: dict, p: FindingsParams) -> tuple
     return t - p.clip_before_s, t + p.clip_after_s
 
 
+def _clip(e: dict, start: float, end: float, role: str, v: float, stratum_of) -> dict:
+    c = {"start": start, "end": end, "t": e["t"], "rally": e["rally"], "role": role,
+         "value": v, "stratum": stratum_of(e) if stratum_of else "all"}
+    if e.get("game") is not None:  # pooled games: which game's video the clip is in
+        c["game"] = e["game"]
+        c["rally_local"] = e.get("rally_local")
+    return c
+
+
 def _make_clips(f: dict, a: list[tuple[dict, float]], b: list[tuple[dict, float]],
                 point_rallies: set, next_t: dict, p: FindingsParams,
                 stratum_of=None) -> list[dict]:
@@ -311,15 +320,11 @@ def _make_clips(f: dict, a: list[tuple[dict, float]], b: list[tuple[dict, float]
     clips = []
     for e, v in ranked[:p.max_clips]:
         s, en = _clip_window(metric, e, next_t, p)
-        clips.append({"start": s, "end": en, "t": e["t"], "rally": e["rally"],
-                      "role": "example", "value": v,
-                      "stratum": stratum_of(e) if stratum_of else "all"})
+        clips.append(_clip(e, s, en, "example", v, stratum_of))
     if b and med_b is not None:
         e, v = min(b, key=lambda ev: (abs(ev[1] - med_b), ev[0]["t"]))
         s, en = _clip_window(metric, e, next_t, p)
-        clips.append({"start": s, "end": en, "t": e["t"], "rally": e["rally"],
-                      "role": "contrast", "value": v,
-                      "stratum": stratum_of(e) if stratum_of else "all"})
+        clips.append(_clip(e, s, en, "contrast", v, stratum_of))
     return clips
 
 
@@ -344,6 +349,13 @@ def _coach_line(f: dict) -> str:
     if f.get("match_text"):
         parts.append(f["match_text"])
     return "; ".join(parts) + "."
+
+
+def _point(r: int, span: list) -> dict:
+    out = {"rally": r, "start": span[0], "end": span[1]}
+    if len(span) > 2 and span[2] is not None:  # pooled games: game and the game's own number
+        out["game"], out["rally_local"] = span[2], span[3]
+    return out
 
 
 def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject: dict,
@@ -408,8 +420,7 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
          "difference": d, "se": se, "floor": floor, "threshold": thr, "better": better,
          "kind": kind, "status": status, "reasons": reasons,
          "points": {"count": len(rallies),
-                    "rallies": [{"rally": r, "start": rally_span[r][0], "end": rally_span[r][1]}
-                                for r in rallies]},
+                    "rallies": [_point(r, rally_span[r]) for r in rallies]},
          "strata": strata, "match_text": match_text,
          "metric_key": metric_key, "categorical": categorical, "metric_text": metric_text}
     f["clips"] = _make_clips(f, a, b, point_rallies, next_t, p, stratum_of)
@@ -444,12 +455,13 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
         if prev["rally"] == cur["rally"]:
             next_t[id(prev)] = cur["t"]
     for e in events:
-        s = span.setdefault(e["rally"], [e["t"], e["t"]])
+        s = span.setdefault(e["rally"], [e["t"], e["t"], e.get("game"), e.get("rally_local")])
         s[0], s[1] = min(s[0], e["t"]), max(s[1], e["t"])
     players = meta.get("players") or {}
     ident = {pid: (_num(pl.get("identity_coverage")) or 0.0) for pid, pl in players.items()}
     ident_ok = {pid: c >= p.min_identity_coverage for pid, c in ident.items()}
 
+    partners = meta.get("partners")
     findings: list[dict] = []
 
     def add(**kw) -> None:
@@ -459,8 +471,15 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
         side = players[pid].get("side")
         if side not in SIDES:
             continue
-        mates = [q for q in sorted(players) if q != pid and players[q].get("side") == side]
-        label = pid if players[pid].get("name") in (None, pid) else f"{pid} ({players[pid]['name']})"
+        shared: dict[str, set | None]
+        if partners is not None:  # pooled games: mates and the games played together
+            shared = {m: set(g) for m, g in sorted((partners.get(pid) or {}).items())
+                      if m in players}
+        else:
+            shared = {q: None for q in sorted(players)
+                      if q != pid and players[q].get("side") == side}
+        nm = players[pid].get("name")
+        label = pid if nm in (None, pid) or pid.startswith(f"{nm}@") else f"{pid} ({nm})"
         subj = {"type": "player", "id": pid, "label": label}
         own_all = [e for e in events if e.get("hitter_pid") == pid]
         for metric, (measure, text, better, cat) in _METRICS.items():
@@ -490,20 +509,27 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
                         add(fid=f"{pid}.{metric}.zone.{left.split('_')[0]}", comparison="zone",
                             labels=(left, right), a=za, b=zb, kind_mode="other",
                             identity_ok=ok, **common)
-            for mate in mates:
+            for mate, gs in shared.items():
+                prows = rows if gs is None else [(e, v) for e, v in rows if e.get("game") in gs]
                 mrows = [(e, v) for e in events if e.get("hitter_pid") == mate
+                         if (gs is None or e.get("game") in gs)
                          if (v := _player_value(metric, e)) is not None]
-                if rows or mrows:
-                    add(fid=f"{pid}.{metric}.partner", comparison="partner",
-                        labels=(pid, mate), a=rows, b=mrows, kind_mode="other",
+                if prows or mrows:
+                    tail = "partner" if len(shared) == 1 else f"partner.{mate}"
+                    add(fid=f"{pid}.{metric}.{tail}", comparison="partner",
+                        labels=(pid, mate), a=prows, b=mrows, kind_mode="other",
                         identity_ok=ok and ident_ok.get(mate, False), **common)
 
-    for side in SIDES:
-        if not any(e.get("hitter_side") == side for e in events):
+    pairs = meta.get("pairs") or {sd: {"side": sd, "games": None, "label": f"{sd} pair"}
+                                  for sd in SIDES}
+    for pk in sorted(pairs) if meta.get("pairs") else pairs:
+        side, gs = pairs[pk]["side"], pairs[pk].get("games")
+        evs = events if gs is None else [e for e in events if e.get("game") in set(gs)]
+        if not any(e.get("hitter_side") == side for e in evs):
             continue
-        subj = {"type": "pair", "id": side, "label": f"{side} pair"}
+        subj = {"type": "pair", "id": pk, "label": pairs[pk].get("label") or f"{pk} pair"}
         for key, (phase, form, text) in _D1.items():
-            rows = [(e, float(e.get(f"formation_{side}") == form)) for e in events
+            rows = [(e, float(e.get(f"formation_{side}") == form)) for e in evs
                     if e.get(f"phase_{side}") == phase and e.get(f"formation_{side}")]
             common = {"measure": "D1", "metric_key": f"D1_{key}",
                       "metric_text": f"formation: {text}", "subject": subj, "side": side,
@@ -511,17 +537,17 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
                       "identity_ok": True}
             lost, won = _split_outcome(rows, side)
             if rows:
-                add(fid=f"{side}.D1_{key}.won_vs_lost", comparison="won_vs_lost",
+                add(fid=f"{pk}.D1_{key}.won_vs_lost", comparison="won_vs_lost",
                     labels=("lost", "won"), a=lost, b=won, kind_mode="won_vs_lost", **common)
                 late = [(e, v) for e, v in rows if e.get("game_third") == "late"]
                 early = [(e, v) for e, v in rows if e.get("game_third") == "early"]
-                add(fid=f"{side}.D1_{key}.early_vs_late", comparison="early_vs_late",
+                add(fid=f"{pk}.D1_{key}.early_vs_late", comparison="early_vs_late",
                     labels=("late", "early"), a=late, b=early, kind_mode="other", **common)
-        rows = [(e, v) for e in events if e.get("hitter_side") != side
+        rows = [(e, v) for e in evs if e.get("hitter_side") != side
                 if (v := _num(e.get(f"spacing_{side}"))) is not None]
         if rows:
             lost, won = _split_outcome(rows, side)
-            add(fid=f"{side}.D2_spacing.won_vs_lost", measure="D2", metric_key="D2_spacing",
+            add(fid=f"{pk}.D2_spacing.won_vs_lost", measure="D2", metric_key="D2_spacing",
                 metric_text="partner spacing (m) at the opponent's hits", subject=subj, side=side,
                 comparison="won_vs_lost", labels=("lost", "won"), a=lost, b=won, better=None,
                 categorical=False, kind_mode="won_vs_lost", identity_ok=True,
@@ -565,19 +591,27 @@ def _shuffled(events: list[dict], meta: dict, seed: int) -> list[dict]:
     thirds = [first[r].get("game_third") for r in rallies]
     w_new = {r: winners[i] for r, i in zip(rallies, rng.permutation(len(rallies)))}
     t_new = {r: thirds[i] for r, i in zip(rallies, rng.permutation(len(rallies)))}
-    pairs = []
-    for side in SIDES:
-        tagged = sorted(pid for pid, pl in (meta.get("players") or {}).items()
-                        if pl.get("side") == side)
-        if len(tagged) == 2:
-            pairs.append(tagged)
-    swap = {r: [bool(rng.random() < 0.5) for _ in pairs] for r in rallies}
+    teams: dict = {}  # game -> list of teams (two subjects on one side)
+    if meta.get("teams"):
+        for t in meta["teams"]:
+            teams.setdefault(t["game"], []).append(sorted(t["members"]))
+    else:
+        derived = []
+        for side in SIDES:
+            tagged = sorted(pid for pid, pl in (meta.get("players") or {}).items()
+                            if pl.get("side") == side)
+            if len(tagged) == 2:
+                derived.append(tagged)
+        teams = {None: derived}
+    game_of = {r: first[r].get("game") for r in rallies}
+    pairs = {r: teams.get(game_of[r], []) for r in rallies}
+    swap = {r: [bool(rng.random() < 0.5) for _ in pairs[r]] for r in rallies}
     mirror = {r: bool(rng.random() < 0.5) for r in rallies}
     flip = {"left": "right", "right": "left"}
     for e in ev:
         r = e["rally"]
         e["winner"], e["game_third"] = w_new[r], t_new[r]
-        for (x, y), do in zip(pairs, swap[r]):
+        for (x, y), do in zip(pairs[r], swap[r]):
             if do and e.get("hitter_pid") in (x, y):
                 e["hitter_pid"] = y if e["hitter_pid"] == x else x
         if mirror[r]:
@@ -631,6 +665,134 @@ def load_inputs(out_dir: Path) -> tuple[list[dict], dict]:
     return events, meta
 
 
+def _subject(name: str, side: str) -> str:
+    return f"{name}@{side}"
+
+
+def load_match(rec_dir: Path, match: str, allow_guess: bool = False) -> dict:
+    """The events of a match's games pooled by person.
+
+    Returns {events, meta, games, skipped, people}. Each event gets `game`, a rally id
+    unique across games (game * 1000 + the game's own, kept in `rally_local`), and its
+    hitter_pid and {slot}_pid mapped to subjects "<name or person id>@<side>": near and far
+    games of one person are separate subjects (position error and contact height differ by
+    side). Raises ValueError when people.json is missing or unconfirmed (unless allow_guess).
+    """
+    import pyarrow.parquet as pq
+
+    from stages import people as peoplelib
+
+    rec_dir = Path(rec_dir)
+    path = peoplelib.people_path(rec_dir, match)
+    if not path.exists():
+        raise ValueError(f"{path} not found: run `cli people {rec_dir} --match {match}` first")
+    doc = json.loads(path.read_text())
+    if not doc.get("confirmed") and not allow_guess:
+        raise ValueError(f"{path} is not confirmed: check people.png, then "
+                         f"`cli people {rec_dir} --match {match} --confirm`, or use --allow-guess")
+    ident = {pp["id"]: (pp.get("name") or pp["id"]) for pp in doc["people"]}
+    skipped = dict(doc.get("skipped") or {})
+    events: list[dict] = []
+    players: dict[str, dict] = {}
+    cov: dict[str, list[tuple[float, float]]] = defaultdict(list)  # subject -> (weight, coverage)
+    errors = {"near_m": None, "far_m": None}
+    time_err = None
+    teams, used = [], []
+    for g in doc["games"]:
+        gd = rec_dir / "games" / str(g)
+        assign = (doc.get("assign") or {}).get(str(g))
+        if not (gd / "movement.parquet").exists() or not (gd / "movement.json").exists():
+            skipped[str(g)] = "no movement.parquet / movement.json (run cli movement)"
+            continue
+        if not assign:
+            skipped[str(g)] = "game not in people.json"
+            continue
+        mj = json.loads((gd / "movement.json").read_text())
+        pside = {pid: pl.get("side") for pid, pl in (mj.get("players") or {}).items()}
+        if any(pid not in assign for pid in pside):
+            skipped[str(g)] = "a tagged player is missing from people.json"
+            continue
+        subj = {pid: _subject(ident[assign[pid]], pside[pid]) for pid in pside}
+        evs = pq.read_table(gd / "movement.parquet").to_pylist()
+        n_by: dict[str, int] = defaultdict(int)
+        for e in evs:
+            e["game"] = g
+            e["rally_local"] = e["rally"]
+            e["rally"] = g * 1000 + e["rally"]
+            for key in ("hitter_pid", "near_1_pid", "near_2_pid", "far_1_pid", "far_2_pid"):
+                if e.get(key):
+                    e[key] = subj.get(e[key], e[key])
+            n_by[e["hitter_pid"]] += 1
+        events += evs
+        used.append(g)
+        for pid, sj in subj.items():
+            players.setdefault(sj, {"side": pside[pid], "name": ident[assign[pid]]})
+            cov[sj].append((float(n_by.get(sj, 0)),
+                            _num((mj["players"][pid]).get("identity_coverage")) or 0.0))
+        for side in SIDES:
+            mem = sorted(sj for pid, sj in subj.items() if pside[pid] == side)
+            if len(mem) == 2:
+                teams.append({"game": g, "side": side, "members": mem})
+        for side in SIDES:
+            v = _num((mj.get("errors") or {}).get(f"{side}_m"))
+            if v is not None:
+                errors[f"{side}_m"] = v if errors[f"{side}_m"] is None else max(errors[f"{side}_m"], v)
+        te = _num((mj.get("params") or {}).get("time_error_s"))
+        if te is not None:
+            time_err = te if time_err is None else max(time_err, te)
+    for sj, parts in cov.items():
+        w = sum(x for x, _ in parts)
+        players[sj]["identity_coverage"] = (sum(x * c for x, c in parts) / w if w
+                                            else float(np.mean([c for _, c in parts])))
+    partners: dict[str, dict[str, list[int]]] = {sj: {} for sj in players}
+    pairs: dict[str, dict] = {}
+    for t in teams:
+        a, b = t["members"]
+        partners[a].setdefault(b, []).append(t["game"])
+        partners[b].setdefault(a, []).append(t["game"])
+        names = sorted(players[m]["name"] for m in t["members"])
+        pk = f"{names[0]}+{names[1]}@{t['side']}"
+        pr = pairs.setdefault(pk, {"side": t["side"], "games": [], "label": f"{pk} pair"})
+        pr["games"].append(t["game"])
+    meta = {"errors": {k: v for k, v in errors.items() if v is not None},
+            "time_error_s": time_err, "players": players, "teams": teams,
+            "partners": partners, "pairs": pairs}
+    return {"events": events, "meta": meta, "games": used, "skipped": skipped,
+            "people": [{"id": pp["id"], "name": pp.get("name") or "", "sure": pp.get("sure")}
+                       for pp in doc["people"]], "confirmed": bool(doc.get("confirmed"))}
+
+
+def run_match(rec_dir: Path, match: str, debug: bool = False, chance: bool = True,
+              allow_guess: bool = False, params: FindingsParams | None = None) -> dict:
+    """Findings over the pooled games of a match: REC/matches/<match>/analysis.json."""
+    p = params or FindingsParams()
+    rec_dir = Path(rec_dir)
+    m = load_match(rec_dir, match, allow_guess)
+    if not m["events"]:
+        raise ValueError(f"no game of {match} has movement files yet: {m['skipped']}")
+    result = build_findings(m["events"], m["meta"], p)
+    result["chance"] = None
+    if chance:
+        result["chance"] = chance_check(m["events"], m["meta"], p)
+        result["chance"]["real_tips"] = len(result["tips"])
+    by_subject: dict[str, set] = defaultdict(set)
+    for e in m["events"]:
+        if e.get("hitter_pid"):
+            by_subject[e["hitter_pid"]].add(e["game"])
+    result.update({"match": match, "games": m["games"], "skipped": m["skipped"],
+                   "people": m["people"], "people_confirmed": m["confirmed"],
+                   "subject_games": {k: sorted(v) for k, v in sorted(by_subject.items())},
+                   "pairs": {k: {"side": v["side"], "games": sorted(v["games"])}
+                             for k, v in sorted(m["meta"]["pairs"].items())}})
+    out = rec_dir / "matches" / match
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "analysis.json").write_text(json.dumps(result, indent=1))
+    if debug:
+        videos = {g: rec_dir / "games" / str(g) / "video.mp4" for g in m["games"]}
+        write_debug_video(videos, result, out / "analysis_debug.mp4", p)
+    return result
+
+
 def run(out_dir: Path, video: Path | None = None, debug: bool = False, chance: bool = True,
         params: FindingsParams | None = None) -> dict:
     p = params or FindingsParams()
@@ -650,8 +812,9 @@ def run(out_dir: Path, video: Path | None = None, debug: bool = False, chance: b
 # ---- debug video ----------------------------------------------------------------------
 
 
-def write_debug_video(video: Path, result: dict, path: Path, p: FindingsParams) -> None:
-    """Each tip in rank order: its example clips, then the contrast, with a caption bar."""
+def write_debug_video(video: Path | dict, result: dict, path: Path, p: FindingsParams) -> None:
+    """Each tip in rank order: its example clips, then the contrast, with a caption bar.
+    `video` is one file, or {game: file} for pooled games (a clip's own game picks it)."""
     import cv2
 
     import video_io
@@ -672,7 +835,8 @@ def write_debug_video(video: Path, result: dict, path: Path, p: FindingsParams) 
             lines = [f"#{f['rank']} {f['kind']} {f['measure']} {f['metric']}"]
             lines += textwrap.wrap(f["coach_line"], width=110)
             lines.append(f"{tag}, value {c['value']:.2f}, rally {c['rally']}")
-            for fr in video_io.iter_frames(video, start_s=max(0.0, c["start"]), end_s=c["end"],
+            src = video[c["game"]] if isinstance(video, dict) else video
+            for fr in video_io.iter_frames(src, start_s=max(0.0, c["start"]), end_s=c["end"],
                                            min_interval_s=1.0 / p.debug_fps,
                                            max_width=p.debug_max_width):
                 img = _caption(fr.image, lines, fr.t, cv2)
