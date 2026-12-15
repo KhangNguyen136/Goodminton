@@ -520,12 +520,15 @@ def people(
                                             help="Recording folder (api/data/<id>)")],
     match: Annotated[str, typer.Option("--match", help="Match id, e.g. m8")],
     redo: Annotated[bool, typer.Option("--redo", help="Recompute even if confirmed")] = False,
-    name: Annotated[list[str] | None, typer.Option("--name", help="A=Khang (repeatable)")] = None,
+    name: Annotated[list[str] | None, typer.Option(
+        "--name", help="A=Khang (repeatable); also pins A's members (kept across rebuilds)")] = None,
     move: Annotated[list[str] | None, typer.Option(
-        "--move", help="5:P2=B moves a member to a person (repeatable)")] = None,
+        "--move", help="5:P2=B moves a member to a person and pins it there: kept across "
+        "rebuilds (repeatable)")] = None,
     confirm: Annotated[bool, typer.Option("--confirm", help="Mark people.json confirmed")] = False,
 ) -> None:
-    """Who is who across a match's games: people.json (editable) and people.png."""
+    """Who is who across a match's games, near players only: people.json (editable) and
+    people.png."""
     from stages import people as pp
 
     try:
@@ -537,8 +540,9 @@ def people(
         typer.echo(f"  game {g} skipped: {why}")
     for person in doc["people"]:
         mem = ", ".join(f"g{m['game']}:{m['pid']}" for m in person["members"])
-        typer.echo(f"  {person['id']} {person.get('name') or '-':<10} "
-                   f"{('one game' if len(person['members']) == 1 else 'sure' if person.get('sure') else 'guess'):<8} {mem}")
+        nm = person.get("name") or ""
+        nm = "-" if nm in ("", person["id"]) else nm
+        typer.echo(f"  {person['id']:<8} {nm:<10} {pp.status(person):<8} {mem}")
     if doc.get("kept_confirmed"):
         typer.echo("people.json is confirmed and was kept (use --redo to recompute)")
     d = pp.people_path(rec_dir, match)

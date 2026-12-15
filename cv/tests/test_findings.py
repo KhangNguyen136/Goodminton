@@ -511,3 +511,63 @@ def test_load_match_refuses_missing_or_unconfirmed_people(tmp_path):
     with pytest.raises(ValueError, match="not confirmed"):
         fd.load_match(rec, "m1")
     assert fd.load_match(rec, "m1", allow_guess=True)["games"] == [1, 2]
+
+
+def write_near_only_match(tmp_path, drop_near=False):
+    """write_match, but each game also has far players P8/P9 (not on the sheet) and people.json
+    says sides == ["near"]."""
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    rec = write_match(tmp_path)
+    for g in (1, 2):
+        gd = rec / "games" / str(g)
+        rows = []
+        for i in range(4):
+            for pid in ("P1", "P8", "P9"):
+                near = pid == "P1"
+                e = ev(100.0 + 10 * i + (0 if near else 1 + (pid == "P9")), i, pid,
+                       side="near" if near else "far", slot="near_1" if near else
+                       ("far_1" if pid == "P8" else "far_2"), winner="near", recovery_m=0.5)
+                for sl in ("near_1", "near_2", "far_1", "far_2"):
+                    e[f"{sl}_pid"] = None
+                e[f"{e['hitter_slot']}_pid"] = pid
+                rows.append(e)
+        pq.write_table(pa.Table.from_pylist(rows), gd / "movement.parquet")
+        (gd / "movement.json").write_text(json.dumps({
+            "errors": {"near_m": 0.2, "far_m": 0.3}, "params": {"time_error_s": 1 / 15},
+            "players": {"P1": {"side": "near", "identity_coverage": 0.9},
+                        "P8": {"side": "far", "identity_coverage": 0.9},
+                        "P9": {"side": "far", "identity_coverage": 0.9}}}))
+    pj = rec / "matches" / "m1" / "people.json"
+    doc = json.loads(pj.read_text())
+    doc["people"] = [{"id": "A", "name": "Ann", "sure": True, "members": [
+        {"game": 1, "pid": "P1"}, {"game": 2, "pid": "P1"}]}]
+    doc["assign"] = {"1": {"P1": "A"}, "2": {"P1": "A"}}
+    doc["params"] = {"sides": ["near"]}
+    if drop_near:
+        doc["assign"] = {"1": {"P1": "A"}, "2": {"P5": "A"}}
+    pj.write_text(json.dumps(doc))
+    return rec
+
+
+def test_load_match_far_players_are_per_game_context_not_pooled(tmp_path):
+    rec = write_near_only_match(tmp_path)
+    m = fd.load_match(rec, "m1")
+    assert m["games"] == [1, 2]
+    pl = m["meta"]["players"]
+    assert pl["Ann@near"]["pooled"] is True
+    anon = {"g1.P8@far", "g1.P9@far", "g2.P8@far", "g2.P9@far"}
+    assert anon <= set(pl) and all(pl[a]["pooled"] is False for a in anon)
+    assert {e["hitter_pid"] for e in m["events"]} == {"Ann@near"} | anon
+    assert len(m["meta"]["teams"]) == 2  # a far pair per game; the lone near player has none
+    res = fd.build_findings(m["events"], m["meta"], P)
+    for f in res["findings"]:
+        assert f["subject"]["id"] not in anon
+        assert not (f["subject"]["type"] == "pair" and f["subject"]["id"].endswith("@far"))
+    assert any(f["subject"]["id"] == "Ann@near" for f in res["findings"])
+
+
+def test_load_match_missing_near_player_still_skips_the_game(tmp_path):
+    m = fd.load_match(write_near_only_match(tmp_path, drop_near=True), "m1")
+    assert m["games"] == [1] and "near player is missing" in m["skipped"]["2"]

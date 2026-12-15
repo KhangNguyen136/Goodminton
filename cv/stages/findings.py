@@ -469,7 +469,7 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
 
     for pid in sorted(players):
         side = players[pid].get("side")
-        if side not in SIDES:
+        if side not in SIDES or not players[pid].get("pooled", True):
             continue
         shared: dict[str, set | None]
         if partners is not None:  # pooled games: mates and the games played together
@@ -524,6 +524,8 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
                                   for sd in SIDES}
     for pk in sorted(pairs) if meta.get("pairs") else pairs:
         side, gs = pairs[pk]["side"], pairs[pk].get("games")
+        if not all(players.get(m, {}).get("pooled", True) for m in pairs[pk].get("members", [])):
+            continue  # a pair with a per-game anonymous member (far side) is context only
         evs = events if gs is None else [e for e in events if e.get("game") in set(gs)]
         if not any(e.get("hitter_side") == side for e in evs):
             continue
@@ -691,6 +693,9 @@ def load_match(rec_dir: Path, match: str, allow_guess: bool = False) -> dict:
         raise ValueError(f"{path} is not confirmed: check people.png, then "
                          f"`cli people {rec_dir} --match {match} --confirm`, or use --allow-guess")
     ident = {pp["id"]: (pp.get("name") or pp["id"]) for pp in doc["people"]}
+    # sides on the sheet (older files without `sides` covered both); the other side's players
+    # are per-game context: anonymous subjects, never pooled
+    sides = set((doc.get("params") or {}).get("sides") or ("near", "far"))
     skipped = dict(doc.get("skipped") or {})
     events: list[dict] = []
     players: dict[str, dict] = {}
@@ -709,10 +714,12 @@ def load_match(rec_dir: Path, match: str, allow_guess: bool = False) -> dict:
             continue
         mj = json.loads((gd / "movement.json").read_text())
         pside = {pid: pl.get("side") for pid, pl in (mj.get("players") or {}).items()}
-        if any(pid not in assign for pid in pside):
-            skipped[str(g)] = "a tagged player is missing from people.json"
+        missing = [pid for pid in pside if pid not in assign and pside[pid] in sides]
+        if missing:
+            skipped[str(g)] = f"a {pside[missing[0]]} player is missing from people.json"
             continue
-        subj = {pid: _subject(ident[assign[pid]], pside[pid]) for pid in pside}
+        subj = {pid: _subject(ident[assign[pid]] if pid in assign else f"g{g}.{pid}", pside[pid])
+                for pid in pside}
         evs = pq.read_table(gd / "movement.parquet").to_pylist()
         n_by: dict[str, int] = defaultdict(int)
         for e in evs:
@@ -726,7 +733,9 @@ def load_match(rec_dir: Path, match: str, allow_guess: bool = False) -> dict:
         events += evs
         used.append(g)
         for pid, sj in subj.items():
-            players.setdefault(sj, {"side": pside[pid], "name": ident[assign[pid]]})
+            players.setdefault(sj, {"side": pside[pid], "pooled": pid in assign,
+                                    "name": ident[assign[pid]] if pid in assign
+                                    else f"g{g}.{pid}"})
             cov[sj].append((float(n_by.get(sj, 0)),
                             _num((mj["players"][pid]).get("identity_coverage")) or 0.0))
         for side in SIDES:
@@ -752,7 +761,8 @@ def load_match(rec_dir: Path, match: str, allow_guess: bool = False) -> dict:
         partners[b].setdefault(a, []).append(t["game"])
         names = sorted(players[m]["name"] for m in t["members"])
         pk = f"{names[0]}+{names[1]}@{t['side']}"
-        pr = pairs.setdefault(pk, {"side": t["side"], "games": [], "label": f"{pk} pair"})
+        pr = pairs.setdefault(pk, {"side": t["side"], "games": [], "label": f"{pk} pair",
+                                   "members": sorted(t["members"])})
         pr["games"].append(t["game"])
     meta = {"errors": {k: v for k, v in errors.items() if v is not None},
             "time_error_s": time_err, "players": players, "teams": teams,

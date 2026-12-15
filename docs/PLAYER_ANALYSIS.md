@@ -112,8 +112,9 @@ Only near players, and only checks that a corner view can see: height and jump a
 checkable; arm angles only against the same player's other strokes (a 2D angle depends
 on the view); in front of the body and trunk rotation are not checkable from a corner.
 Smashes are few (the near players hit 6-11 overhead shots a game in games 1 and 3, and
-smashes are a part of those), so technique checks are gathered across a session's games
-(`analyze-match`) and say "not enough strokes" otherwise.
+smashes are a part of those). Pooling a session's games was the plan; since Dec 15 the
+scope is one game or a short clip, so a check reports the strokes it has, with the
+consistency range that count allows, and "not enough strokes" below the minimum.
 
 ## What we measure
 
@@ -325,8 +326,8 @@ Build, in order:
    - Result on games 1 and 3: no tips. With about 74 comparisons a game, a threshold of
      2x the error gave as many tips on shuffled outcomes as on the real ones (3-4 a game).
      At 3x (the default), chance gives about 0.4 a game and no real finding passes.
-     One game is not enough evidence; tips need a session's games pooled by tagged player
-     (step 5, `analyze-match`). See docs/REVIEW.md, Findings.
+     One game is not enough evidence for won-vs-lost tips. Pooling games (step 5) is
+     parked since Dec 15, so per game these stay descriptive. See docs/REVIEW.md, Findings.
    - Like with like (Dec 12):
      - Recovery is compared within bins of the time available. Partner comparisons are
        made within the same role at the hit.
@@ -353,8 +354,15 @@ Build, in order:
      Rallies are numbered per game, partner comparisons use only the games played
      together, pair findings use only the same two people, and the chance check
      shuffles within each game's teams.
-   - **First result**, on games 1 and 3 only (games 2 and 4-9 being prepared): 98
-     findings, 0 tips, chance 0.1. Run it again on all 9 games once people are confirmed.
+   - **First result**, on games 1 and 3 only: 98 findings, 0 tips, chance 0.1.
+   - **Parked (Dec 15, user's decision).** The real use cases are one game or a short
+     video of a few points, so work across games stops here. Linking people across games
+     by colour failed on match 8: same person 0.23-0.44 apart, different people
+     0.25-0.50, and even linking by eye from kit alone was wrong in 4 of 18 near cells.
+     What is built stays as it is: near players only, hand edits pinned across rebuilds,
+     far players as per-game context. If it comes back: names chosen when a game is
+     uploaded (who played), not colours; body height from the calibrated camera as a
+     hint. Focus now: player tracking within one game.
 6. **Page:** a Player analysis section per game and match. Each finding shows its numbers
    and clip buttons that jump the video to the clip's time range.
 7. **Evaluation:** `stages/evaluate.py` and `eval-examples` gain position error per
