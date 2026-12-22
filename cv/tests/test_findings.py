@@ -188,9 +188,10 @@ def test_pair_findings_and_far_approximate():
                          spacing_far=3.5 if lost else 2.0))
     res = fd.build_findings(events, META, P)
     f = find(res, "far.D1_front_back_attack.won_vs_lost")
-    assert f["approximate"] and f["kind"] == "weakness" and f["status"] == "tip"
+    assert f["approximate"] and f["kind"] == "weakness" and f["status"] == "context"
     d2 = find(res, "far.D2_spacing.won_vs_lost")
-    assert d2["kind"] == "habit" and d2["better"] is None and d2["status"] == "tip"
+    assert d2["kind"] == "habit" and d2["better"] is None
+    assert d2["status"] == "context"  # far side: never advice
     assert any("D3" in n for n in res["notes"])
 
 
@@ -325,7 +326,7 @@ def test_one_stratum_reproduces_unstratified_numbers():
 # ---- pooled games (people) ------------------------------------------------------------
 
 
-COMPAT_DIGEST = "f6c8ab7a5e54b34d49b6124e6991932ed1c395ac67e378e181676d667411b288"
+COMPAT_DIGEST = "bcebd392b2cfe8575d48d9b644a04d9ae82bd29fad21ac404627f06ebe393eea"
 
 
 def summary_digest(res):
@@ -347,7 +348,8 @@ def compat_events():
 
 def test_single_game_output_unchanged():
     """No game field and no teams/partners/pairs in meta: the same findings as before the
-    pooled-games change (digest taken with the previous version of the module)."""
+    pooled-games change (digest retaken Dec 22 when the confidence levels changed the
+    statuses; the measured numbers were identical to the version before)."""
     res = fd.build_findings(compat_events(), META, P)
     assert COMPAT_DIGEST == summary_digest(res)
     text = json.dumps(res)
@@ -571,3 +573,51 @@ def test_load_match_far_players_are_per_game_context_not_pooled(tmp_path):
 def test_load_match_missing_near_player_still_skips_the_game(tmp_path):
     m = fd.load_match(write_near_only_match(tmp_path, drop_near=True), "m1")
     assert m["games"] == [1] and "near player is missing" in m["skipped"]["2"]
+
+
+# ---- confidence levels ------------------------------------------------------------------
+
+
+def spacing_events(per_side, lost, won, hits=5):
+    """per_side rallies lost, then won, `hits` opponent hits each; spacing_near is the
+    rally's value from `lost` / `won` (cycled)."""
+    out, t = [], 100.0
+    for r in range(2 * per_side):
+        is_lost, vals = r < per_side, lost if r < per_side else won
+        for _ in range(hits):
+            out.append(ev(t, r, "P3", side="far", slot="far_1",
+                          winner="far" if is_lost else "near",
+                          spacing_near=vals[r % per_side % len(vals)]))
+            t += 1.0
+        out.append(ev(t, r, "P1", winner="far" if is_lost else "near"))
+        t += 5.0
+    return find(fd.build_findings(out, META, P), "near.D2_spacing.won_vs_lost")
+
+
+def test_one_rally_a_side_is_never_judged():
+    # the 62 s clip: 10 hits a side from one rally each gave error 0 and a false tip
+    f = spacing_events(1, [3.48], [2.70], hits=10)
+    assert f["a"]["n"] == 10 and f["a"]["rallies"] == 1 and f["se"] < 1e-9
+    assert f["status"] == "not_enough_evidence" and f["confidence"] is None
+    assert "too few rallies to judge" in f["reasons"]
+
+
+def test_confidence_needs_rallies_as_well_as_a_clear_difference():
+    assert spacing_events(3, [4.0], [2.0])["confidence"] == "low"
+    assert spacing_events(3, [4.0], [2.0])["status"] == "watch"
+    f = spacing_events(6, [4.0], [2.0])
+    assert f["confidence"] == "high" and f["status"] == "tip"
+
+
+def test_confidence_follows_the_size_of_the_error():
+    wide = [2.0, 2.6, 3.2, 3.8, 4.4, 5.0, 5.6, 6.2]
+    levels = []
+    for shift in (0.1, 1.5, 2.5, 6.0):
+        f = spacing_events(8, [v + shift for v in wide], wide)
+        r = abs(f["difference"]) / f["se"]
+        want = ("high" if r > 3 else "medium" if r > 2 else "low" if r > 1 else None)
+        if abs(f["difference"]) <= f["floor"]:
+            want = None
+        assert f["confidence"] == want
+        levels.append(want)
+    assert levels[0] is None and levels[-1] == "high" and "medium" in levels

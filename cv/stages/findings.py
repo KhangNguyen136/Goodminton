@@ -6,7 +6,10 @@ Writes analysis.json, and with --debug analysis_debug.mp4 (each tip's clips, cap
 
 A finding is a measured number (median or share), a comparison it wins or loses, and clips.
 It becomes a tip only when it passes the evidence rule (docs/PLAYER_ANALYSIS.md): enough
-events on both sides, a difference larger than the error, points involved, a sure identity.
+events and rallies on both sides, a difference larger than the error, points involved, a sure
+identity. Only a few near-side comparisons chosen in advance (`_HEADLINE`) can pass; the rest
+are status 'context'. `confidence` is high, medium (both status 'tip') or low (status 'watch':
+a direction to look at, not advice).
 The error of a difference is a bootstrap over rallies (events inside a rally are
 correlated, so they are never resampled one by one), and never below the measurement floor
 from the hand-label check.
@@ -44,9 +47,12 @@ SIDES = ("near", "far")
 @dataclass
 class FindingsParams:
     min_n: int = 8  # events needed on each side of a comparison
-    k_se: float = 3.0  # threshold = max(k_se * bootstrap SE, measurement floor). 3, not 2:
-    # with ~74 comparisons a game, 2 gave as many tips on shuffled outcomes as on real ones
-    # (games 1 and 3, Dec 12); 3 leaves about 0.4 chance tips a game. See docs/REVIEW.md.
+    min_rallies: int = 6  # rallies needed on each side for high or medium confidence: the
+    # error is a bootstrap over rallies, so with one rally a side it is 0 and anything passes
+    min_rallies_low: int = 3  # rallies needed on each side for low confidence
+    k_se: float = 3.0  # high confidence: difference above k_se * bootstrap SE (and the floor)
+    k_se_medium: float = 2.0
+    k_se_low: float = 1.0
     n_boot: int = 1000  # bootstrap repetitions (over rallies)
     seed: int = 0  # bootstrap seed: same input gives the same output
     clip_before_s: float = 1.5  # clip starts this long before the event
@@ -72,6 +78,12 @@ _METRICS = {
 }
 _ZONE_PAIRS = (("rear_left", "rear_right"), ("mid_left", "mid_right"),
                ("front_left", "front_right"))
+# The few comparisons, chosen in advance, that can become advice (near side only). Testing all
+# ~74 a game gave as many medium tips on shuffled data as on real data (docs/REVIEW.md).
+_HEADLINE = {("recovery_m", "won_vs_lost"), ("recovery_m", "partner"),
+             ("overhead_share", "won_vs_lost"), ("D1_front_back_attack", "won_vs_lost"),
+             ("D1_side_by_side_defend", "won_vs_lost"), ("D2_spacing", "won_vs_lost")}
+LEVELS = ("high", "medium", "low")
 _D1 = {"front_back_attack": ("attack", "front_back", "share of front-back while attacking"),
        "side_by_side_defend": ("defend", "side_by_side",
                                "share of side-by-side while defending")}
@@ -337,8 +349,8 @@ def _coach_line(f: dict) -> str:
              + f"{a['label']} {_fmt(a['value'], cat)} (n {a['n']}) vs "
              + f"{b['label']} {_fmt(b['value'], cat)} (n {b['n']})"]
     if f["difference"] is not None:
-        parts.append(f"difference {_fmt_d(f['difference'], cat)} vs threshold "
-                     f"{_fmt_d(f['threshold'], cat)}")
+        parts.append(f"difference {_fmt_d(f['difference'], cat)}, error "
+                     f"{_fmt_d(f['se'] or 0.0, cat)}, floor {_fmt_d(f['floor'], cat)}")
     parts.append(f"{f['points']['count']} points")
     ex = [f"{c['t']:.1f}" for c in f["clips"] if c["role"] == "example"]
     ct = [f"{c['t']:.1f}" for c in f["clips"] if c["role"] == "contrast"]
@@ -401,7 +413,11 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
         reasons.append(f"n_a < {p.min_n}")
     if len(b) < p.min_n:
         reasons.append(f"n_b < {p.min_n}")
-    if d is not None and not abs(d) > thr:
+    n_rallies = [len({e["rally"] for e, _ in x}) for x in (a, b)]
+    if min(n_rallies) < p.min_rallies_low:
+        reasons.append("too few rallies to judge")
+    err = se or 0.0
+    if d is not None and not abs(d) > max(p.k_se_low * err, floor):
         reasons.append("difference within error")
     if unexpected:
         reasons.append("unexpected direction")
@@ -409,16 +425,27 @@ def _finding(fid: str, measure: str, metric_key: str, metric_text: str, subject:
         reasons.append("no points")
     if not identity_ok:
         reasons.append("identity unsure")
-    status = "not_enough_evidence" if reasons else "tip"
+    confidence = None
     if metric_key in ("reach_s", "reach_mps"):  # set by the opponent's shot: context only
         status, reasons = "context", ["set by the opponent's shot"]
+    elif side != "near" or (metric_key, comparison) not in _HEADLINE:
+        status, reasons = "context", ["not a headline comparison", *reasons]
+    elif comparison == "partner" and kind == "strength":  # the same test, seen from the mate
+        status, reasons = "context", ["same as the partner's finding", *reasons]
+    elif reasons:
+        status = "not_enough_evidence"
+    else:
+        enough = min(n_rallies) >= p.min_rallies
+        confidence = ("high" if enough and abs(d) > p.k_se * err else
+                      "medium" if enough and abs(d) > p.k_se_medium * err else "low")
+        status = "watch" if confidence == "low" else "tip"
 
     f = {"id": fid, "measure": measure, "metric": metric_key, "subject": subject, "side": side,
          "approximate": side == "far", "comparison": comparison,
-         "a": {"label": labels[0], "value": sa, "n": len(a)},
-         "b": {"label": labels[1], "value": sb, "n": len(b)},
+         "a": {"label": labels[0], "value": sa, "n": len(a), "rallies": n_rallies[0]},
+         "b": {"label": labels[1], "value": sb, "n": len(b), "rallies": n_rallies[1]},
          "difference": d, "se": se, "floor": floor, "threshold": thr, "better": better,
-         "kind": kind, "status": status, "reasons": reasons,
+         "kind": kind, "status": status, "confidence": confidence, "reasons": reasons,
          "points": {"count": len(rallies),
                     "rallies": [_point(r, rally_span[r]) for r in rallies]},
          "strata": strata, "match_text": match_text,
@@ -559,7 +586,7 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
 
     def key(f: dict):
         ratio = abs(f["difference"]) / f["threshold"] if f["threshold"] > 0 else math.inf
-        return (-f["points"]["count"], -ratio, f["id"])
+        return (LEVELS.index(f["confidence"]), -f["points"]["count"], -ratio, f["id"])
 
     tips.sort(key=key)
     for i, f in enumerate(tips, 1):
@@ -575,10 +602,17 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
                     for pid in sorted(players)},
         "findings": findings,
         "tips": [f["id"] for f in tips],
-        "counts": {"findings": len(findings), "tips": len(tips), "by_status": dict(by_status)},
+        "watch": [f["id"] for f in sorted((f for f in findings if f["status"] == "watch"),
+                                          key=key)],
+        "counts": {"findings": len(findings), "tips": len(tips), "by_status": dict(by_status),
+                   "by_confidence": _levels(findings)},
         "notes": ["D3 (rotation) not generated: 1 to 6 events per game, too few",
                   "untouched landings not generated: classes are not part of A1 findings"],
     })
+
+
+def _levels(findings: list[dict]) -> dict[str, int]:
+    return {lv: sum(f["confidence"] == lv for f in findings) for lv in LEVELS}
 
 
 def _shuffled(events: list[dict], meta: dict, seed: int) -> list[dict]:
@@ -630,10 +664,11 @@ def chance_check(events: list[dict], meta: dict, p: FindingsParams | None = None
     are not changed."""
     p = p or FindingsParams()
     pn = replace(p, n_boot=p.null_n_boot)
-    tips, by_cmp = [], defaultdict(list)
+    tips, by_cmp, levels = [], defaultdict(list), []
     for seed in range(p.n_null):
         res = build_findings(_shuffled(events, meta, seed), meta, pn)
         tips.append(len(res["tips"]))
+        levels.append(_levels(res["findings"]))
         ids = set(res["tips"])
         n = defaultdict(int)
         for f in res["findings"]:
@@ -643,6 +678,8 @@ def chance_check(events: list[dict], meta: dict, p: FindingsParams | None = None
     return {"shuffles": p.n_null, "null_n_boot": p.null_n_boot,
             "mean_tips": float(np.mean(tips)) if tips else 0.0,
             "max_tips": int(max(tips)) if tips else 0,
+            "by_confidence": {lv: float(np.mean([x[lv] for x in levels])) if levels else 0.0
+                              for lv in LEVELS},
             "by_comparison": {c: float(np.mean(v)) for c, v in by_cmp.items()},
             "real_tips": None,
             "note": "Shuffles permute rally winners and game thirds across rallies and swap "

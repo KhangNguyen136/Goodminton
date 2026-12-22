@@ -249,6 +249,8 @@ def test_players_stage_on_synthetic_clip(run_dir):
         assert s.coverage > 0.95, s
         assert s.tracks == len(main), s  # one track per segment, restarted at every cut
     df = pq.read_table(d / "players.parquet").to_pydict()
+    # nobody is tagged, but the colours are saved: tagging afterwards names rows from them
+    assert sum(len(lk) > 0 for lk in df["look"]) > 0.9 * len(df["look"])
     errs = []
     for t, seg, slot, x, y in zip(df["t"], df["segment"], df["slot"], df["x_raw"], df["y_raw"],
                                   strict=True):

@@ -303,7 +303,7 @@ class _Row:
     hidden: bool = False  # foot point behind a closer player's box
     filled: bool = False  # position filled across a gap, not seen
     anchored: bool = False  # filled through a hit anchor (piecewise), see anchor_point
-    look: list[float] | None = None  # roster.appearance of the box (when tagged players)
+    look: list[float] | None = None  # roster.appearance of the box
     pid: str = ""  # the tagged player this is (roster ids P1..P4), "" if unknown
 
 
@@ -752,9 +752,12 @@ def run(video: Path, out_dir: Path, calib: Calibration, detector: PersonDetector
                 if len(boxes) and tr.following(f.t):
                     keep |= box_iou(boxes.xyxy, tr.last_box) >= p.follow_iou
             looks = [None] * len(boxes)
-            if team is not None and len(boxes):
+            if len(boxes):
                 for j in np.nonzero(keep)[0]:
+                    # saved without tags too: tagging afterwards names the rows from these
                     looks[j] = roster_mod.appearance(img, boxes.xyxy[j])
+                    if team is None:
+                        continue
                     _, dlook = team.match(looks[j])
                     following = any(tr.following(f.t) and box_iou(boxes.xyxy[j:j + 1], tr.last_box)[0]
                                     >= p.follow_iou for tr in trackers.values())

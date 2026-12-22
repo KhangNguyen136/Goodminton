@@ -7,6 +7,7 @@ Outputs go to runs/<video name>/ unless --out is given.
 
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import re
@@ -485,6 +486,35 @@ def movement(
 
 
 @app.command()
+def strokes(
+    video: VideoArg,
+    out: OutOpt = None,
+    estimator: Annotated[str, typer.Option(help="Pose estimator")] = "vitpose-base",
+    left: Annotated[list[str] | None, typer.Option(
+        "--left", help="A left-handed player's id, e.g. P2; repeatable. Others count as "
+                       "right-handed")] = None,
+    debug: Annotated[bool, typer.Option("--debug", help="Write strokes_debug.jpg")] = False,
+) -> None:
+    """Which near-side "overhead" hits were really overhead strokes, by pose (strokes.json)."""
+    from detectors import make_pose_estimator
+    from stages import strokes as st
+
+    out_dir = _out(video, out)
+    if not (out_dir / "movement.parquet").exists():
+        typer.echo(f"{out_dir / 'movement.parquet'} not found: run `cli movement VIDEO` first",
+                   err=True)
+        raise typer.Exit(1)
+    try:
+        r = st.run(video, out_dir, make_pose_estimator(estimator), debug, tuple(left or ()))
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    for pid, n in sorted(r["players"].items()):
+        typer.echo(f"  {pid} ({n['racket_arm']}-handed): {n['confirmed']} of {n['overhead_hits']} overhead hits confirmed")
+    typer.echo(f"wrote {out_dir / 'strokes.json'}")
+
+
+@app.command()
 def analyze(
     video: VideoArg,
     out: OutOpt = None,
@@ -501,9 +531,9 @@ def analyze(
         raise typer.Exit(1)
     r = fd.run(out_dir, video, debug, chance=not no_chance)
     by_id = {f["id"]: f for f in r["findings"]}
-    for tid in r["tips"]:
+    for tid in r["tips"] + r["watch"]:
         f = by_id[tid]
-        typer.echo(f"  #{f['rank']} {f['kind']:<8} {f['coach_line']}")
+        typer.echo(f"  {f['confidence']:<6} {f['kind']:<8} {f['coach_line']}")
     c = r["counts"]
     typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
                + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
@@ -511,6 +541,8 @@ def analyze(
     if ch:
         typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
                    f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
+        typer.echo("  real / chance: " + ", ".join(
+            f"{lv} {c['by_confidence'][lv]} / {v:.1f}" for lv, v in ch["by_confidence"].items()))
     typer.echo(f"wrote {out_dir / 'analysis.json'}")
 
 
@@ -572,9 +604,9 @@ def analyze_match(
     for g, why in r["skipped"].items():
         typer.echo(f"  game {g} skipped: {why}")
     by_id = {f["id"]: f for f in r["findings"]}
-    for tid in r["tips"]:
+    for tid in r["tips"] + r["watch"]:
         f = by_id[tid]
-        typer.echo(f"  #{f['rank']} {f['kind']:<8} {f['coach_line']}")
+        typer.echo(f"  {f['confidence']:<6} {f['kind']:<8} {f['coach_line']}")
     c = r["counts"]
     typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
                + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
@@ -582,6 +614,8 @@ def analyze_match(
     if ch:
         typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
                    f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
+        typer.echo("  real / chance: " + ", ".join(
+            f"{lv} {c['by_confidence'][lv]} / {v:.1f}" for lv, v in ch["by_confidence"].items()))
     typer.echo(f"wrote {rec_dir / 'matches' / match / 'analysis.json'}")
 
 
@@ -820,6 +854,19 @@ def split_games(
     typer.echo(f"{len(r['games'])} games from {r['samples']} samples -> {out_dir / 'games.json'}")
 
 
+def _auto_tag(video: Path, out_dir: Path) -> None:
+    """Doubles without a roster: tag the players without clicks and give the tracked rows
+    their ids from the saved boxes (no second detection). Tags made by the user are kept."""
+    import match_window
+    import roster as ro
+
+    if (out_dir / ro.FILE).exists() or match_window.load(out_dir).match_type != "doubles":
+        return
+    tag_players(video, out_dir, t=0.0, at=None, detector="rfdetr-nano", auto=True)
+    players(video, out_dir, calib=None, detector="rfdetr-nano", fps=15.0, threshold=0.3,
+            seconds=None, debug=False, resmooth=True)
+
+
 @app.command("tag-players")
 def tag_players(
     video: VideoArg,
@@ -849,28 +896,33 @@ def tag_players(
     if auto:
         import pyarrow.parquet as pq
 
-        from stages.players import PlayersResult, slots_for
+        from stages.players import PlayerParams, PlayersResult, slots_for
 
         res = PlayersResult.model_validate_json((out_dir / "players.json").read_text())
         slots = slots_for(res.match_type)
-        cands = ro.tag_candidates(pq.read_table(out_dir / "players.parquet").to_pydict(), slots)
+        rows = pq.read_table(out_dir / "players.parquet").to_pydict()
+        cands = ro.tag_candidates(rows, slots, (res.frame_width or cal.frame_width,
+                                                res.frame_height or cal.frame_height))
         if not cands:
             typer.echo("No frame with every player seen and apart; tag by hand (--t, --at).",
                        err=True)
             raise typer.Exit(1)
-        best, best_d = cands[0], -1.0
-        for ct, boxes in cands:  # the frame where the players look most different
+        # the frame whose people explain most of the video, then whose clothes differ most
+        best, best_score = cands[0], (-1.0, -1.0)
+        for ct, boxes in cands:
             im = video_io.read_frame_at(video, ct).image
             looks = [ro.appearance(im, boxes[s]) for s in slots]
             if any(lk is None for lk in looks):
                 continue
-            d = min(ro.distance(a, b) for k, a in enumerate(looks) for b in looks[k + 1:])
-            if d > best_d:
-                best, best_d = (ct, boxes), d
+            d = min(ro.distance(a, b) for a, b in itertools.combinations(looks, 2))
+            share = ro.explained(rows, looks, PlayerParams().max_look_dist)
+            if (round(share, 2), d) > best_score:
+                best, best_score = (ct, boxes), (round(share, 2), d)
         t = best[0]
         at = [f"P{k + 1}={(b[0] + b[2]) / 2:.0f},{(b[1] + b[3]) / 2:.0f}"
               for k, b in enumerate(best[1][s] for s in slots)]
-        typer.echo(f"auto: t={t:.2f} s, {' '.join(at)}")
+        typer.echo(f"auto: t={t:.2f} s, {' '.join(at)}, explains {best_score[0]:.0%} of the "
+                   "people tracked")
     frame = video_io.read_frame_at(video, t)
     img = frame.image
     H = cal.H_for(img.shape[1], img.shape[0])
@@ -1157,7 +1209,8 @@ def run(
     tracker: Annotated[str, typer.Option(help="Shuttle tracker")] = "tracknetv3-fast",
     debug: Annotated[bool, typer.Option(help="Write the per-stage debug videos")] = False,
 ) -> None:
-    """Everything after calibration: cuts, players, shuttle, hits, stats, overlay.
+    """Everything after calibration: cuts, players, shuttle, hits, stats, analysis, overlay.
+    Doubles players nobody tagged are tagged automatically.
     Needs calibration.json (calibrate) and optionally match.json (start) in the run folder."""
     import time
 
@@ -1168,6 +1221,7 @@ def run(
                               jump_cuts=True, jump_iou=0.5, debug=debug)),
         ("players", lambda: players(video, out_dir, calib=None, detector=detector, fps=15.0,
                                     threshold=0.3, seconds=None, debug=debug, resmooth=False)),
+        ("tag", lambda: _optional("tag", lambda: _auto_tag(video, out_dir))),
         ("shuttle", lambda: shuttle(video, out_dir, calib=None, tracker=tracker, seconds=None,
                                     debug=debug)),
         ("hits", lambda: hits(video, out_dir, calib=None, evaluate=False)),
@@ -1177,6 +1231,8 @@ def run(
         ("shuttle3d", lambda: shuttle3d(video, out_dir)),
         ("stats", lambda: stats(video, out_dir)),
         ("heatmap", lambda: heatmap(video, out_dir)),
+        ("movement", lambda: _optional("movement", lambda: movement(video, out_dir))),
+        ("analyze", lambda: _optional("analyze", lambda: analyze(video, out_dir))),
         ("overlay", lambda: overlay(video, out_dir, calib=None)),
     ]
     for name, step in steps:

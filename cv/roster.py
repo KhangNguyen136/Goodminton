@@ -91,16 +91,22 @@ class Roster:
         return self.players[i].id, float(d[i])
 
 
-def tag_candidates(rows: dict, slots: tuple[str, ...], n: int = 8, min_apart_m: float = 1.0,
-                   min_gap_s: float = 5.0) -> list[tuple[float, dict[str, list[float]]]]:
+def tag_candidates(rows: dict, slots: tuple[str, ...], frame_size: tuple[int, int],
+                   n: int = 20, min_apart_m: float = 1.0, min_gap_s: float = 5.0) -> list[tuple[float, dict[str, list[float]]]]:
     """Frames to tag the players on without clicks, best first: (t, {slot: box}).
     rows: players.parquet as columns. A frame qualifies when every slot is seen (not
-    filled, hidden or airborne), no two boxes overlap and every two players stand
+    filled, hidden or airborne) and whole (a box at the edge of the picture shows part of a
+    person), no two boxes overlap and every two players stand
     min_apart_m apart on the floor; the score is the smallest of those distances. Picks
     are min_gap_s apart, so a pause in play does not fill the list."""
+    w, h = frame_size
+    edge = 0.005 * w  # pixels; detectors stop a little short of the edge
     by_t: dict[float, dict[str, tuple]] = {}
     for i, t in enumerate(rows["t"]):
         if rows["filled"][i] or rows["hidden"][i] or rows["airborne"][i]:
+            continue
+        x0, y0, x1, y1 = rows["box"][i]
+        if x0 < edge or y0 < edge or x1 > w - edge or y1 > h - edge:
             continue
         by_t.setdefault(t, {})[rows["slot"][i]] = (rows["x"][i], rows["y"][i], rows["box"][i])
     scored = []
@@ -122,6 +128,17 @@ def tag_candidates(rows: dict, slots: tuple[str, ...], n: int = 8, min_apart_m: 
             if len(out) == n:
                 break
     return out
+
+
+def explained(rows: dict, tags: list[np.ndarray], max_dist: float, n: int = 1500) -> float:
+    """Share of the tracked people (about n rows, evenly spread) who look like someone
+    tagged: low when a tag is a passer-by or half a person, since the real player then
+    matches nobody. rows: players.parquet as columns; tags: their appearance()."""
+    idx = [i for i, lk in enumerate(rows["look"]) if len(lk) and not rows["filled"][i]]
+    idx = idx[::max(1, len(idx) // n)]
+    # partners may change ends during the game: then the other pair's tags explain the row
+    good = sum(min(distance(rows["look"][i], q) for q in tags) <= max_dist for i in idx)
+    return good / len(idx) if idx else 0.0
 
 
 def load(out_dir: Path) -> Roster | None:

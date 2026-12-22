@@ -59,11 +59,21 @@ A finding has three parts:
   after: the clearest examples, plus one good example for contrast.
 
 A finding becomes a tip only when:
+- it is one of the few near-side comparisons chosen in advance (recovery won vs lost and
+  against the partner, overhead share, the two formations, spacing: about 8 a game);
 - the difference is larger than the combined error of both sides;
-- each side has at least 8 events;
+- each side has at least 8 events from at least 6 rallies (events of one rally are not
+  independent: with one rally a side the error reads 0 and anything passes);
 - it involves points (won after it, or lost after it).
 
-Tips are ranked by the number of points involved, then by the size of the difference.
+Confidence (Dec 22), from the difference against its error:
+- **High:** above 3x. **Medium:** above 2x. Both are tips.
+- **Low:** above 1x and the measurement floor, from 3 rallies a side: "worth watching",
+  never advice.
+- The report gives, per level, how many findings shuffled data produces.
+
+Tips are ranked by confidence, then the number of points involved, then the size of the
+difference.
 - **Strength:** better than the comparison and linked to points won (use it more).
 - **Weakness:** worse and linked to points lost (fix it).
 - **Habit:** a pattern that came before lost points (change it or avoid it).
@@ -335,6 +345,10 @@ Build, in order:
        sets them.
      - `analysis.json` carries a chance check: tips on 20 shuffles of the data. Games 1
        and 3: real tips 0, chance 0.1.
+   - Confidence levels (Dec 22): over the 9 games of match 8, chance gives high 0.15,
+     medium 1.75 and low 6.0 in total; the real data 0, 2 and 7. Only "high" stands clear
+     of chance.
+   - `cli run` now tags doubles players nobody tagged, and runs movement and analyze.
 5. **CLI:** `cli analyze VIDEO` for one game; `cli analyze-match REC_DIR --match m8`
    joins a match's games by tagged player, across the change of ends.
    Status Dec 14: built.

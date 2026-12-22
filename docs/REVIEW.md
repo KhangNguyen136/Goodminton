@@ -588,6 +588,53 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - `players.json` `identity` records, per half, the method, separation, pieces and
     groups. The within-track id changes noted above are replaced by this step on
     look-alike pairs.
+- **Short clip, tagging, court and strokes (Dec 15-22).** A 62 s clip cut from match 8
+  game 6 went through the whole pipeline as a new upload.
+  - **False tip, fixed.** The clip had one won and one lost rally; the bootstrap over
+    rallies then gives error 0, and a tip passed. Rally minimums and confidence levels:
+    docs/PLAYER_ANALYSIS.md, evidence rule.
+  - **Automatic tagging took a player cut off by the picture's edge, fixed.** Games 6 and
+    7 were the only ones of 9 tagged that way, and the only ones with many unnamed rows:
+    game 6 near 39% -> 4.8%, game 7 far 25% -> 0.4% after `roster.tag_candidates` skips
+    such frames. 12 moments per game checked by eye: every id is one person.
+    - On the clip it then tagged a passer-by from the next court. It now takes, of up to
+      20 frames, the one whose people explain most of the tracked rows by colour
+      (`roster.explained`). Unnamed rows with new automatic tags: at most 2.5% a side on
+      games 1, 3, 6, 7 and the first 20 s of the clip. Identity against the clicks: game 1
+      184 of 187 (185 with the old tags), game 3 135 of 142 (same).
+    - The players stage now saves colours without tags, so tagging afterwards needs no
+      second detection.
+  - **Court from clicks.** Tested with simulated clicks against a court fitted on the
+    clip's median frame. 6-8 spread points, 3-6 px off, put the far half within 0.2-0.3 m
+    (median). 4 random points are not enough (0.6-1.7 m).
+    - Snapping to the lines can take a neighbouring line at the far end on this low corner
+      view (worst 10%: 1.1-1.5 m).
+    - Tried, not kept: a smaller search radius (no steady gain), a median frame instead of
+      one frame (none), and refusing a snap that moves the clicked points over 8 px. That
+      last one helped here (1.3 -> 0.5 m), but on 13 saved calibrations with real clicks
+      good snaps move the points 8-14 px and mostly improve the net check.
+    - The automatic court finder fails on this view (fit 0.60, the check's pass mark), so
+      its proposal must be looked at.
+  - **Rallies differ** between the clip (3) and the same minute of the full game (6). No
+    labels there, so which is right is unknown. Hits and rallies are frozen.
+  - **"Overhead" hits are often not strokes.** Skeletons at the first 7 near overhead hits
+    of games 1 and 7: about 8 of 14 show no overhead stroke by that player. This affects
+    P4 (overhead share), the attack phase in D1, and smash checks.
+  - **Stroke check by pose** (`cli strokes VIDEO [--left P2]`, `stages/strokes.py`, not in
+    `cli run`): an overhead hit counts when the racket wrist rises 0.15 torso lengths above
+    its shoulder and swings. Against 29 hits judged by eye (14 used for tuning, 15 not, 2
+    more unclear): all 29 agree. The eye check was not blind, it is one match and one camera,
+    and the head-based rule was dropped after comparing both on these hits. It confirms 17
+    of 31: game 1 P1 7 of 11, P2 3 of 9; game 7 P1 5 of 7, P2 2 of 4.
+  - **The racket arm must be told.** Game 1's P2 is left-handed; the higher wrist and the
+    wrist that moves most both pick the wrong arm there. Nobody named = right-handed.
+  - **Not ready for advice:** `contact_t` is the highest wrist, up to 0.37 s from the hit
+    time, and `elbow_deg` depends on it. Needs about 30 clicked contact frames. P4 and the
+    D1 phase do not use the confirmed strokes yet.
+  - **Pose feet (A2), measured, not built in.** ViTPose ankles on a single frame, moved
+    down 5% of the box height, against the feet clicks of near players: median / 90% game 1
+    13 / 31 cm, game 3 12 / 24 cm. Today's smoothed tracker: 14 / 32 and 14 / 36 cm. On
+    hard frames 11-13 cm against 15-19 cm. The 5% was chosen on these clicks.
 - **Findings (Dec 12): one game gives no tips; decisions for the user.** `stages/findings.py`
   compares about 74 things a game (players: recovery, time and speed to the shuttle,
   overhead share; pairs: formation and spacing).
