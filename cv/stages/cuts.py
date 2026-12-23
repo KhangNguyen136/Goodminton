@@ -36,6 +36,7 @@ import match_window
 import video_io
 from stages.calibrate import (
     Calibration,
+    _match_along_normals,
     court_fit,
     draw_court,
     draw_label,
@@ -43,6 +44,10 @@ from stages.calibrate import (
     refine_homography,
 )
 from stages.jump_cuts import JumpCutDetector, JumpCutParams
+
+SHIFT_RADIUS = 0.008  # x width: how far view_shift looks for a line
+SAME_VIEW = 0.9  # x the calibration frame's own fit: the view is still the calibrated one
+MIN_SHIFT_PX = 0.5  # at work_width: a smaller shift is noise
 
 StartReason = Literal["video_start", "camera_cut", "jump_cut"]
 
@@ -89,6 +94,44 @@ def court_lost_spans(shots: list[dict], start_s: float, end_s: float | None,
     return [(a, b) for a, b in spans if b - a >= min_s]
 
 
+def _shifted(H: np.ndarray, s: np.ndarray) -> np.ndarray:
+    return np.array([[1, 0, s[0]], [0, 1, s[1]], [0, 0, 1.0]]) @ H
+
+
+def view_shift(mask: np.ndarray, H: np.ndarray) -> np.ndarray:
+    """The small picture shift (px) that puts the court model on the white lines: how far a
+    fixed camera has sagged or been nudged. Two numbers, so players on the lines or a
+    neighbouring line cannot bend the court the way a free fit can. Zero if unclear."""
+    court, img, n = _match_along_normals(mask, H, SHIFT_RADIUS * mask.shape[1])
+    if len(court) < 30:
+        return np.zeros(2)
+    off = ((img - geo.project(H, court)) * n).sum(axis=1)  # along each line's normal
+    s = np.zeros(2)
+    for _ in range(15):  # least absolute error: wrong matches count little
+        w = 1 / np.maximum(np.abs(off - n @ s), 0.25)
+        A = (n * w[:, None]).T @ n
+        if np.linalg.cond(A) > 1e3:  # lines of one direction only
+            return np.zeros(2)
+        s = np.linalg.solve(A, (n * w[:, None]).T @ off)
+    return s
+
+
+def fixed_view(views: list[tuple[float, np.ndarray]], H_ref: np.ndarray, ref_score: float | None
+               ) -> np.ndarray | None:
+    """The court of a shot filmed from the calibrated view: the calibration itself, moved by
+    the shot's median shift. None if the view is another one (zoomed, turned): only then is
+    a free fit to the lines needed. On a low corner camera a free fit that is a few pixels
+    off moves the far half by 1-2 m, and its line score is as good as the right one's.
+    views: per sampled frame, the fit of the shifted calibration and its shift (px). Judged
+    on the better frames of the shot: players hide lines in the others."""
+    if ref_score is None or not views:
+        return None
+    if np.percentile([v[0] for v in views], 75) < SAME_VIEW * ref_score:
+        return None
+    s = np.median([v[1] for v in views], axis=0)
+    return H_ref if np.hypot(*s) < MIN_SHIFT_PX else _shifted(H_ref, s)
+
+
 def run(
     video: Path,
     out_dir: Path,
@@ -117,6 +160,7 @@ def run(
     cuts: list[float] = []
     jump_candidates: list[float] = []
     samples: list[tuple[float, float, np.ndarray]] = []  # (t, fit, H at work size)
+    views: list[tuple[float, float, np.ndarray]] = []  # same frames: fit, shift of the calibration
     H_ref: np.ndarray | None = None
     ref_score: float | None = None  # the calibration frame's own fit
     H_good: np.ndarray | None = None  # last homography that fit well
@@ -190,6 +234,8 @@ def run(
             if fit.score >= keep_fit and geo.same_orientation(H, H_ref):
                 H_good = H
             samples.append((fr.t, fit.score, H))
+            s = view_shift(mask, H_ref)
+            views.append((fr.t, court_fit(img, _shifted(H_ref, s), mask=mask).score, s))
 
     if tc is not None:
         cuts.extend(c.seconds for c in detector.post_process(tc))
@@ -200,6 +246,14 @@ def run(
     bounds = [first_t] + sorted(c for c in set(cuts) if first_t < c < end_t) + [end_t]
     to_calib = (work_size, (calib.frame_width, calib.frame_height))
     camera_shots: list[Shot] = []
+    for a, b in itertools.pairwise(bounds):
+        idx = [k for k, v in enumerate(views) if a <= v[0] < b]
+        H_fixed = fixed_view([views[k][1:] for k in idx], H_ref, ref_score)
+        if H_fixed is not None:
+            # the better of the two scores still says whether the court is in view at all: the
+            # fixed court alone scores low when players hide lines, which is no camera change
+            for k in idx:
+                samples[k] = (samples[k][0], max(samples[k][1], views[k][1]), H_fixed)
     for i, (a, b) in enumerate(itertools.pairwise(bounds)):
         inside = [s for s in samples if a <= s[0] < b]
         fits = [s[1] for s in inside]
