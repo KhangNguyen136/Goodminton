@@ -275,8 +275,9 @@ and the words do not say it.
 ## How to read the doubles entries
 
 "Status" says what a measure would need today:
-- **Positions now:** tracked feet are enough, once the dead time inside rally windows is left out
-  (`stages/active_play.py`, its hand check pending).
+- **Positions now:** tracked feet are enough, once the dead time inside rally windows is left out.
+  No automatic way to do that works yet (`stages/active_play.py` failed its hand check, Dec 23),
+  so it needs rallies marked by hand.
 - **Needs reliable hits:** also needs the right hit times and hitters. In the user's hand check on match 8
   (Dec 23), 2 of 20 near-side hits were right, so these can't be used on that recording.
 - **Needs pose** or **not measurable.**

@@ -14,8 +14,13 @@ a two-state Viterbi path with a cost per switch turns the probabilities into spa
 Measured on development labels made by Claude's eye on games 1 and 3 of match 8, 1 frame
 a second, training on one game and scoring on the other: play kept 0.94, dead share of
 what is kept 0.10 (rally windows on the same seconds: 0.79 and about 0.38). Seconds that
-were unclear are left out, so these are optimistic. The check by hand is pending
-(stages/play_checks.py). Only tried on this one corner camera, in doubles.
+were unclear are left out, so these were optimistic.
+
+FAILED its hand check (stages/play_checks.py, Dec 23: 60 random moments of the other seven
+games, answered blind by the user): play kept 16 of 33 (48%), dead share 2 of 18 (11%).
+It misses play while the near players stand upright and nearly still, mostly round the
+serve and the first shots. So do not build measures on these spans: they lean towards the
+lively part of rallies. Details in docs/REVIEW.md.
 
 Outputs, in the run folder:
     active_play.json       {params, spans: [{segment, start_t, end_t}], play_s,

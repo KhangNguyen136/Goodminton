@@ -714,6 +714,28 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Decided: hits.py is not tuned on this; hits and rallies stay frozen (Status, Dec 10).
     Answers and scores: `hit_checks.json` and `hit_checks_eval.json` in
     `api/data/2b2dc186e95f/`.
+- **Active play from movement and stance: failed its hand check (Dec 23).** `cli active-play`
+  reads play or dead time from the near players only. The target was to keep at least 80% of
+  real play with at most 15% dead time in what is kept. The user answered 60 random moments of
+  games 2 and 4-9 blind on `/play` (33 play, 26 not, 1 unsure); the constants were frozen before.
+
+  | | Play kept | Dead share of what is kept |
+  |---|---|---|
+  | Active play | 16 of 33, 48% (95% 32-65%) | 2 of 18, 11% (3-33%) |
+  | Rally windows (hits.json) | 23 of 33, 70% (53-83%) | 10 of 33, 30% (17-47%) |
+
+  - Why the development score (94% kept, 10% dead) was too good: Claude made those labels, on
+    two games, and left out the seconds that were unclear.
+  - What it misses (Claude's look at the 17 clips): real play in which the near players stand
+    upright and nearly still, often round the serve and the first shots. These players do not
+    crouch the way those of the development games do.
+  - No quick fix, on these same answers: no cut-off on its probability meets both targets (at
+    82% kept, 29% is dead; at 15% dead, 67% is kept). Nor does joining it with the rally
+    windows: either one 82% / 29%, both 36% / 8%.
+  - What this means: build no measures on these spans. The kept part is clean, but it leans
+    towards lively play, so spacing, formation and speed would be biased.
+  - The 60 answers have now been looked at: a refit needs a fresh sample to be tested on.
+  - Files in `api/data/2b2dc186e95f/`: `play_checks.json`, `play_checks_eval.json`.
 - **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
   and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
   2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee
