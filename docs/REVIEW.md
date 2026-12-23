@@ -655,6 +655,28 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
       and removed no false one. A window to +0.6 s does not help: some real strokes keep the
       hand up, a lift comes down. The shuttle's height at the hit is too noisy as well (it
       drops out or jumps to another shuttle near contact).
+  - **Smash measures, reliability (Dec 23).** 65 confirmed strokes in the 9 games of match 8,
+    52 of them real by Claude's eye. Measured with scratch scripts, nothing built.
+    - Hand height: repeats within 0.03 torso lengths (median) when the crop is shifted; 3 of
+      65 jump to the wrong arm. In metres (wrist pixel to a height above the tracked floor
+      point, 3D camera) it should work: body height reads 1.60-1.77 m over court depths 0 to
+      5 m in 4 games. Spread between a player's strokes 21 cm. Hand, not racket; not checked
+      against a real height.
+    - Hitting position: 5 cm (90% under 24 cm) between hit time and contact, plus the
+      tracker's 14 cm; spread 0.9-1.1 m. Only 1 clicked frame is near a stroke, so the error
+      in jumps is unknown.
+    - Recovery: known for 45 of the 52. Spread 0.7 m. Weakest of the three: it needs the
+      opponent's next hit to be right, which is not measured on this match.
+    - **Too few strokes for comparisons in one game**: median 3 per player and game, at most
+      11; the evidence rule needs 8 per side. 4 against 4 would only show differences over
+      0.30 m in hand height, 1.2 m in depth or 1.0 m in recovery. Describe, do not compare.
+  - **Near "side" hits are often wrong (Dec 23, open).** 48 random ones from games 2, 3, 6 and
+    8 (`api/data/2b2dc186e95f/side_hits_ai.json`), judged by Claude on coarse strips: in 21
+    the named player is standing, walking or picking up a shuttle, so the hit is false or the
+    partner's. This feeds recovery, time to the shuttle and overhead share. 4 are clear
+    overhead strokes and 4 unclear, so about 1 in 12 "side" hits is a missed overhead
+    (roughly 85 a match against 52 found, very uncertain). Running the stroke check on all
+    near hits is no fix: it finds those 4 but also confirms 6 that are not, mostly lifts.
   - **Pose feet (A2), measured, not built in.** ViTPose ankles on a single frame, moved
     down 5% of the box height, against the feet clicks of near players: median / 90% game 1
     13 / 31 cm, game 3 12 / 24 cm. Today's smoothed tracker: 14 / 32 and 14 / 36 cm. On
