@@ -5,11 +5,12 @@ supplies the criteria for technique checks, and gives the advice text its reason
 How it is used: [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md). How to extend it:
 [prompts/badminton-knowledge.md](prompts/badminton-knowledge.md).
 
-**Status (Dec 23, 2026).** Covered: smash technique, doubles rotation, doubles defence. Partly:
-recovery, taking it early, split step. Not yet: serve, return and third shot, first step, lunge.
+**Status (Dec 23, 2026).** Covered: smash technique, doubles rotation, doubles defence, doubles serve,
+return and third shot. Partly: recovery, taking it early, split step. Not yet: first step, lunge.
 For AX, AY and FS (smash), still frames were looked at as well as the words. Every doubles source
 was **read from words only**, so court positions the coaches draw or point at are missing unless
-they also say them. No source gives a distance or a time that could be a pass mark.
+they also say them. No source gives a distance or a time that could be a pass mark for club level
+doubles; one gives a rough limit for the man's serve in mixed (SR1).
 
 Rules for this file: every principle has a source; everything is paraphrased; a missing number
 is written as missing, never filled in.
@@ -37,9 +38,33 @@ is written as missing, never filled in.
 | GBC | [Court positioning in doubles](https://www.robinson.cam.ac.uk/iar1/badminton/Graduates_Badminton_Club_Doubles_Court_Positioning.pdf), Ian Rudy, Graduates' Badminton Club, Cambridge, 2011, 4 pages | Text. A club's own guide, not a coach: useful for club faults, not counted as a coaching source |
 | BWF2 | BWF Coach Education, Coaches' Manual [Level 2](https://development.bwfbadminton.com/wp-content/uploads/2016/08/BWF_Coach_Manual_Level_2_English.pdf) | Defence strokes, movement and tactics modules. **No doubles rotation or positioning in it**: its tactics module is about match coaching |
 | K20 | King et al. 2020, [Kinematic determinants of shuttlecock speed in the jump smash](https://doi.org/10.3390/app10041248), Applied Sciences 10(4), 1248 | Main text; tables not checked |
+| JD | [Winning Badminton Doubles](https://worldbadminton.com/books/documents/WinningBadmintonDoubles.pdf), Jake Downey, A & C Black. The copy shows no year; its examples are from the 1970s and early 1980s | Text of chapters 2-4 and 7 (parts), 6, and the serve practices. **Page numbers are those of the PDF file**, because the printed ones are partly missing. Scanned text, sometimes garbled. Court diagrams not read |
+| BI-SV | [The 4 best serves in men's doubles](https://www.youtube.com/watch?v=zFV-2kfG4D4), Badminton Insight, Nov 2022, 10:54 | Full subtitles |
+| BI-RS | [The 5 best returns of serve in men's doubles](https://www.youtube.com/watch?v=ksGDXRVpJeI), Badminton Insight, Nov 2022, 8:23 | Full subtitles |
+| BI-RB | [How to return the serve](https://www.youtube.com/watch?v=eXIRaSN7Vvg), Badminton Insight, Nov 2020, 4:34 | Full subtitles |
+| BI-FR | [How to return the flick serve](https://www.youtube.com/watch?v=AVs3bIhdQig), Badminton Insight, Jul 2025, 8:22 | Full subtitles |
+| BI-MX | [Mixed doubles serve and return tactics](https://www.youtube.com/watch?v=veXUOLpN2IY), Badminton Insight, Jan 2022, 12:23 | Full subtitles |
+| PS4 | [Positioning for level doubles serve and return](https://www.youtube.com/watch?v=vkbCc7mnmRY), Paul Stewart, Jul 2019, 9:39 | Automatic captions. He points at a drawn court, so many places are only "here" |
+| PS5 | [Return of serve: where to stand](https://www.youtube.com/watch?v=GbsctMMyXzU), Paul Stewart, Oct 2016, 7:31 | As PS4 |
+| PS6 | [Position of the lady when the man serves](https://www.youtube.com/watch?v=mT4splElvbA), Paul Stewart, Jan 2017, 8:06 | As PS4. His "80%" and "90%" of returns are his own estimates and are not used here |
+| PS7 | [Serve and return positioning for mixed](https://www.youtube.com/watch?v=kfI7bTx3-Pk), Paul Stewart, May 2020, 11:59 | As PS4 |
+| PS8 | [Return of low serve, part 1](https://www.youtube.com/watch?v=AJjHlrJlIB8), Paul Stewart, Aug 2016, 8:35 | As PS4 |
+| BF3 | [Win the service situation](https://www.youtube.com/watch?v=35vgYISjGNE), Badminton Famly with the Taiwanese player "Anthony", Nov 2025, 11:02 | Automatic captions |
+| AY3 | [Why your serve return fails](https://www.youtube.com/watch?v=UcFoydJK9BM), Aylex Badminton Academy, Jul 2023, 4:09 | Automatic captions |
+| AY4 | [You're returning serves wrong](https://www.youtube.com/watch?v=pe61ju0fwZc), Aylex with Mathias Boe, Apr 2026, 14:10 | Automatic captions |
+| AY5 | [Service secrets](https://www.youtube.com/watch?v=Bnz4QUs5ekA), Aylex with Mathias Boe, Apr 2026, 16:25 | Automatic captions |
+| AY6 | [3 serve and return drills](https://www.youtube.com/watch?v=_N13YfFsNJM), Aylex with Mathias Boe, Apr 2026, 14:03 | Automatic captions |
+| MB | [Defence and third shot combined](https://www.youtube.com/watch?v=gFnKDvIY8Zc), Mathias Boe's own channel, Nov 2026, 8:15 | Automatic captions |
+| FB | [Covering the third shot in doubles](https://www.youtube.com/watch?v=afO82sELGHE), Basicfeather, Apr 2023, 4:34. The speaker is not named in the captions | Automatic captions |
+| MD | [What good doubles players do after every serve](https://www.youtube.com/watch?v=G9OhqVfZwC8), Modu Badminton, Sep 2026, 7:04. A teaching channel; the coach's background was not checked | Automatic captions |
+| KC | [Basic doubles rotation, part 3](https://www.youtube.com/watch?v=79wj5sI7NR0), coach Kowi Chandra, on the SportVideos channel, May 2020, 2:59 | Automatic captions |
+| JK | [The biggest mixed doubles return mistake](https://www.youtube.com/watch?v=M9GHx057IC4), Joonas Korhonen, May 2026, 3:56 | Automatic captions |
+| BL | [Who takes the push after your short serve?](https://www.youtube.com/watch?v=1kp45_6LZoU), Badminton Lab, Nov 2026, 5:41. Its own analysis of almost 3,900 short serves in 58 BWF doubles matches (DShuttleNet dataset) | Automatic captions and the video's description. **Not a coach: measurements of professionals.** Method and position error not given. Its advice quotes BWF1 and BI, so it is not counted as a coaching source |
+| LAW | BWF Laws of Badminton, Section 4.1, [version 2.1, May 2023](https://cob.org/wp-content/uploads/Section-4.1-Laws-of-Badminton-29-May-2023-V2.1.pdf) | Laws 9 and 11. The [2025 laws](https://worldbadminton.com/laws/rules_2025.htm), in force until Jan 3, 2027, were checked through a page summary and say the same on these points |
 
 All BI codes are the same two coaches: **count them as one source** (Langridge speaks only in
-BI-R). The same goes for PS1-PS3, and for AY and AY2.
+BI-R). The same goes for PS1-PS8, for BF and BF3, and for AY-AY6 with MB: AY4-AY6 are mostly Mathias
+Boe's advice, and MB is his own channel.
 
 BI and K20 are **not independent** on power: BI says its information comes largely from
 Loughborough University studies, which its presenters took part in, and links K20. Count them as
@@ -250,9 +275,10 @@ and the words do not say it.
 ## How to read the doubles entries
 
 "Status" says what a measure would need today:
-- **Positions now:** tracked feet are enough.
-- **Needs reliable hits:** also needs the right hit times and hitters. In one check judged by Claude,
-  21 of 48 near-side hits looked false or the partner's, so these wait for the hand-checked hits.
+- **Positions now:** tracked feet are enough, once the dead time inside rally windows is left out
+  (`stages/active_play.py`, its hand check pending).
+- **Needs reliable hits:** also needs the right hit times and hitters. In the user's hand check on match 8
+  (Dec 23), 2 of 20 near-side hits were right, so these can't be used on that recording.
 - **Needs pose** or **not measurable.**
 
 The shuttle's side and depth at an opponent's hit come from the far player's position, which is
@@ -506,6 +532,271 @@ just played and is never a habit. Many rallies need none.
   straight (BWF1 p. 178-179; BI-M 05:09 agrees on the man).
 - Sources: BWF1 p. 158, 169, 178, 179. AY2 00:00-00:38. BWF2 p. 65.
 
+## Doubles: serve, return and third shot
+
+The third shot is the serving side's first shot after the return. **This topic fits positions best:** before a
+serve all four players stand still, and `stages/setups.py` finds that moment (32 of 33 rallies on match 8
+game 3). Three limits apply to every entry here:
+- **Who served is not solved** ([REVIEW.md](REVIEW.md)). Where a measure needs it, use games with hand serve
+  labels (match 8 games 1 and 3) until it is. In level doubles both pairs should stand almost the same way, so
+  much of SR1 and SR2 can be read without knowing.
+- The still moment is not the serve itself. It can end just before or just after it, so "after the serve" from
+  positions is approximate.
+- Set-ups are only found with both front players from 0.5 m in front of to 2.5 m behind the short service line,
+  so a receiver standing deeper than that is missed.
+
+No coach here gives a distance in level doubles. BL's distances are averages of professionals: they show what
+the words mean and are **not targets**.
+
+Laws: the server and receiver stand inside diagonally opposite service courts, not on the lines, with part of
+both feet on the floor until the serve is struck. Their partners may stand anywhere on their own side, if they
+don't block the opponents' view. An even score on the serving side means a serve from the right court, an odd
+score from the left (LAW 9.1, 9.5, 11.1).
+
+| # | Principle | Coaching sources | Status |
+|---|---|---|---|
+| SR1 | Server close to the T, partner central behind in midcourt | BWF1, BI, PS, JD | Positions now (mixed: also who served) |
+| SR2 | Receiver as far up as their flick return allows; partner central, not off to one side | Receiver: BI, AY, PS, JD. Partner: BI, PS, JD | Positions now (receiver: also who served) |
+| SR3 | After a low serve the server stays in and the partner covers behind | BWF1, JD, BI, AY, FB, MD | Rough version from positions once the server is known; full version needs reliable hits |
+| SR4 | After a flick the server drops back to a side, less far the better the flick | BWF1, BI, JD | Needs reliable hits |
+| SR5 | After the return the receiver covers the likeliest reply, the partner the rest | BWF1, JD, BF, AY, PS; BI has an exception | Needs reliable hits |
+| SR6 | Receiver flicked: the partner takes the front if the return goes down | BI, JD | Needs reliable hits |
+| SR7 | Third shot: past the server it is the partner's; keep it down | Who: PS, JD, BWF1, MD, KC. Down: FB, AY, JD | Needs reliable hits |
+
+### SR1 Where the server and partner stand
+- Principle: the server stands close to the short service line and the T. The partner stands behind, central in
+  midcourt, able to go forward to either side and back for a lift.
+- Applies to: level doubles, and mixed when the woman serves; before a low or a flick serve. The flick
+  should start like the low serve (JD p. 42), and no source gives a different starting place for it.
+- Maps to: new measure (serve stance).
+- Better means: the partner near the centre line, neither at the back nor close behind the server. No coach
+  gives a distance.
+- Does not apply: BI (01:02-01:21) moves the partner half a step over for a weak backhand side or a tall server.
+  PS (PS4 00:32-01:01) lets a slower player stand further back, since going forward is easier than going back.
+  PS4 (02:15-03:13) also likes to serve from a little off the T for new angles, at the price of a longer way to
+  the net.
+- Usual club fault: serving from out by the tramline (BI-SV 00:47; JD p. 106-107 finds it risky but says it
+  works in club games because receivers have not practised the answer).
+- **Sources differ on depth:** the coaches say midcourt; GBC (p. 1), a club guide, puts both partners near the
+  back. BL supports midcourt.
+- Professionals only (BL 00:31-00:41, 01:38-01:48): men's servers about 2.4 m from the net; partner about 4.3 m
+  from it, just across the centre line, and 4.6 m in women's doubles.
+- How we could measure it: at each set-up, for the back player of each pair, the distance from the net and from
+  the centre line. Compare partners, or early with late.
+- Status: positions now. The half steps coaches talk about are close to the far pair's error, so start with the
+  near pair.
+- Why it matters: from the middle you reach a push to either side while the shuttle is still high.
+- Drills: a game of low serves only, with the receiver changing their stance and the server choosing the target
+  to suit (BWF1 p. 148 and 159).
+- Men's, women's, mixed: BWF1 gives the same places for men's and women's. In mixed:
+  - Woman serves: the man stands centrally (BWF1 p. 171).
+  - Man serves: the woman stands in front near the T and he serves from further back. BI-MX (02:51-03:10) gives
+    the only distance a coach recommends here: his front foot no more than two racket lengths behind the short
+    service line. She should not be right at the net (BI-MX 01:49-02:01). The club fault is a man who serves from
+    the line and still wants her in front of him (PS7 02:46-03:26, BI-MX 02:42).
+  - **Her side when he serves from the left court is disputed.** BWF1 (p. 170) allows either. JD (p. 120) keeps
+    her on his non-racket side in both courts. PS (PS6 03:03-05:16) wants her across from him, on the right, and
+    calls the other habit a fault. BI (BI-MX 01:15-01:49) says across is most common, with no right or wrong. No tip.
+- Sources: BWF1 p. 148, 159, 170, 171. BI-SV 00:32-01:21. PS4 00:32-03:31. JD p. 41, 93, 120.
+
+### SR2 Where the receiver and partner stand
+- Principle: the receiver stands as close to the short service line as they can while still getting a flick back.
+  The partner stands near the centre line behind them, ready for either side.
+- Applies to: all doubles; receiving.
+- Maps to: new measure (receiving stance).
+- Better means: **no fixed direction for the distance.** Closer is better only while flicks are still returned
+  well. For the partner: nearer the centre line than the sideline.
+- Does not apply: JD (p. 104-105) moved an international player back from the line because flicks kept catching
+  her and she rarely attacked the low serve anyway. BI-FR (04:51-05:00) says the same if you lack explosive power.
+  Partners may also shift on purpose for a planned return (AY6 06:26-07:26).
+- Usual club fault: the partner parked out on their own side, where a reply to the other side is a long way off
+  (PS4 03:40-04:40). The receiver covering one side so much that the other, or the flick, is open (PS4
+  05:41-06:51, PS5 01:08-02:12). Standing further back than needed: BI-RB (00:43) says many are surprised how
+  close they can stand.
+- **Partner's depth differs:** JD says midcourt and BI the middle of the court, not too far back. AY6 (06:26-06:43)
+  calls a place close to the back court the classic one in men's doubles.
+- **Emphasis differs:** BI and AY push players forward; JD and PS warn that not everyone can use that position.
+  All tie it to the flick.
+- Professionals only (BL 00:41): the receiver about 2.6 m from the net in men's doubles, a metre from the centre line.
+- Side to side: JD (p. 99) says to halve the angle of the possible serves. PS (PS5, PS4 07:03-08:27) draws a line
+  from the server to the far back corner and stands a right-hander just left of it in one court, and on it or
+  just right of it in the other. The words don't say which court is which (see To check in the picture).
+- How we could measure it: at each set-up, the front player's distance behind the short service line and the
+  partner's distance from the centre line. To judge a receiver's distance, compare it with what happens when
+  they are flicked, which needs hits. Without that, only report it.
+- Status: positions now for the partner. The receiver's distance also needs to know who served.
+- Why it matters: taking the serve early lets you hit down; a partner in the middle can take the reply on either side.
+- Drills: serves mixed low and flick; kill the low one, smash the flick, from both courts (JD p. 194). BWF1's
+  version for singles starts the receiver a little further forward (p. 141).
+- Men's, women's, mixed: women usually stand further back than men (JD p. 101 and 103). In mixed, the man is
+  central when the woman receives (BWF1 p. 172). When the man receives, the woman usually stands beside him
+  (BWF1 p. 173); JD (p. 122) puts her close to the T, or behind him if he wants to attack the serve.
+- Not from positions: which foot carries the weight. **Sources disagree** (BI-FR 01:01-01:16 mostly the front,
+  AY4 02:04-02:21 mostly the back), so no advice on it.
+- Sources: receiver BI-RS 00:30-00:39, BI-RB 00:38-00:51; AY3 01:44-02:21; JD p. 99-105; PS4 06:51-07:31.
+  Partner BI-RS 00:54-01:09; PS4 03:49-05:41 (captions partly garbled); JD p. 41.
+
+### SR3 After a low serve: the server stays in, the partner covers behind
+- Principle: the server moves in to threaten a net reply and picks one side to cut off. The partner takes the
+  other side and everything that gets past, in midcourt and at the back.
+- Applies to: all doubles; serving side, low serve.
+- Maps to: new measure; D1.
+- Better means: the server does not drift back, and the two do not end up on the same side.
+- Does not apply: when the receiver lifts. Then the server drops to the front player's place behind the T (JD
+  p. 42) and the partner attacks (R1). When the server serves wide without the speed to follow, the partner
+  takes the straight side and the server the cross-court one (BI-SV 04:56-05:15).
+- Usual club fault: serving, then standing still with the racket down (MD 00:12-00:24 and 02:31-02:41, AY5
+  15:33-15:43). Trying to cover everything, like a singles player (BF3 06:08-06:37, about returners). Both
+  looking for the same reply because nobody said where the serve was going (BI-SV 01:30-01:45, FB 01:27-01:44).
+- Professionals only (BL 01:02-01:25): by the time the receiver hit, under 4% of men's servers had gone back more
+  than 30 cm and 40% had come in that far.
+- How we could measure it: the server's distance from the net at the end of the set-up and about when the
+  return is hit. Coming in or holding is good; a steady drift back after low serves is the fault. Flicks must be
+  left out first, for example by the receiver running back (our idea, untested).
+- Status: rough version from positions once the server is known (hand labels). Who covered which side needs
+  reliable hits.
+- Why it matters: with the server in, a net return gets punished, so the receiver has to lift or take a risk.
+- Drills: serve low, the partner drops it back over the net, and the server steps in to kill it (AY5
+  14:52-15:16). Low serves only, with two points if the serving side wins with its third shot (BWF1 p. 149 and 160).
+- Men's, women's, mixed: same in level doubles. In mixed, the woman takes the net and what she can cut off in
+  midcourt, whoever serves. The man takes the rest, so when he serves he must get back to a base behind her
+  (BWF1 p. 170-171, BI-MX 04:57-05:25, PS7 04:55-05:11).
+- Sources: BWF1 p. 149, 160, 170-171. JD p. 41-42. BI-SV 02:00-03:53. AY5 02:16-03:05 and 14:52-15:43. FB
+  00:51-02:41. MD 00:24-00:57 and 06:07-06:46. GBC p. 2 has the club motto "serve short, stay short".
+
+### SR4 After a flick serve: the server drops back, less far the better the flick
+- Principle: after a flick the serving pair gets ready to defend or counter-attack. Off a wide flick the server
+  goes back on the side they served from and takes the cross-court reply; the partner takes the straight one,
+  which arrives sooner and is likelier. If the receiver is late and off balance, stay further up.
+- Applies to: all doubles; serving side, flick or high serve.
+- Maps to: D1, D3; new measure.
+- Better means: side by side when the receiver is on balance, and both standing still by the time they hit.
+- Does not apply: flicks to the middle. Served from the right court to a right-hander (or left to left), BI-SV
+  (07:23-07:52) sends the server to the *other* side, still high up, and the partner cross-court, because the
+  natural reply goes cross-court. JD (p. 97) instead has the server wait, as most replies come to their side.
+  Coach view only; no tip.
+- Usual club fault: still moving backwards when the opponent hits (BI-SV 06:43-06:57). A flat or short flick,
+  which leaves no time to get set (AY5 12:34-13:06). Flicking too rarely, which AY5
+  (11:14-12:07) says even of top players.
+- How we could measure it: after a flick, the pair's formation, depth and movement at the receiver's hit.
+- Status: needs reliable hits, and a way to tell a flick from a low serve.
+- Why it matters: the flick can win the attack, but the first reply may be a smash.
+- Drills: a game with more flicks than usual and bonus points for rallies won with one (BWF1 p. 152 and 163).
+- Men's, women's, mixed: BWF1 says the server can stay nearer the net after a flick that clearly deceived the
+  receiver in women's (p. 152) and mixed (p. 174); its men's page does not say it. In mixed, when the man
+  flicks, the woman covers cross-court, the longer way, so she has time and stays nearer the net (BWF1 p. 174, JD
+  p. 124, BI-MX 06:10-06:25).
+- Sources: BWF1 p. 152, 153, 163, 174. BI-SV 05:54-06:57. JD p. 42 (withdraw to midcourt or the edge of the
+  front court, depending on the reply you expect), 97, 124. GBC p. 3 (high serve: side by side).
+
+### SR5 After the return of a low serve: who follows in, who covers
+- Principle: move to where the reply to your own return will most likely go, and let your partner take the rest.
+  - Net return: the receiver stays in to kill a net reply; the partner is ready for the lift.
+  - Straight push to midcourt or the back: the receiver looks to cut off the straight reply; the partner covers
+    the other side and behind.
+  - At the body or down the middle: the receiver covers one side and the partner the other (BI, AY). BWF1 (p. 151
+    and 162) wants the receiver ready for both sides.
+  - A poor or lifted return: both go side by side.
+- Applies to: all doubles; receiving side.
+- Maps to: D1; new measure.
+- Better means: the two take different places, chosen by where the return went.
+- Does not apply: **BI teaches the reverse as a planned move.** After a straight return down the tramline the
+  receiver crosses over and the partner comes round for the straight reply (BI-RS 01:09-01:44), best when that
+  puts the shuttle on the partner's forehand (02:09-02:27). So a receiver who crosses is not at fault if the
+  partner fills in.
+- Usual club fault: the partner waits in the standard place whatever the return was, or doesn't know what is
+  coming (AY6 04:12-05:24). Lifting every serve (BI-RB 00:09). A push that goes too long, so the opponent steps in
+  and hits it flat or down (PS8 06:28-07:08).
+- What to leave open: the cross-court lift or clear, the slowest and least dangerous reply (BF3 06:37-06:50).
+- How we could measure it: at the third shot, are the receiver and partner on different sides or at different
+  depths, and is the receiver nearer the net than at the serve?
+- Status: needs reliable hits, for the return's direction and the moment of the third shot.
+- Why it matters: the replies to a good low return are few, so two players in the right places can cover them.
+- Drills: low serves only, with two points if the receiving side wins with the fourth shot; or stop each rally after
+  five shots and give the point to the pair on the attack (BWF1 p. 150-151 and 161-162). Play only the first
+  six to eight shots, with the receiver saying the return aloud first (AY6 02:31-03:30).
+- Men's, women's, mixed: same in level doubles. In mixed, a woman returning stays and takes the net (BWF1 p. 172,
+  JK 01:08-01:20). A man returning mostly pushes to midcourt or the back, then moves back while she takes the
+  front, and stays in only when the return has caused real trouble (BWF1 p. 173; JK 01:46-02:40 always moves him
+  back; BI-MX 09:41-10:10 says agree on it first).
+- Sources: BWF1 p. 150-151, 161-162, 172-173. JD p. 92 and 102. BF3 04:04-06:08. AY6 06:43-08:27. PS8 03:48-04:50. BI-RS
+  02:52-03:21, 04:05-04:37, 05:53-06:18.
+
+### SR6 When the receiver is flicked: the partner takes the front
+- Principle: if the receiver can hit down, the partner goes to the front to finish what comes up. If the receiver
+  is late, clear high and both go side by side.
+- Applies to: all doubles; receiving side, flick or high serve.
+- Maps to: D1, D3; R1.
+- Better means: the partner is on the way to the front as the receiver hits down, not waiting to see the reply.
+- Does not apply: after a clear (R6).
+- Usual club fault: the partner stays back or steps sideways and leaves the front empty (GBC p. 3; also in R1).
+  Being unwilling to clear when late, and playing a weak smash or slow drop that the server is waiting for
+  (BI-FR 05:44-06:06, JD p. 103-104).
+- How we could measure it: after a flick, the partner's distance from the net when the receiver hits and at the
+  next shot.
+- Status: needs reliable hits and the shot's direction. A rough version, "one goes back, the other comes in",
+  can be seen from positions, but not whether it was the right choice.
+- Why it matters: the receiver is landing far back, so only the partner is ready for a short reply (GBC p. 3).
+- Drills: a game with more flicks than usual, bonus points for either side (BWF1 p. 153 and 164).
+- Men's, women's, mixed: same idea in level doubles. In mixed, a woman who is flicked should hit steeply and
+  straight, then run in (JD p. 124-125); BI-MX (11:13-11:44) wants placement before power.
+- Sources: BI-FR 07:40-07:53 (the partner is at the net for the finish). JD p. 103 (caption of plate 32: the
+  partner accelerates forward to become the front player) and 104. **Thin:** both mention it in passing.
+
+### SR7 The third shot: who takes it, and keep it down
+- Principle: the server takes what they can reach in front; a shuttle pushed past them belongs to the partner, who
+  steps forward to meet it. Whoever plays it tries to make the opponents hit up, and lifts only if they have to.
+- Applies to: all doubles; serving side, after a low serve.
+- Maps to: new measure; R6 and F1 follow if you lift.
+- Better means: one player goes, the other covers; the shuttle is met early and sent back low.
+- Does not apply: under real pressure. Then a high lift is right, and both go side by side (PS4 02:03-02:15, JD p. 43-44).
+- Usual club fault: both go for the push between them, or both leave it. PS8 (02:33-03:09) calls that area "divorce
+  territory" in mixed.
+- **What to expect depends on the level.** At club level PS8 (01:07-01:44) sees mostly high lifts to the backhand
+  corner. BI-SV (02:04-02:29) sees intermediate players push to a corner, often cross-court. Professionals
+  mostly play to the net (65% in men's doubles) or push (29%), and hardly ever lift (BL 01:14-01:25, 02:01, 02:42).
+- Professionals only (BL 02:01-02:20): depth decided who took a push, not side. Up to half a metre behind the
+  server he took about nine in ten; more than a metre behind, his partner took 96%.
+- Professionals only (BL 03:26-03:49): men who lifted the third shot won 34% of those rallies, against about 46%
+  after a net shot, push or drive. BL itself says this is not proof, as a lift is often forced.
+- How we could measure it: who hit the third shot, how far behind the server it was met, and whether it was lifted.
+- Status: needs reliable hits.
+- Why it matters: a third shot that stays low keeps your front-and-back shape; a lift gives the attack away.
+- Drills: the server's partner blocks a push straight and short, or lifts it over a receiver who follows in, then
+  plays on for six to eight shots (MB 00:20-00:42 and 07:53-08:09). BWF1's two-point game from SR3.
+- Men's, women's, mixed: same in level doubles. In mixed the woman takes net replies and slower pushes in front;
+  one hit fast past her is the man's (PS7 04:41-05:11, PS6 01:22-02:06).
+- Sources: who takes it: PS8 03:23-03:48, JD p. 43 (the front player lets a fast one go by for the rear player),
+  BWF1 p. 149 and 160, MD 06:26-06:46, KC 01:10-01:47 (rallies in general). Keep it down: FB 02:50-03:36, MB
+  01:18-01:43, JD p. 44 (low return first, then a push).
+
+## Attack or defence from positions alone
+
+Hit times on our main recording are not usable (2 of 20 near hits right in a hand check, Dec 23), so this asks what
+the four players' places say by themselves. **Nothing here is built or tested.**
+
+| Cue | What a source says | Our inference, untested | When it misleads |
+|---|---|---|---|
+| Our own shape | Front and back attacks, side by side defends (BWF1 p. 148, GBC p. 1, JD p. 50 and 53) | Front-back held for a while suggests we attack | Serve and return, net exchanges (JD p. 91), flat exchanges (R7), mixed pairs, who go front-back whenever they can (JD p. 126), and a pair in the wrong shape |
+| The opponents' shape | Attackers face a pair set side by side, and defenders a front-back pair (JD p. 50 and 53) | The two shapes together say more than one: us front-back and them side by side means we attack | The same, and changes of shape, which lag behind the shot |
+| Both pairs front-back | Neutral: serve and return, or a net exchange (JD p. 41 and 91) | Count as neutral | One pair late to get side by side |
+| Both pairs side by side | Flat exchange, often neutral (JD p. 51-52; R7) | Count as neutral | Both changing at once |
+| Our own depth | Defenders step up when their lift puts the attacker under pressure and go back when it is short (F3; JD p. 55-56) | While side by side, the depth may show how dangerous the attack is | Habit: some pairs always defend deep |
+| The opponents' depth | An attack is weaker from further back (JD p. 48; BI-R 02:13). The shuttle's height and distance from the net decide who attacks (BWF1 p. 132) | One opponent deep and the other in front, with us side by side: we lifted and they attack | Positions don't show height: a deep player may be clearing |
+
+BL's professionals fit this: after a net return the receiving pair was front-back 78% of the time, after a lifted one
+side by side 88% (03:49-04:01). That is evidence that shape follows the shot at that level, not at club level.
+
+What follows, all our inference:
+- Three states are realistic: **attack** (us front-back, them side by side), **defence** (the reverse) and **unclear**
+  (anything else). Expect a large unclear share and report it.
+- **Do not judge D1 with this.** If our shape decides that we are attacking, "front-back when attacking" is true by
+  definition. To judge our own shape, use only the opponents' shape and depth.
+- It can say how long a pair spent in each state and support F1 (moving together while defending). It cannot say
+  why the state changed, or who hit.
+- Before use: compare it with phases marked by hand on a few rallies, near and far apart, and leave out the dead
+  time inside rally windows. GBC (p. 4) also warns that hitting down weakly is not attacking.
+
 ## Movement
 
 ### Take it early
@@ -547,21 +838,25 @@ just played and is never a habit. Many rallies need none.
 ## Candidate new measures
 
 Ranked by how many independent coaching sources stress them and how soon we could measure them.
-Pose and hits are both still being checked, so only the first is possible today.
+Pose and hits are both still being checked, so only ranks 1-3 are possible today, and rank 3 needs a check first.
 
 | Rank | Measure | Entry | Sources | Status |
 |---|---|---|---|---|
 | 1 | **Defenders move sideways together** while side by side | F1 | 3 | Positions now |
-| 2 | **Attack by shot direction**, clears counted as defence. Corrects D1 and D3 | What counts as attacking | 3 for the shape after a lift; clears: 1 club guide | Needs reliable hits |
-| 3 | **Pair shift and slant** at the opponents' hit: towards the shuttle, cross-court defender further forward | F1, F2 | Shift: 3. Further forward: 2, PS close | Needs reliable hits |
-| 4 | **Front player's place** in attack: distance from the net, shuttle's side | R1 | 3 | Needs reliable hits |
-| 5 | **Formation at the opponents' hit** after our lift or clear, in place of D3's seconds | R6 | 3 | Needs reliable hits |
-| 6 | **Going in after a block**, partner taking the rear | R5 | 4 | Needs reliable hits; few events |
-| 7 | **Following a smash in** after a short lift | R2 | 4 | Needs reliable hits; few events |
-| 8 | **Defence depth** after deep and short lifts | F3 | 3 | Needs reliable hits |
-| 9 | **Smash heights**: reach (S2), racket elbow (S11), free arm (S1) | S1, S2, S11 | 2 or more each | Needs pose error first |
-| 10 | **Smash depth** | S3 | 1 on depth | Needs reliable hits; few smashes |
-| 11 | **Split-step timing** (already N2) | Split step | 1 | Needs pose |
+| 2 | **Places at the serve**: the back partner's depth and distance from the centre line, and the front player's distance behind the short service line | SR1, SR2 | Server's partner: 4. Receiver's partner: 3. Receiver: 4, no fixed direction | Positions now, near pair first. The receiver's distance also needs who served |
+| 3 | **Attack, defence or unclear from both pairs' shapes** | Attack or defence from positions alone | 3 for each shape (one a club guide); the rule is ours | Positions now, but check against hand-marked phases first |
+| 4 | **Attack by shot direction**, clears counted as defence. Corrects D1 and D3 | What counts as attacking | 3 for the shape after a lift; clears: 1 club guide | Needs reliable hits |
+| 5 | **Pair shift and slant** at the opponents' hit: towards the shuttle, cross-court defender further forward | F1, F2 | Shift: 3. Further forward: 2, PS close | Needs reliable hits |
+| 6 | **Front player's place** in attack: distance from the net, shuttle's side | R1 | 3 | Needs reliable hits |
+| 7 | **Formation at the opponents' hit** after our lift or clear, in place of D3's seconds | R6 | 3 | Needs reliable hits |
+| 8 | **Going in after a block**, partner taking the rear | R5 | 4 | Needs reliable hits; few events |
+| 9 | **Following a smash in** after a short lift | R2 | 4 | Needs reliable hits; few events |
+| 10 | **Server stays in** after a low serve | SR3 | 6 | Rough version from positions once the server is known; else needs reliable hits |
+| 11 | **Receiver and partner split** after the return, and who takes the third shot | SR5, SR7 | 5 each | Needs reliable hits |
+| 12 | **Defence depth** after deep and short lifts | F3 | 3 | Needs reliable hits |
+| 13 | **Smash heights**: reach (S2), racket elbow (S11), free arm (S1) | S1, S2, S11 | 2 or more each | Needs pose error first |
+| 14 | **Smash depth** | S3 | 1 on depth | Needs reliable hits; few smashes |
+| 15 | **Split-step timing** (already N2) | Split step | 1 | Needs pose |
 
 ## Unread or unusable sources
 
@@ -569,9 +864,19 @@ Pose and hits are both still being checked, so only the first is possible today.
   publisher's page refused access. BI quotes a best contact point slightly off the string centre
   (07:09), but it can't be measured from our video.
 - BI's jump smash and drop shot videos: mentioned in the tutorial, not read.
-- The Badminton Bible (badmintonbible.com), doubles section: **blocked by the company web filter**, so
-  not read. It looks like the most detailed written source on defence angles and lift direction.
-- *Winning Badminton Doubles*, Jake Downey (worldbadminton.com): the download returned nothing.
+- The Badminton Bible (badmintonbible.com), doubles section and serve and return pages: **blocked by the
+  company web filter**, so not read. It looks like the most detailed written source on defence angles and lift
+  direction.
+- *Winning Badminton Doubles*, Jake Downey: now readable, see JD. Chapters 1, 5 and 8 and most of the
+  practices are not used yet.
+- YouTube refused the subtitles (too many requests), so not read: Jacobs Badminton, *4 positions all players
+  must learn* (06tQXbHbXhA); The Badminton Zone, *Dominate the 3rd shot in doubles* (wdL4jWSEkNI).
+- BWF's own Level 1 video on level doubles serve and return: not found by search. The mixed one (oWXB1-SSVEM)
+  was read and repeats BWF1.
+- Paul Stewart's forum answers on return of serve and on flick serves: the pages are gone (404).
+- tipolab.org, the page behind BL's numbers: access refused, so its method was not read.
+- Read but not used: Badminton Famly's third shot video (cXJL3yjsH-A, strokes only), Coach Kennie on doubles
+  positions (701uhoUY5fY, captions garbled where it matters), JAHO Badminton on doubles mistakes (TpLl14Jz5cs).
 - Paul Stewart's parts 2 and 3 on level doubles: members only.
 - badmintonfanatiker.com and an ST Badminton Academy page: found, not used; no recognised coach named.
 
@@ -584,14 +889,30 @@ BI's video could not be downloaded, so someone needs to look at two moments:
 | [02:09-02:35](https://www.youtube.com/watch?v=H7kpZ9inc10&t=129s) | How high is the free arm in the good position, against the "tucked up" fault? (S1) |
 | [07:00-07:10](https://www.youtube.com/watch?v=H7kpZ9inc10&t=420s) | How bent is the arm at contact? (S5) |
 
+For the serve and return, the coaches point at places the words leave out:
+
+| Time | Question |
+|---|---|
+| [BI-SV 00:52-01:02](https://www.youtube.com/watch?v=zFV-2kfG4D4&t=52s) | How far behind the server does the partner stand? (SR1) |
+| [BI-MX 01:57-02:01](https://www.youtube.com/watch?v=veXUOLpN2IY&t=117s) and [03:10-03:20](https://www.youtube.com/watch?v=veXUOLpN2IY&t=190s) | Where do the woman and the man stand when he serves? (SR1) |
+| [PS5 02:23-07:09](https://www.youtube.com/watch?v=GbsctMMyXzU&t=143s) | Which court goes with "left of the line" and which with "on the line"? (SR2) |
+| [PS4 04:40-05:14](https://www.youtube.com/watch?v=vkbCc7mnmRY&t=280s) | Where does the receiver's partner end up? The captions are garbled here (SR2) |
+| JD, PDF p. 41 (plate 7) and p. 93 (fig. 104) | The starting places of all four players (SR1, SR2) |
+
 ## Still needed
 
 - The pose error for S1, S2 and S11, then pass marks from our own players' strokes.
 - Hand-checked hits, before any measure marked "needs reliable hits".
-- A second coaching source on lift direction in level doubles (F4), and one on who takes which side after a
-  lift (R6).
+- A second coaching source on lift direction in level doubles (F4).
+- Who takes which side after a lift (R6) now has a coaching source, not yet worked into that entry: JD (p. 46)
+  has the front player drop straight back on the side they are on and the rear player move to the other. JD
+  (p. 53) also gives a second source for both defenders being equally far from the attacker (F2).
+- Who served, from something better than hand labels, before SR3 or the receiver's part of SR2 can run on
+  every game.
+- Phases marked by hand on a few rallies, to test the shape rule in Attack or defence from positions alone.
+- A second full source on what the receiver's partner does after a flick (SR6).
 - Pictures for the front player's place (R1) and the defenders' slant (F2): the coaches show them on
   court, and only the words were read.
 - Women's doubles from a women's doubles coach. Apart from BWF1, the level doubles sources speak about
   men's doubles or don't separate the two.
-- Topics still to cover: recovery after each shot type, serve, return and third shot, and footwork timing.
+- Topics still to cover: recovery after each shot type, and footwork timing.
