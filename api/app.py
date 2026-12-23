@@ -618,6 +618,130 @@ def save_labels(match_id: str, body: LabelsIn) -> dict:
     return {"rallies": len(rallies), "strokes": sum(len(r["strokes"]) for r in rallies)}
 
 
+# ---------------------------------------------------------------------------------------
+# Hit checks: the user says who hit, for the hits of `cli hit-sample`. The page is blind:
+# no response may carry the pipeline's hitter, contact class or where an item came from.
+
+HIT_BEFORE_S, HIT_AFTER_S = 1.2, 0.9  # the clip round a hit (cv/stages/hit_checks.py)
+_HIT_LOCK = threading.Lock()  # hit_checks.json is read, changed and written back
+_CLIP_LOCKS: dict[Path, threading.Lock] = {}  # one cut per clip at a time
+
+
+class HitCheckIn(BaseModel):
+    who: str  # A, B, opponent, none or unsure
+    overhead: str | None = None  # yes, no or unsure; only with A or B
+
+
+def _hit_sample(rid: str) -> tuple[Path, list[dict]]:
+    if "." in rid:  # a recording, not one of its games or matches
+        raise HTTPException(404, "no such recording")
+    d = folder(rid)
+    p = d / "hit_sample.json"
+    if not p.exists():
+        raise HTTPException(404, "no sample yet: run `cli hit-sample` on this recording")
+    return d, json.loads(p.read_text(encoding="utf-8"))["items"]
+
+
+def _hit_item(rid: str, item_id: str) -> tuple[Path, dict]:
+    d, items = _hit_sample(rid)
+    item = next((it for it in items if it["id"] == item_id), None)
+    if item is None:
+        raise HTTPException(404, "no such hit")
+    return d, item
+
+
+def _hit_labels(d: Path) -> dict:
+    p = d / "hit_checks.json"
+    return json.loads(p.read_text(encoding="utf-8"))["labels"] if p.exists() else {}
+
+
+@app.get("/hits", response_class=HTMLResponse)
+def hits_page() -> str:
+    """Hand check of who hit (opened as /hits?rec=<rid>)."""
+    return (HERE / "static" / "hits.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/recordings/{rid}/hit-checks")
+def hit_checks(rid: str) -> dict:
+    d, items = _hit_sample(rid)
+    labels = _hit_labels(d)
+    out = []
+    for it in items:
+        label = labels.get(it["id"])
+        out.append({
+            "id": it["id"],
+            "mark_s": round(min(it["t"], HIT_BEFORE_S), 3),
+            "players": {letter: p["boxes"] for letter, p in it["players"].items()},
+            "label": label and {"who": label["who"], "overhead": label["overhead"]}})
+    return {"items": out, "done": sum(x["label"] is not None for x in out), "total": len(out)}
+
+
+def _cut_clip(video: Path, t: float, out: Path) -> None:
+    start = max(0.0, t - HIT_BEFORE_S)
+    seek = max(0.0, start - 0.001)  # a seek a hair past a frame's time would drop that frame
+    tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp.mp4")
+    # -seek_timestamp: times are frame timestamps, as in cv/. -display_rotation 0: the
+    # boxes are on unrotated frames. -bf 0: no B-frame delay to shift the clip's clock.
+    cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-display_rotation", "0",
+           "-seek_timestamp", "1", "-ss", f"{seek:.6f}", "-i", str(video),
+           "-t", f"{t + HIT_AFTER_S - seek:.4f}", "-map", "0:v:0", "-an",
+           "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast",
+           "-crf", "20", "-pix_fmt", "yuv420p", "-g", "10", "-bf", "0",
+           "-movflags", "+faststart", str(tmp)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, check=False, timeout=120)
+        if r.returncode != 0:
+            raise HTTPException(500, "ffmpeg could not cut the clip")
+        os.replace(tmp, out)
+    except FileNotFoundError:
+        raise HTTPException(500, "ffmpeg is not installed") from None
+    except subprocess.TimeoutExpired:
+        raise HTTPException(500, "ffmpeg took too long to cut the clip") from None
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+@app.get("/api/recordings/{rid}/hit-checks/{item_id}/clip.mp4")
+def hit_clip(rid: str, item_id: str) -> FileResponse:
+    d, item = _hit_item(rid, item_id)
+    out = d / "hit_check_clips" / f"{item['id']}.mp4"
+    with _CLIP_LOCKS.setdefault(out, threading.Lock()):
+        if not out.exists():
+            video = video_of(folder(f"{rid}.g{int(item['game'])}"))
+            out.parent.mkdir(exist_ok=True)
+            _cut_clip(video, item["t"], out)
+    return FileResponse(out, media_type="video/mp4")
+
+
+@app.post("/api/recordings/{rid}/hit-checks/{item_id}")
+def save_hit_check(rid: str, item_id: str, body: HitCheckIn) -> dict:
+    d, item = _hit_item(rid, item_id)
+    if body.who not in ("A", "B", "opponent", "none", "unsure"):
+        raise HTTPException(400, "who is A, B, opponent, none or unsure")
+    if body.who in ("A", "B"):
+        if body.who not in item["players"]:
+            raise HTTPException(400, f"this hit has no player {body.who}")
+        if body.overhead not in ("yes", "no", "unsure"):
+            raise HTTPException(400, "overhead is yes, no or unsure")
+    elif body.overhead is not None:
+        raise HTTPException(400, "overhead is only asked about player A or B")
+    with _HIT_LOCK:
+        labels = _hit_labels(d)
+        labels[item_id] = {"who": body.who, "overhead": body.overhead, "saved": time.time()}
+        _write_atomic(d / "hit_checks.json", json.dumps({"labels": labels}, indent=1))
+    return {"ok": True}
+
+
+@app.delete("/api/recordings/{rid}/hit-checks/{item_id}")
+def delete_hit_check(rid: str, item_id: str) -> dict:
+    d, _ = _hit_item(rid, item_id)
+    with _HIT_LOCK:
+        labels = _hit_labels(d)
+        if labels.pop(item_id, None) is not None:
+            _write_atomic(d / "hit_checks.json", json.dumps({"labels": labels}, indent=1))
+    return {"ok": True}
+
+
 class CalibrationIn(BaseModel):
     t: float
     points: dict[str, tuple[float, float]]  # corner name -> (u, v) normalized 0..1

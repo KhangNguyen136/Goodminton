@@ -566,6 +566,66 @@ def strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
     typer.echo(f"wrote {out_dir / st.EVAL_FILE}")
 
 
+RecArg = Annotated[Path, typer.Argument(exists=True, file_okay=False,
+                                       help="Recording folder (api/data/<id>)")]
+
+
+@app.command("hit-sample")
+def hit_sample(
+    rec_dir: RecArg,
+    include: Annotated[Path | None, typer.Option(
+        exists=True, dir_okay=False,
+        help="Hits to check for sure: JSON list of {game, t, pid}")] = None,
+    overhead: Annotated[int, typer.Option(help="Random overhead hits")] = 26,
+    low: Annotated[int, typer.Option(help="Random low hits")] = 26,
+    side: Annotated[int, typer.Option(help="Random side hits")] = 0,
+    seed: int = 0,
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing sample")] = False,
+) -> None:
+    """Pick near-side hits to check by hand who hit (hit_sample.json), answered on the api's
+    /hits?rec=<id> page. Answers already given stay with their hits."""
+    from stages import hit_checks as hc
+
+    try:
+        data = hc.sample(rec_dir, include, overhead, low, side, seed, force)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    items = data["items"]
+    ai = sum(it["source"] == "ai" for it in items)
+    typer.echo(f"{len(items)} hits to check: {ai} from --include, {len(items) - ai} at random")
+    for c, n in data["population"].items():
+        typer.echo(f"  {c}: {sum(it['contact'] == c for it in items)} of {n}")
+    typer.echo(f"wrote {rec_dir / hc.SAMPLE_FILE}")
+
+
+@app.command("hit-checks-eval")
+def hit_checks_eval(rec_dir: RecArg) -> None:
+    """The hand checks vs the pipeline's hitter and the AI judgements
+    (hit_checks_eval.json)."""
+    from stages import hit_checks as hc
+
+    try:
+        r = hc.evaluate(rec_dir)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"{r['labelled']} of {r['items']} hits checked")
+    for name, t in [*r["classes"].items(), ("all", r["overall"])]:
+        line = ", ".join(f"{v} {t[v]}" for v in hc.VERDICTS)
+        if name != "all" and t["decided"]:
+            lo, hi = t["ci95"]
+            line += f"; right {t['share_right']:.0%} of decided (95% {lo:.0%} to {hi:.0%})"
+        typer.echo(f"  {name}: {line}")
+    w = r["weighted_share_right"]
+    typer.echo("  right, weighted by the hits per class: "
+               + ("n/a (a class has no decided answers)" if w is None else f"{w:.0%}"))
+    typer.echo("  overhead: " + ", ".join(f"{k} {v}" for k, v in r["overhead"].items()))
+    for name, table in (r["ai"] or {}).items():
+        typer.echo(f"  AI {name}: " + ", ".join(f"{k} {v}" for k, v in table.items()))
+    typer.echo(f"wrote {rec_dir / hc.EVAL_FILE}")
+
+
 @app.command()
 def analyze(
     video: VideoArg,

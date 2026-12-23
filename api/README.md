@@ -40,6 +40,26 @@ rally starts and touches per rally against the labels; `cli smashes` does the sa
 smashes when some hits are marked as smashes. The page does not show the
 pipeline's hits, so the labels stay independent.
 
+## Checking who hit
+
+A blind hand check of the pipeline's hitter on a recording with processed games. From
+`cv/`:
+
+```
+uv run python -m cli hit-sample ../api/data/<rid>    # picks the hits (hit_sample.json)
+# open http://localhost:8000/hits?rec=<rid> and answer
+uv run python -m cli hit-checks-eval ../api/data/<rid>
+```
+
+`hit-sample` takes 26 overhead and 26 low near-side hits at random (`--overhead`, `--low`,
+`--side`, `--seed`); `--include FILE` adds hits named as `{game, t, pid}` (for example
+`side_hits_ai.json`). It will not replace a sample without `--force`; answers stay with
+their hits. The page loops a short clip of each hit with the two near players boxed as A
+and B: 1 = A, 2 = B, 3 = an opponent, 0 = nobody, U = can't tell, then Y/N/U for an
+overhead stroke. Answers are saved one by one to `hit_checks.json`; the page resumes at the
+first open hit and never shows the pipeline's answer. Clips are cut with ffmpeg (6 or
+newer, on PATH) into `hit_check_clips/`.
+
 ## Recordings, games and matches
 
 Design and JSON shapes: docs/RECORDINGS.md. Every new upload or link is a *recording*
