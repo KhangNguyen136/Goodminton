@@ -71,6 +71,10 @@ uv run python -m cli label-serves VIDEO  # click who served from which court (se
 uv run python -m cli score-eval VIDEO    # stats vs serve_labels.json
 uv run python -m cli heatmap VIDEO       # where each player stood in rallies (heatmap.png)
 uv run python -m cli movement VIDEO      # player analysis A1: events + measures (movement.json)
+uv run python -m cli active-play VIDEO   # spans of real play from the near players' movement and
+                                         # stance, no hits needed (active_play.json; not used yet)
+uv run python -m cli play-sample REC_DIR # 60 random moments to check on the page /play?rec=<id>;
+                                         # then cli play-checks-eval REC_DIR
 uv run python -m cli smashes VIDEO       # every smash, average speed (vs labels if shot types)
 uv run python -m cli overlay VIDEO       # overlay.mp4 with trail, hits, panel, minimap
 uv run python -m cli run VIDEO           # everything after calibration, in order
@@ -242,7 +246,9 @@ when other courts' are in view), `stages/shuttle3d.py` (3D flight fits, in-play 
 camera's resolution), `score_rules.py` (BWF serve and game rules, best-path score
 search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/games.py`
 (games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video),
-`stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4).
+`stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4),
+`stages/active_play.py` (play or dead time without hits; weights frozen on games 1 and 3 of match 8),
+`stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand).
 Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
 wrapped up (Dec 9). Since Dec 10, hits, rallies and the score are frozen: work on them
 restarts only for a genuinely new approach. The candidates and the ideas ruled out are in
