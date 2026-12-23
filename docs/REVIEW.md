@@ -629,12 +629,32 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - **The racket arm must be told.** Game 1's P2 is left-handed; the higher wrist and the
     wrist that moves most both pick the wrong arm there. Nobody named = right-handed.
   - **Not ready for advice:** `contact_t` is the highest wrist, up to 0.37 s from the hit
-    time, and `elbow_deg` depends on it. Needs about 30 clicked contact frames. P4 and the
+    time, and `elbow_deg` depends on it. P4 and the
     D1 phase do not use the confirmed strokes yet.
   - **Click tool** (`cli label-strokes VIDEO`, then `cli strokes-eval VIDEO`,
     `stages/stroke_labels.py`): step to the contact frame, click the racket shoulder, elbow
     and wrist, or say it was no stroke. Blind to the pose. Label games 2 (`--left P2`), 3, 6
     and 8 of match 8: 55 hits, partners in different kit, not used for tuning the rule.
+  - **Stroke check scored on those 55 hits (Dec 23), labelled by Claude, not by hand.** The
+    click tool was too slow (the shuttle is often invisible in a single frame), so Claude
+    judged strips of consecutive frames, saved before opening the check's results
+    (`api/data/2b2dc186e95f/stroke_labels_ai.json`). AI labels, not ground truth; the hits
+    called "no stroke" were mostly seen in coarse strips only. 2 hits unclear, left out.
+    - Real or not: 47 of 53 right. All 18 real overhead strokes confirmed; 6 of 24
+      confirmed ones are not overhead: a serve, a lift, 3 flat shots, a player ducking.
+      Mostly the racket rising after a low contact, or an arm raised before the hit.
+    - Contact time: median 0.04 s off, worst 0.14 s (Claude's own times: about 0.02-0.03 s).
+    - Elbow angle: not usable. It changes by a median 48 degrees within 0.05 s of contact,
+      pose jitter included, so a better contact time alone may not be enough.
+    - Fresh games 4, 5 and 9, labelled the same way (54 hits, 7 unclear; racket hand read
+      off the picture in 5 and 9, where names swap): 45 of 47 right, all 18 real strokes
+      confirmed, 2 false. With the 53 above: 92 of 100, no real stroke missed, 8 of 44
+      confirmed ones false.
+    - **Tried and dropped: "the hand must come down 0.35 after its peak".** It removed 4 of
+      the 6 false ones it was made from, then lost 3 of 18 real strokes on the fresh games
+      and removed no false one. A window to +0.6 s does not help: some real strokes keep the
+      hand up, a lift comes down. The shuttle's height at the hit is too noisy as well (it
+      drops out or jumps to another shuttle near contact).
   - **Pose feet (A2), measured, not built in.** ViTPose ankles on a single frame, moved
     down 5% of the box height, against the feet clicks of near players: median / 90% game 1
     13 / 31 cm, game 3 12 / 24 cm. Today's smoothed tracker: 14 / 32 and 14 / 36 cm. On
