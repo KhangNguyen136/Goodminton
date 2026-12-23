@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rally or not?</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --warn: #b35c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  #stage { position: relative; border: 5px solid transparent; border-radius: 8px; background: #000; }
+  #stage.flash { border-color: #facc15; }
+  video { width: 100%; max-height: 68vh; display: block; }
+  #bar { position: relative; height: 12px; background: #eef0f3; border-radius: 6px; margin-top: 6px; }
+  #bar div { position: absolute; top: 0; height: 12px; width: 3px; }
+  #mark { background: #facc15; } #ph { background: var(--accent); }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+           background: #fff; cursor: pointer; }
+  button.sel { background: #e8f2ec; border-color: var(--accent); }
+  button:disabled { opacity: 0.4; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: #fff; }
+  #msg { font-weight: 600; min-height: 22px; }
+  #msg.err { color: var(--warn); }
+  #end { display: none; font-size: 18px; font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Rally or not?</h1>
+  <b id="count"></b>
+  <span class="muted">Answers are saved as you go. What the computer thinks is hidden on purpose.</span>
+  <span style="flex:1"></span>
+  <a href="/" class="muted">back to matches</a>
+</header>
+<main>
+  <div id="msg"></div>
+  <section class="card" id="end">Done: every clip is answered. Press <kbd>Backspace</kbd> to look back.</section>
+  <section class="card" id="work" hidden>
+    <div id="stage">
+      <video id="v" preload="auto" muted playsinline loop></video>
+    </div>
+    <div id="bar"><div id="mark"></div><div id="ph"></div></div>
+    <div class="row"><b>Is a rally being played at the flash?</b></div>
+    <div class="muted">Yes: from the moment the serve is struck until the shuttle lands or the
+      point is clearly over. No: walking, picking up or passing the shuttle back, waiting to
+      serve or receive.</div>
+    <div class="row">
+      <button data-play="yes"><kbd>Y</kbd> yes</button>
+      <button data-play="no"><kbd>N</kbd> no</button>
+      <button data-play="unsure"><kbd>U</kbd> can't tell</button>
+    </div>
+    <div class="row muted" id="saved"></div>
+    <div class="muted">
+      <kbd>Space</kbd> play/pause &nbsp; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp;
+      <kbd>[</kbd><kbd>]</kbd> slower/faster (<span id="rate">1x</span>) &nbsp;
+      <kbd>Backspace</kbd> previous clip
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const rec = new URLSearchParams(location.search).get("rec");
+const v = $("v");
+const SPEEDS = [0.5, 1, 2];
+const FLASH_S = 0.25;  // how long the border flashes at the moment, in clip time
+let items = [], i = 0, ready = false, broken = false, saving = false, rate = 1;
+const clips = new Map();  // id -> promise of a local URL of the clip
+
+const base = () => `/api/recordings/${encodeURIComponent(rec)}/play-checks`;
+function say(text, err = false) { $("msg").className = err ? "err" : ""; $("msg").textContent = text; }
+async function detail(r) {
+  try { return (await r.json()).detail || r.statusText; } catch { return r.statusText; }
+}
+
+// The whole clip is fetched first: stepping is then instant, and the next one is ready.
+function clip(n) {
+  const id = items[n].id;
+  if (!clips.has(id)) {
+    const p = fetch(`${base()}/${id}/clip.mp4`).then(async (r) => {
+      if (!r.ok) throw new Error(await detail(r));
+      return URL.createObjectURL(await r.blob());
+    });
+    p.catch(() => clips.delete(id));  // try again next time
+    clips.set(id, p);
+  }
+  return clips.get(id);
+}
+function nextOpen(from) {  // the next unanswered clip after `from`, going round; -1 when none
+  for (let k = 1; k <= items.length; k++) {
+    const n = (from + k) % items.length;
+    if (!items[n].label) return n;
+  }
+  return -1;
+}
+function header() {
+  $("count").textContent = `${items.filter((x) => x.label).length} / ${items.length}`;
+}
+function question() {
+  const label = items[i].label;
+  for (const b of document.querySelectorAll("[data-play]"))
+    b.classList.toggle("sel", !!label && label.play === b.dataset.play);
+  const names = {yes: "yes", no: "no", unsure: "can't tell"};
+  $("saved").textContent =
+    label ? `Saved: ${names[label.play]} (answer again to change it)` : "";
+}
+async function show(n) {
+  i = n; ready = false; broken = false;
+  say("loading the clip...");
+  $("end").style.display = "none"; $("work").hidden = false;
+  v.removeAttribute("src"); v.load();
+  $("mark").style.left = "0"; question(); header();
+  const id = items[n].id;
+  try {
+    const url = await clip(n);
+    if (items[i].id !== id) return;  // moved on while it loaded
+    v.src = url;
+  } catch (e) {
+    if (items[i].id !== id) return;
+    broken = true; ready = true;
+    say(`Could not load the clip: ${e.message}. Reload to try again, or press U.`, true);
+  }
+  const keep = new Set([n - 1, n, nextOpen(n)].map((k) => items[k]?.id));
+  for (const [key, p] of clips) if (!keep.has(key)) {
+    clips.delete(key); p.then((u) => URL.revokeObjectURL(u), () => {});
+  }
+  const next = nextOpen(n);
+  if (next >= 0 && next !== n) clip(next).catch(() => {});
+}
+function finish() {
+  i = items.length; v.pause(); say(""); header();
+  $("work").hidden = true; $("end").style.display = "block";
+}
+async function save(body) {
+  const item = items[i];
+  saving = true; say("saving...");
+  try {
+    const r = await fetch(`${base()}/${item.id}`, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!r.ok) throw new Error(await detail(r));
+  } catch (e) {
+    say(`NOT saved: ${e.message}. Answer again to retry.`, true);
+    return;
+  } finally { saving = false; }
+  item.label = body;
+  if (items[i] !== item) { header(); return; }  // went back while saving
+  const n = nextOpen(i);
+  if (n < 0) finish(); else show(n);
+}
+function answer(play) {
+  if (!ready || saving || i >= items.length) return;
+  if (broken && play !== "unsure") return;
+  save({play});
+}
+function back() { if (!saving && i > 0) show(i - 1); }
+function setRate(r) { rate = r; v.playbackRate = r; $("rate").textContent = `${r}x`; }
+function step(dt) {
+  v.pause(); v.currentTime = Math.max(0, Math.min(v.duration || 0, v.currentTime + dt));
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  const stage = $("stage"), item = items[i];
+  if (!item || !v.videoWidth) { stage.classList.remove("flash"); return; }
+  const dt = v.currentTime - item.mark_s, dur = v.duration || 1;
+  stage.classList.toggle("flash", Math.abs(dt) < FLASH_S / 2);
+  $("mark").style.left = `${item.mark_s / dur * 100}%`;
+  $("ph").style.left = `${v.currentTime / dur * 100}%`;
+}
+
+v.onloadeddata = () => { setRate(rate); ready = true; say(""); v.play().catch(() => {}); };
+v.onerror = () => {
+  if (!v.getAttribute("src")) return;
+  broken = true; ready = true; say("The browser could not play this clip. Press U.", true);
+};
+for (const b of document.querySelectorAll("button"))
+  b.onclick = () => { b.blur(); answer(b.dataset.play); };
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !items.length) return;
+  const k = e.key.toLowerCase();
+  if ([" ", "arrowleft", "arrowright", "backspace"].includes(k)) e.preventDefault();
+  if (k === "arrowleft") step(-1 / 60);
+  else if (k === "arrowright") step(1 / 60);
+  else if (e.repeat) return;  // a held key must not answer several clips
+  else if (k === "backspace") back();
+  else if (i >= items.length) return;
+  else if (k === " ") v.paused ? v.play() : v.pause();
+  else if (k === "[" || k === "]")
+    setRate(SPEEDS[Math.max(0, Math.min(2, SPEEDS.indexOf(rate) + (k === "]" ? 1 : -1)))]);
+  else if (k === "y") answer("yes");
+  else if (k === "n") answer("no");
+  else if (k === "u") answer("unsure");
+});
+
+(async () => {
+  if (!rec) { say("No recording given: open this page as /play?rec=<recording id>.", true); return; }
+  try {
+    const r = await fetch(base());
+    if (!r.ok) throw new Error(await detail(r));
+    items = (await r.json()).items;
+  } catch (e) { say(`Cannot load the clips: ${e.message}`, true); return; }
+  if (!items.length) { say("The sample is empty.", true); return; }
+  draw();
+  const n = nextOpen(-1);
+  if (n < 0) finish(); else show(n);
+})();
+</script>
+</body>
+</html>

@@ -60,6 +60,23 @@ overhead stroke. Answers are saved one by one to `hit_checks.json`; the page res
 first open hit and never shows the pipeline's answer. Clips are cut with ffmpeg (6 or
 newer, on PATH) into `hit_check_clips/`.
 
+## Rally or not?
+
+A blind hand check of a play / no-play filter on a recording with processed games. From `cv/`:
+
+```
+uv run python -m cli play-sample ../api/data/<rid>   # picks the moments (play_sample.json)
+# open http://localhost:8000/play?rec=<rid> and answer
+```
+
+The page loops a clip from 3 s before to 2 s after each moment, flashes at the moment and
+asks "Is a rally being played at the flash?". Yes: from the moment the serve is struck until
+the shuttle lands or the point is clearly over. No: walking, picking up or passing the
+shuttle back, waiting to serve or receive. Y = yes, N = no, U = can't tell. Answers are saved
+one by one to `play_checks.json`; the page resumes at the first open clip and shows neither
+the game, the time nor what the computer thinks. Clips are cut with ffmpeg into
+`play_check_clips/`.
+
 ## Recordings, games and matches
 
 Design and JSON shapes: docs/RECORDINGS.md. Every new upload or link is a *recording*

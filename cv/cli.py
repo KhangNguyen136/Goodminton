@@ -458,6 +458,23 @@ def heatmap(
     typer.echo(f"wrote {out_dir / 'heatmap.png'}")
 
 
+@app.command("active-play")
+def active_play(
+    video: VideoArg,
+    out: OutOpt = None,
+    debug: Annotated[bool, typer.Option("--debug",
+                                        help="Write active_play_debug.mp4")] = False,
+) -> None:
+    """Spans of active play from the near players' movement and stance (active_play.json)."""
+    from stages import active_play as ap
+
+    out_dir = _out(video, out)
+    r = ap.run(out_dir, video, debug)
+    typer.echo(f"{len(r['spans'])} spans, {r['play_s']:.0f} s of play in "
+               f"{r['window_s']:.0f} s ({r['share'] or 0:.0%})")
+    typer.echo(f"wrote {out_dir / ap.FILE}")
+
+
 @app.command()
 def movement(
     video: VideoArg,
@@ -624,6 +641,59 @@ def hit_checks_eval(rec_dir: RecArg) -> None:
     for name, table in (r["ai"] or {}).items():
         typer.echo(f"  AI {name}: " + ", ".join(f"{k} {v}" for k, v in table.items()))
     typer.echo(f"wrote {rec_dir / hc.EVAL_FILE}")
+
+
+@app.command("play-sample")
+def play_sample(
+    rec_dir: RecArg,
+    n: Annotated[int, typer.Option(help="Moments to check")] = 60,
+    exclude: Annotated[list[int] | None, typer.Option(
+        help="Game to leave out (repeatable; default 1 and 3)")] = None,
+    seed: int = 0,
+    force: Annotated[bool, typer.Option("--force", help="Replace an existing sample")] = False,
+) -> None:
+    """Pick random moments to check by hand whether a point is being played
+    (play_sample.json). Answers already given stay with their moments."""
+    from stages import play_checks as pc
+
+    try:
+        data = pc.sample(rec_dir, n, pc.EXCLUDE if exclude is None else tuple(exclude),
+                         seed, force)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    items = data["items"]
+    typer.echo(f"{len(items)} moments to check")
+    for g in sorted({it["game"] for it in items}):
+        typer.echo(f"  game {g}: {sum(it['game'] == g for it in items)}")
+    typer.echo(f"wrote {rec_dir / pc.SAMPLE_FILE}")
+
+
+@app.command("play-checks-eval")
+def play_checks_eval(rec_dir: RecArg) -> None:
+    """The hand checks vs active play and the rally windows (play_checks_eval.json)."""
+    from stages import play_checks as pc
+
+    try:
+        r = pc.evaluate(rec_dir)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"{r['labelled']} of {r['items']} moments checked, {r['unsure']} unsure")
+    for name in ("active_play", "rally_windows"):
+        s = r[name]
+        parts = []
+        for label, k, n, share, ci in (("play kept", "kept", "play", "kept_share", "kept_ci95"),
+                                       ("dead in kept", "dead", "active", "dead_share",
+                                        "dead_ci95")):
+            text = f"{label} {s[k]}/{s[n]}"
+            if s[share] is not None:
+                text += f" = {s[share]:.0%} (95% {s[ci][0]:.0%} to {s[ci][1]:.0%})"
+            parts.append(text)
+        typer.echo(f"  {name}: " + ", ".join(parts))
+    typer.echo(f"  active play {'passes' if r['passed'] else 'does not pass'} "
+               f"(kept >= {pc.KEEP_MIN:.0%}, dead <= {pc.DEAD_MAX:.0%})")
+    typer.echo(f"wrote {rec_dir / pc.EVAL_FILE}")
 
 
 @app.command()

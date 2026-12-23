@@ -623,7 +623,7 @@ def save_labels(match_id: str, body: LabelsIn) -> dict:
 # no response may carry the pipeline's hitter, contact class or where an item came from.
 
 HIT_BEFORE_S, HIT_AFTER_S = 1.2, 0.9  # the clip round a hit (cv/stages/hit_checks.py)
-_HIT_LOCK = threading.Lock()  # hit_checks.json is read, changed and written back
+_LABEL_LOCK = threading.Lock()  # an answers file is read, changed and written back
 _CLIP_LOCKS: dict[Path, threading.Lock] = {}  # one cut per clip at a time
 
 
@@ -632,27 +632,42 @@ class HitCheckIn(BaseModel):
     overhead: str | None = None  # yes, no or unsure; only with A or B
 
 
-def _hit_sample(rid: str) -> tuple[Path, list[dict]]:
+def _sample(rid: str, name: str, command: str) -> tuple[Path, list[dict]]:
+    """The recording's folder and the items of its sample file, written by `cli <command>`."""
     if "." in rid:  # a recording, not one of its games or matches
         raise HTTPException(404, "no such recording")
     d = folder(rid)
-    p = d / "hit_sample.json"
+    p = d / name
     if not p.exists():
-        raise HTTPException(404, "no sample yet: run `cli hit-sample` on this recording")
+        raise HTTPException(404, f"no sample yet: run `cli {command}` on this recording")
     return d, json.loads(p.read_text(encoding="utf-8"))["items"]
 
 
-def _hit_item(rid: str, item_id: str) -> tuple[Path, dict]:
-    d, items = _hit_sample(rid)
+def _find(items: list[dict], item_id: str, what: str) -> dict:
     item = next((it for it in items if it["id"] == item_id), None)
     if item is None:
-        raise HTTPException(404, "no such hit")
-    return d, item
+        raise HTTPException(404, f"no such {what}")
+    return item
 
 
-def _hit_labels(d: Path) -> dict:
-    p = d / "hit_checks.json"
+def _labels(p: Path) -> dict:
     return json.loads(p.read_text(encoding="utf-8"))["labels"] if p.exists() else {}
+
+
+def _set_label(p: Path, item_id: str, label: dict | None) -> None:
+    """Save one answer to the file `p`, or remove it (label None)."""
+    with _LABEL_LOCK:
+        labels = _labels(p)
+        if label is not None:
+            labels[item_id] = {**label, "saved": time.time()}
+        elif labels.pop(item_id, None) is None:
+            return
+        _write_atomic(p, json.dumps({"labels": labels}, indent=1))
+
+
+def _hit_item(rid: str, item_id: str) -> tuple[Path, dict]:
+    d, items = _sample(rid, "hit_sample.json", "hit-sample")
+    return d, _find(items, item_id, "hit")
 
 
 @app.get("/hits", response_class=HTMLResponse)
@@ -663,8 +678,8 @@ def hits_page() -> str:
 
 @app.get("/api/recordings/{rid}/hit-checks")
 def hit_checks(rid: str) -> dict:
-    d, items = _hit_sample(rid)
-    labels = _hit_labels(d)
+    d, items = _sample(rid, "hit_sample.json", "hit-sample")
+    labels = _labels(d / "hit_checks.json")
     out = []
     for it in items:
         label = labels.get(it["id"])
@@ -676,15 +691,15 @@ def hit_checks(rid: str) -> dict:
     return {"items": out, "done": sum(x["label"] is not None for x in out), "total": len(out)}
 
 
-def _cut_clip(video: Path, t: float, out: Path) -> None:
-    start = max(0.0, t - HIT_BEFORE_S)
+def _cut_clip(video: Path, t: float, out: Path, before: float, after: float) -> None:
+    start = max(0.0, t - before)
     seek = max(0.0, start - 0.001)  # a seek a hair past a frame's time would drop that frame
     tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.tmp.mp4")
     # -seek_timestamp: times are frame timestamps, as in cv/. -display_rotation 0: the
     # boxes are on unrotated frames. -bf 0: no B-frame delay to shift the clip's clock.
     cmd = ["ffmpeg", "-v", "error", "-nostdin", "-y", "-display_rotation", "0",
            "-seek_timestamp", "1", "-ss", f"{seek:.6f}", "-i", str(video),
-           "-t", f"{t + HIT_AFTER_S - seek:.4f}", "-map", "0:v:0", "-an",
+           "-t", f"{t + after - seek:.4f}", "-map", "0:v:0", "-an",
            "-fps_mode", "passthrough", "-c:v", "libx264", "-preset", "veryfast",
            "-crf", "20", "-pix_fmt", "yuv420p", "-g", "10", "-bf", "0",
            "-movflags", "+faststart", str(tmp)]
@@ -701,16 +716,21 @@ def _cut_clip(video: Path, t: float, out: Path) -> None:
         tmp.unlink(missing_ok=True)
 
 
-@app.get("/api/recordings/{rid}/hit-checks/{item_id}/clip.mp4")
-def hit_clip(rid: str, item_id: str) -> FileResponse:
-    d, item = _hit_item(rid, item_id)
-    out = d / "hit_check_clips" / f"{item['id']}.mp4"
+def _clip(rid: str, item: dict, out: Path, before: float, after: float) -> FileResponse:
+    """The item's clip, cut from its game's video the first time it is asked for."""
     with _CLIP_LOCKS.setdefault(out, threading.Lock()):
         if not out.exists():
             video = video_of(folder(f"{rid}.g{int(item['game'])}"))
             out.parent.mkdir(exist_ok=True)
-            _cut_clip(video, item["t"], out)
+            _cut_clip(video, item["t"], out, before, after)
     return FileResponse(out, media_type="video/mp4")
+
+
+@app.get("/api/recordings/{rid}/hit-checks/{item_id}/clip.mp4")
+def hit_clip(rid: str, item_id: str) -> FileResponse:
+    d, item = _hit_item(rid, item_id)
+    out = d / "hit_check_clips" / f"{item['id']}.mp4"
+    return _clip(rid, item, out, HIT_BEFORE_S, HIT_AFTER_S)
 
 
 @app.post("/api/recordings/{rid}/hit-checks/{item_id}")
@@ -725,20 +745,72 @@ def save_hit_check(rid: str, item_id: str, body: HitCheckIn) -> dict:
             raise HTTPException(400, "overhead is yes, no or unsure")
     elif body.overhead is not None:
         raise HTTPException(400, "overhead is only asked about player A or B")
-    with _HIT_LOCK:
-        labels = _hit_labels(d)
-        labels[item_id] = {"who": body.who, "overhead": body.overhead, "saved": time.time()}
-        _write_atomic(d / "hit_checks.json", json.dumps({"labels": labels}, indent=1))
+    _set_label(d / "hit_checks.json", item_id, {"who": body.who, "overhead": body.overhead})
     return {"ok": True}
 
 
 @app.delete("/api/recordings/{rid}/hit-checks/{item_id}")
 def delete_hit_check(rid: str, item_id: str) -> dict:
     d, _ = _hit_item(rid, item_id)
-    with _HIT_LOCK:
-        labels = _hit_labels(d)
-        if labels.pop(item_id, None) is not None:
-            _write_atomic(d / "hit_checks.json", json.dumps({"labels": labels}, indent=1))
+    _set_label(d / "hit_checks.json", item_id, None)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------------------
+# Play checks: the user says whether a rally is being played at the moments of
+# `cli play-sample`. They test a play / no-play filter, so the page is blind: no response
+# may carry what a filter or the pipeline thinks, nor the game or the time.
+
+PLAY_BEFORE_S, PLAY_AFTER_S = 3.0, 2.0  # the clip round a moment
+
+
+class PlayCheckIn(BaseModel):
+    play: str  # yes, no or unsure
+
+
+def _play_item(rid: str, item_id: str) -> tuple[Path, dict]:
+    d, items = _sample(rid, "play_sample.json", "play-sample")
+    return d, _find(items, item_id, "item")
+
+
+@app.get("/play", response_class=HTMLResponse)
+def play_page() -> str:
+    """Hand check of play / no play (opened as /play?rec=<rid>)."""
+    return (HERE / "static" / "play.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/recordings/{rid}/play-checks")
+def play_checks(rid: str) -> dict:
+    d, items = _sample(rid, "play_sample.json", "play-sample")
+    labels = _labels(d / "play_checks.json")
+    out = []
+    for it in items:
+        label = labels.get(it["id"])
+        out.append({"id": it["id"], "mark_s": round(min(it["t"], PLAY_BEFORE_S), 3),
+                    "label": label and {"play": label["play"]}})
+    return {"items": out, "done": sum(x["label"] is not None for x in out), "total": len(out)}
+
+
+@app.get("/api/recordings/{rid}/play-checks/{item_id}/clip.mp4")
+def play_clip(rid: str, item_id: str) -> FileResponse:
+    d, item = _play_item(rid, item_id)
+    out = d / "play_check_clips" / f"{item['id']}.mp4"
+    return _clip(rid, item, out, PLAY_BEFORE_S, PLAY_AFTER_S)
+
+
+@app.post("/api/recordings/{rid}/play-checks/{item_id}")
+def save_play_check(rid: str, item_id: str, body: PlayCheckIn) -> dict:
+    d, _ = _play_item(rid, item_id)
+    if body.play not in ("yes", "no", "unsure"):
+        raise HTTPException(400, "play is yes, no or unsure")
+    _set_label(d / "play_checks.json", item_id, {"play": body.play})
+    return {"ok": True}
+
+
+@app.delete("/api/recordings/{rid}/play-checks/{item_id}")
+def delete_play_check(rid: str, item_id: str) -> dict:
+    d, _ = _play_item(rid, item_id)
+    _set_label(d / "play_checks.json", item_id, None)
     return {"ok": True}
 
 
