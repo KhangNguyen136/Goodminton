@@ -670,6 +670,17 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     - **Too few strokes for comparisons in one game**: median 3 per player and game, at most
       11; the evidence rule needs 8 per side. 4 against 4 would only show differences over
       0.30 m in hand height, 1.2 m in depth or 1.0 m in recovery. Describe, do not compare.
+  - **Free arm (S1) and racket elbow (S11), pose error (Dec 23).** The 52 real strokes, pose
+    from 1 s before contact at 20 fps, scratch scripts, nothing built.
+    - Free arm: usable. Highest free wrist from 0.5 to 0.1 s before contact, above its
+      shoulder. Repeats within 0.02 torso lengths (90% within 0.05); a player's strokes
+      spread 0.38. By eye 2 of 52 wrong (left-handers, both arms on one), about 5 guessed
+      (forearm hidden by the body). The peak is 0.2 s before contact; the 0.4 s window of
+      `cli strokes` misses 6 of 52. Of the 50 left: 17 above the shoulder, 18 more than 0.3
+      below. No pass mark, and these are all overhead strokes, not only smashes.
+    - Racket elbow: not usable yet. It never holds a ready height, it climbs from 0.4 s
+      before contact on. At 0.2 s before, a 0.1 s timing error moves it 0.15 (90% 0.32)
+      against a spread of 0.20; a "clearly low" flag flips in 6 of 52 for 0.04 s.
   - **Near "side" hits are often wrong (Dec 23, open).** 48 random ones from games 2, 3, 6 and
     8 (`api/data/2b2dc186e95f/side_hits_ai.json`), judged by Claude on coarse strips: in 21
     the named player is standing, walking or picking up a shuttle, so the hit is false or the
