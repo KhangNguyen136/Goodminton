@@ -184,3 +184,21 @@ def test_anchor_at_hits_is_idempotent(tmp_path):
     second = (pq.read_table(tmp_path / "players.parquet").to_pydict(),
               (tmp_path / "players.json").read_text())
     assert first == second
+
+
+def test_resmooth_moves_raw_points_to_the_current_court_map(tmp_path):
+    calib = _folder(tmp_path)
+    st.resmooth(tmp_path, calib)
+    before = pq.read_table(tmp_path / "players.parquet").to_pydict()
+
+    # the same picture on a map that is 1 m off along the court
+    shift = np.array([[1, 0, 0], [0, 1, -1.0], [0, 0, 1]])
+    moved = calib.model_copy(update={"homography": (np.array(calib.homography) @ shift).tolist()})
+    st.resmooth(tmp_path, moved)
+    after = pq.read_table(tmp_path / "players.parquet").to_pydict()
+
+    seen = [i for i, f in enumerate(before["filled"]) if not f]
+    assert seen and len(before["t"]) == len(after["t"])
+    for i in seen:
+        assert after["y_raw"][i] == pytest.approx(before["y_raw"][i] + 1.0, abs=1e-6)
+        assert after["x_raw"][i] == pytest.approx(before["x_raw"][i], abs=1e-6)

@@ -851,6 +851,14 @@ def _rebuild(out_dir: Path, calib: Calibration, params: PlayerParams | None,
             for t, g, s, tr, x, y, c, b, f, lk in zip(
                 d["t"], d["segment"], d["slot"], d["track"], d["x_raw"], d["y_raw"], d["conf"],
                 d["box"], filled, looks, strict=True) if not f]  # detections only; fills redone
+    # the saved raw points are on the court map of the run that wrote them: redo them, since
+    # _smooth_and_summarize drops players by them and the map may have changed since
+    for k, H in enumerate(Hs):
+        mine = [r for r in rows if r.segment == k and r.box]
+        if mine:
+            for r, (x, y) in zip(mine, foot_points([r.box for r in mine], H, 0.0), strict=True):
+                r.x = r.x_raw = float(x)
+                r.y = r.y_raw = float(y)
     summaries = _smooth_and_summarize(rows, prev.frames, Hs, p, slots_for(prev.match_type),
                                       anchors, used)
     import roster as roster_mod
