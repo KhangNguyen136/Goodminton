@@ -681,6 +681,28 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     down 5% of the box height, against the feet clicks of near players: median / 90% game 1
     13 / 31 cm, game 3 12 / 24 cm. Today's smoothed tracker: 14 / 32 and 14 / 36 cm. On
     hard frames 11-13 cm against 15-19 cm. The 5% was chosen on these clicks.
+- **Near hits on match 8 are not usable, and rally windows include dead time (Dec 23).** The
+  user checked near hits blind on the new page (`/hits`, `cli hit-sample`, `cli
+  hit-checks-eval`) and stopped at 20 of 100, the answer being clear.
+  - Of 20 near hits, 2 name the right player, 4 were the partner's, 2 an opponent's, and in
+    12 nobody hit. Right: 10% (95% range 3-30%). By class: overhead 0 of 2, low 1 of 9,
+    side 1 of 9. The 20 come from games 1, 2, 3, 5, 6, 8 and 9.
+  - All 20 are inside a detected rally. In several of the 12 the players are standing or
+    walking between points (Claude's look at the frames), so rally windows hold dead time.
+    8 of the 12 are within 1 s of the rally's start or end, but others are mid-window. How
+    much of the rally time is dead was not measured.
+  - The page was checked, since the result is so low: clips start on the right frame (within
+    one frame) and the boxes match players.parquet (39 of 39).
+  - What this means: do not use, on this match, numbers built on near hits (who hit,
+    recovery, time to the shuttle, overhead share, attack or defence phase). Numbers over
+    rally windows (distance, speed, time in zones) include some dead time. The tips
+    are already held back as not verified (647e38a).
+  - Not covered: far hits, hits the pipeline missed, other recordings.
+  - Claude's own calls on the same side hits: all 6 it called idle were indeed not that
+    player's hit; of the 3 it called active, 1 was.
+  - Decided: hits.py is not tuned on this; hits and rallies stay frozen (Status, Dec 10).
+    Answers and scores: `hit_checks.json` and `hit_checks_eval.json` in
+    `api/data/2b2dc186e95f/`.
 - **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
   and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
   2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee
