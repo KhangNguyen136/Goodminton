@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mark the rallies</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --warn: #b35c00; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  header { padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; padding: 16px 20px; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  video { width: 100%; max-height: 65vh; display: block; background: #000; border-radius: 6px; }
+  #badge { font-size: 24px; font-weight: 700; text-align: center; padding: 6px; border-radius: 6px;
+           margin-bottom: 8px; background: #e3e6ea; color: var(--muted); }
+  #badge.open { background: var(--accent); color: #fff; }
+  #badge.marked { background: #e8f2ec; color: var(--accent); }
+  #bar { position: relative; height: 28px; background: #eef0f3; border-radius: 6px; margin-top: 6px;
+         cursor: pointer; overflow: hidden; }
+  #bar div { position: absolute; top: 4px; height: 20px; min-width: 2px; }
+  #bar .r { background: #9cc7b0; } #bar .r.open { background: var(--accent); }
+  #bar .r.sel { background: #facc15; }
+  #bar #ph { top: 0; height: 28px; width: 2px; background: var(--ink); }
+  button { font: inherit; padding: 6px 12px; border: 1px solid var(--line); border-radius: 6px;
+           background: #fff; cursor: pointer; }
+  button.sel { background: #e8f2ec; border-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+        border-radius: 4px; padding: 0 4px; background: #fff; }
+  #msg { font-weight: 600; min-height: 22px; }
+  #msg.err { color: var(--warn); }
+  #save.err { color: #fff; background: #b91c1c; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
+  #list { position: relative; max-height: 70vh; overflow: auto; font-size: 14px; }
+  #list .l { display: grid; grid-template-columns: 2.5em 1fr 1fr 3.5em; gap: 4px; padding: 2px 0; }
+  #list .l span:last-child { text-align: right; color: var(--muted); }
+  #list button { padding: 0 4px; font-size: 14px; border-color: transparent; }
+  #list button.sel { background: #fff4d6; border-color: #e6c36a; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mark the rallies</h1>
+  <span class="muted" id="title"></span>
+  <span class="muted">What the computer thinks is hidden on purpose.</span>
+  <span style="flex:1"></span>
+  <span id="save" class="muted"></span>
+  <a href="/" class="muted">back to matches</a>
+</header>
+<main>
+  <section class="card">
+    <div id="badge">between points</div>
+    <video id="v" preload="auto" muted playsinline></video>
+    <div id="bar" title="Click to jump"></div>
+    <div class="row">
+      <button id="s"><kbd>S</kbd> serve struck</button>
+      <button id="e"><kbd>E</kbd> point over</button>
+      <span class="muted"><span id="now">0:00</span>, speed <span id="rate">1x</span></span>
+      <span style="flex:1"></span>
+      <button id="done">Finished: every rally of this game is marked</button>
+    </div>
+    <div id="msg"></div>
+    <div class="muted">
+      <b>Start:</b> the moment the serve is struck. <b>End:</b> the shuttle lands, hits the net and
+      drops, or the point is clearly over. Mark every rally with a serve, including short ones and
+      service faults. Don't mark knocking the shuttle back between points. A mark within about half
+      a second is good enough; fix a bad one by clicking it and pressing <kbd>T</kbd>. If you can't
+      see the end, mark your best guess.
+    </div>
+    <div class="muted" style="margin-top:8px">
+      <kbd>Space</kbd> play/pause &nbsp; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp;
+      <kbd>Shift</kbd>+arrows 2 s &nbsp; <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
+      <kbd>Z</kbd> undo &nbsp; <kbd>T</kbd> move the selected time to now &nbsp;
+      <kbd>Del</kbd> delete the selected rally &nbsp; <kbd>Esc</kbd> clear the selection
+    </div>
+  </section>
+  <aside class="card">
+    <div class="row" style="margin-top:0"><b>Rallies</b><span class="muted" id="count"></span></div>
+    <div id="list" class="muted">none yet</div>
+  </aside>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const id = new URLSearchParams(location.search).get("match");
+const v = $("v");
+const SPEEDS = [0.5, 1, 1.5, 2];
+const api = `/api/matches/${encodeURIComponent(id)}`;
+let marks = {rallies: [], open_t: null, done: false};  // exactly what is saved
+let undo = [];       // the marks before each S, E, delete or move
+let sel = null;      // the selected time: {t: its value, key: "start_t" | "end_t"}
+let latest = null;   // start of the rally changed last, kept visible in the list
+let loaded = false, fps = 30, win = {start: 0, end: null}, last = 0;
+let version = 0, saved = 0, saving = false;
+
+function say(text, err = false) { $("msg").className = err ? "err" : ""; $("msg").textContent = text; }
+async function detail(r) {
+  try {
+    const d = (await r.json()).detail;
+    return typeof d === "string" ? d : JSON.stringify(d) || r.statusText;
+  } catch { return r.statusText; }
+}
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const precise = (t) => `${clock(t)}.${Math.floor(Math.round(t * 1000) % 1000 / 100)}`;
+const now = () => Math.round(v.currentTime * 1000) / 1000;
+const winEnd = () => win.end ?? (v.duration || win.start + 1);
+
+// Every rally in time order, the open one (end_t null) in its place: its number is its index + 1.
+function all() {
+  const open = marks.open_t === null ? [] : [{start_t: marks.open_t, end_t: null}];
+  return [...marks.rallies, ...open].sort((a, b) => a.start_t - b.start_t);
+}
+
+// Why these marks cannot be saved (the server's rules), or null.
+function problem(rallies, open_t) {
+  const sorted = [...rallies].sort((a, b) => a.start_t - b.start_t);
+  for (let k = 0; k < sorted.length; k++) {
+    const r = sorted[k];
+    if (r.end_t <= r.start_t) return "a rally has to end after it starts";
+    if (k && r.start_t < sorted[k - 1].end_t) return "that would overlap another rally";
+    if (open_t !== null && r.start_t <= open_t && open_t < r.end_t)
+      return "that would overlap another rally";
+  }
+  return null;
+}
+
+// The only way the marks change: refused as a whole if wrong, else drawn and saved.
+function change(rallies, open_t, text, undoing = false) {
+  const why = problem(rallies, open_t);
+  if (why) { say(`${why[0].toUpperCase()}${why.slice(1)}. Nothing changed.`, true); return false; }
+  if (!undoing) undo.push({rallies: marks.rallies, open_t: marks.open_t});
+  marks = {rallies: [...rallies].sort((a, b) => a.start_t - b.start_t), open_t, done: false};
+  say(text); touch();
+  return true;
+}
+
+function canMark() {
+  if (!loaded) return false;
+  if (v.error || !v.readyState) { say("The video is not ready: nothing marked.", true); return false; }
+  return true;
+}
+function start() {
+  if (!canMark()) return;
+  if (marks.open_t !== null) {
+    say(`A rally is already open since ${precise(marks.open_t)}: press E for its end, ` +
+        "or Z to undo", true);
+    return;
+  }
+  const t = now();
+  sel = null; latest = t;
+  change(marks.rallies, t, `serve at ${precise(t)}`);
+}
+function end() {
+  if (!canMark()) return;
+  const t = now(), from = marks.open_t;
+  if (from === null) { say("No rally is open: press S at the serve first.", true); return; }
+  if (t <= from) {
+    say(`The end has to be after the serve at ${precise(from)}. Nothing changed.`, true); return;
+  }
+  sel = null; latest = from;
+  change([...marks.rallies, {start_t: from, end_t: t}], null, `point over at ${precise(t)}`);
+}
+function move() {
+  if (!canMark()) return;
+  if (!sel) { say("Click a start or end time in the list first.", true); return; }
+  const t = now(), old = sel.t, key = sel.key;
+  let rallies = marks.rallies, open_t = marks.open_t;
+  if (key === "start_t" && old === open_t) open_t = t;
+  else rallies = rallies.map((r) => (r[key] === old ? {...r, [key]: t} : r));
+  const startWas = key === "start_t" ? old : marks.rallies.find((r) => r.end_t === old).start_t;
+  if (change(rallies, open_t, `moved to ${precise(t)}`)) {
+    sel = {t, key}; latest = key === "start_t" ? t : startWas; render();
+  }
+}
+function remove() {
+  if (!loaded || !sel) return;
+  const {t, key} = sel;
+  const open = key === "start_t" && t === marks.open_t;
+  sel = null; latest = null;
+  change(marks.rallies.filter((r) => r[key] !== t), open ? null : marks.open_t,
+         "deleted (Z brings it back)");
+}
+function back() {
+  if (!loaded) return;
+  const was = undo.pop();
+  if (!was) { say("Nothing to undo."); return; }
+  sel = null; latest = null;
+  change(was.rallies, was.open_t, "undone", true);
+}
+function finished() {
+  if (!loaded) return;
+  if (marks.open_t !== null) {
+    say("A rally is still open: press E for its end (or Z) before finishing.", true); return;
+  }
+  marks = {...marks, done: !marks.done};
+  say(marks.done ? "Marked as finished. Thank you." : "No longer marked as finished.");
+  touch();
+}
+
+// Autosave: one request at a time, always the latest marks, until the server has them.
+function touch() { version++; render(); save(); }
+async function save() {
+  if (saving) return;
+  saving = true;
+  const el = $("save");
+  while (saved < version) {
+    const sending = version;
+    if (el.className !== "err") el.textContent = "saving...";
+    try {
+      const r = await fetch(`${api}/rally-marks`, {method: "PUT",
+        headers: {"Content-Type": "application/json"}, body: JSON.stringify(marks),
+        signal: AbortSignal.timeout(15000)});
+      if (!r.ok) throw new Error(await detail(r));
+      saved = sending; el.className = "muted";
+    } catch (e) {
+      el.className = "err"; el.textContent = `NOT saved: ${e.message}, retrying`;
+      await new Promise((ok) => setTimeout(ok, 3000));
+    }
+  }
+  saving = false; el.textContent = "saved";
+}
+window.onbeforeunload = (e) => { if (saved < version) { e.preventDefault(); e.returnValue = ""; } };
+
+function render() {
+  const list = $("list"), rs = all();
+  $("count").textContent = `${marks.rallies.length}${marks.done ? ", finished" : ""}`;
+  $("done").classList.toggle("sel", marks.done);
+  $("done").textContent = marks.done ? "Finished (click to take back)"
+    : "Finished: every rally of this game is marked";
+  $("bar").replaceChildren(...rs.map((r) => {
+    const el = document.createElement("div");
+    el.className = `r${r.end_t === null ? " open" : ""}` +
+      (sel && r[sel.key] === sel.t ? " sel" : "");
+    el.dataset.from = r.start_t; el.dataset.to = r.end_t ?? "";
+    return el;
+  }), Object.assign(document.createElement("div"), {id: "ph"}));
+  if (!rs.length) { list.textContent = "none yet"; return; }
+  let show = null;
+  list.replaceChildren(...rs.map((r, k) => {
+    const row = document.createElement("div");
+    row.className = "l";
+    const cell = (text) => Object.assign(document.createElement("span"), {textContent: text});
+    const time = (key) => {
+      if (r[key] === null) return cell("open");
+      const b = Object.assign(document.createElement("button"), {textContent: precise(r[key])});
+      const on = sel && sel.key === key && sel.t === r[key];
+      if (on) { b.className = "sel"; show = row; }
+      b.onclick = () => {
+        b.blur(); sel = {t: r[key], key}; v.pause(); v.currentTime = r[key]; render();
+      };
+      return b;
+    };
+    row.append(cell(k + 1), time("start_t"), time("end_t"),
+               cell(r.end_t === null ? "" : `${(r.end_t - r.start_t).toFixed(1)} s`));
+    if (!sel && (r.start_t === latest || (latest === null && k === rs.length - 1))) show = row;
+    return row;
+  }));
+  if (show && (show.offsetTop < list.scrollTop ||
+      show.offsetTop + show.offsetHeight > list.scrollTop + list.clientHeight))
+    list.scrollTop = show.offsetTop - list.clientHeight / 2;
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  const t = v.currentTime, lo = win.start, span = winEnd() - lo || 1;
+  const pct = (x) => Math.max(0, Math.min(100, (x - lo) / span * 100));
+  for (const el of $("bar").querySelectorAll(".r")) {
+    const from = +el.dataset.from, to = el.dataset.to ? +el.dataset.to : Math.max(t, from);
+    el.style.left = `${pct(from)}%`; el.style.width = `${pct(to) - pct(from)}%`;
+  }
+  if ($("ph")) $("ph").style.left = `${pct(t)}%`;
+  $("now").textContent = precise(t);
+  const rs = all(), badge = $("badge");
+  let cls = "", text = "between points";
+  if (marks.open_t !== null) {
+    cls = "open";
+    text = `RALLY ${rs.findIndex((r) => r.end_t === null) + 1} - ${clock(Math.max(0, t - marks.open_t))}`;
+  } else {
+    const k = rs.findIndex((r) => r.start_t <= t && t <= r.end_t);
+    if (k >= 0) { cls = "marked"; text = `marked rally ${k + 1}`; }
+  }
+  if (badge.textContent !== text) badge.textContent = text;
+  badge.className = cls;
+  // stop once at the end of the game; play goes on from there if asked
+  if (win.end !== null && !v.paused && last < win.end && t >= win.end) {
+    v.pause(); say("This is the end of the game.");
+  }
+  last = t;
+}
+
+function seek(t) { v.currentTime = Math.max(win.start, Math.min(v.duration || 0, t)); }
+function step(dt) { v.pause(); seek(v.currentTime + dt); }
+function setRate(r) { v.defaultPlaybackRate = v.playbackRate = r; $("rate").textContent = `${r}x`; }
+
+document.addEventListener("keydown", (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || !loaded) return;  // browser shortcuts are not marks
+  const k = e.key.toLowerCase();
+  if ([" ", "arrowleft", "arrowright", "backspace"].includes(k)) e.preventDefault();
+  if (k === "arrowleft") step(e.shiftKey ? -2 : -1 / fps);
+  else if (k === "arrowright") step(e.shiftKey ? 2 : 1 / fps);
+  else if (e.repeat) return;  // a held key must not mark or delete twice
+  else if (k === " ") v.paused ? v.play() : v.pause();
+  else if (k === "[" || k === "]")
+    setRate(SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1,
+      SPEEDS.indexOf(v.playbackRate) + (k === "]" ? 1 : -1)))]);
+  else if (k === "s") start();
+  else if (k === "e") end();
+  else if (k === "z") back();
+  else if (k === "t") move();
+  else if (k === "delete" || k === "backspace") remove();
+  else if (k === "escape") { sel = null; render(); }
+});
+for (const [key, act] of [["s", start], ["e", end], ["done", finished]])
+  $(key).onclick = () => { $(key).blur(); act(); };
+$("bar").onclick = (e) => {
+  const r = $("bar").getBoundingClientRect();
+  v.pause(); seek(win.start + (e.clientX - r.left) / r.width * (winEnd() - win.start));
+};
+
+// One tab per match: a second one would save its older marks over the newer ones.
+function onlyTab() {
+  if (!navigator.locks) return Promise.resolve(true);
+  return new Promise((answer) => navigator.locks.request(`rallies:${id}`, {ifAvailable: true},
+    (lock) => { answer(!!lock); return lock && new Promise(() => {}); }));  // held until closed
+}
+
+(async () => {
+  if (!id) { say("No match given: open this page as /rallies?match=<match id>.", true); return; }
+  if (!await onlyTab()) {
+    say("This match is already open in another tab: mark there, or close it and reload.", true);
+    return;
+  }
+  let m;
+  try {
+    const get = async (url) => {
+      const r = await fetch(url, {cache: "no-store"});
+      if (!r.ok) throw new Error(await detail(r));
+      return r.json();
+    };
+    [m, marks] = await Promise.all([get(api), get(`${api}/rally-marks`)]);
+  } catch (e) { say(`Cannot load this match: ${e.message}. Reload to try again.`, true); return; }
+  $("title").textContent = m.filename;
+  if (m.video && m.video.fps_measured) fps = m.video.fps_measured;
+  if (m.window) win = {start: m.window.start_s || 0, end: m.window.end_s ?? null};
+  loaded = true;
+  const times = marks.rallies.map((r) => r.end_t).concat(marks.open_t ?? []);
+  v.onloadedmetadata = () => {
+    v.currentTime = times.length ? Math.max(...times) : win.start;
+    last = v.currentTime; render();
+  };
+  v.onerror = () => say("The browser cannot play this video. Reload to try again.", true);
+  v.src = `${api}/video`;
+  $("save").textContent = "saved";
+  setRate(1); render(); draw();
+})();
+</script>
+</body>
+</html>

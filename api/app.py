@@ -12,7 +12,9 @@ run folder (calibration.json, segments.json, stats.json, overlay.mp4, ...).
 from __future__ import annotations
 
 import importlib.util
+import itertools
 import json
+import math
 import os
 import queue
 import re
@@ -811,6 +813,66 @@ def save_play_check(rid: str, item_id: str, body: PlayCheckIn) -> dict:
 def delete_play_check(rid: str, item_id: str) -> dict:
     d, _ = _play_item(rid, item_id)
     _set_label(d / "play_checks.json", item_id, None)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------------------
+# Rally marks: the user marks when each rally of a game starts and ends, the ground truth
+# for automatic rally times. The page is blind: it shows nothing the pipeline found, and
+# labels.json is left alone (other tools read it as full hit labels).
+
+
+class RallySpanIn(BaseModel):
+    start_t: float  # video time the serve is struck
+    end_t: float  # video time the point is over
+
+
+class RallyMarksIn(BaseModel):  # no defaults: a partial body must not wipe the file
+    rallies: list[RallySpanIn]
+    open_t: float | None  # start of a rally whose end is not marked yet
+    done: bool
+
+
+@app.get("/rallies", response_class=HTMLResponse)
+def rallies_page() -> str:
+    """Hand marking of rally starts and ends (opened as /rallies?match=<id>)."""
+    return (HERE / "static" / "rallies.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/matches/{match_id}/rally-marks")
+def rally_marks(match_id: str) -> dict:
+    p = folder(match_id) / "rally_marks.json"
+    if not p.exists():
+        return {"rallies": [], "open_t": None, "done": False}
+    saved = json.loads(p.read_text(encoding="utf-8"))
+    return {k: saved[k] for k in ("rallies", "open_t", "done")}
+
+
+@app.put("/api/matches/{match_id}/rally-marks")
+def save_rally_marks(match_id: str, body: RallyMarksIn) -> dict:
+    """Replace rally_marks.json with the page's whole state, or change nothing (400)."""
+    d = folder(match_id)
+    times = [t for r in body.rallies for t in (r.start_t, r.end_t)]
+    if body.open_t is not None:
+        times.append(body.open_t)
+    if not all(math.isfinite(t) and t >= 0 for t in times):
+        raise HTTPException(400, "times are numbers, 0 or more")
+    rallies = sorted(({"start_t": round(r.start_t, 3), "end_t": round(r.end_t, 3)}
+                      for r in body.rallies), key=lambda r: r["start_t"])
+    open_t = None if body.open_t is None else round(body.open_t, 3)
+    if any(r["end_t"] <= r["start_t"] for r in rallies):
+        raise HTTPException(400, "a rally ends after it starts")
+    if any(b["start_t"] < a["end_t"] for a, b in itertools.pairwise(rallies)):
+        raise HTTPException(400, "rallies must not overlap")
+    if open_t is not None:
+        if any(r["start_t"] <= open_t < r["end_t"] for r in rallies):
+            raise HTTPException(400, "the open rally starts inside another rally")
+        if body.done:
+            raise HTTPException(400, "not finished while a rally is open")
+    with _LABEL_LOCK:
+        _write_atomic(d / "rally_marks.json", json.dumps(
+            {"source": "hand", "saved": time.time(), "done": body.done, "open_t": open_t,
+             "rallies": rallies}, indent=1))
     return {"ok": True}
 
 

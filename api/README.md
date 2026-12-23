@@ -77,6 +77,22 @@ one by one to `play_checks.json`; the page resumes at the first open clip and sh
 the game, the time nor what the computer thinks. Clips are cut with ffmpeg into
 `play_check_clips/`.
 
+## Mark the rallies
+
+Ground truth for when each rally starts and ends, for one game: open
+`http://localhost:8000/rallies?match=<id>` (a game id such as `<rid>.g1`, or a match id).
+Press S the moment the serve is struck and E when the point is over (the shuttle lands, hits
+the net and drops, or the point is clearly over). Mark every rally with a serve, short ones
+and service faults too; not knocking the shuttle back between points.
+
+Keys: S / E start and end; Space play/pause; Left/Right one frame, with Shift 2 s; `[` `]`
+speed (0.5 to 2); Z undo; click a time in the list, then T moves it to now, Del deletes that
+rally, Esc clears the selection. Every change is saved by itself (`PUT
+/api/matches/<id>/rally-marks`) to `rally_marks.json` in the match folder: `source`, `saved`,
+`done` (the "Finished" button), `open_t` (a rally started but not ended) and `rallies`
+(`start_t`, `end_t`, seconds of video). The page shows nothing the pipeline found and does
+not touch `labels.json`.
+
 ## Recordings, games and matches
 
 Design and JSON shapes: docs/RECORDINGS.md. Every new upload or link is a *recording*
