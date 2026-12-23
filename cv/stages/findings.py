@@ -10,6 +10,10 @@ events and rallies on both sides, a difference larger than the error, points inv
 identity. Only a few near-side comparisons chosen in advance (`_HEADLINE`) can pass; the rest
 are status 'context'. `confidence` is high, medium (both status 'tip') or low (status 'watch':
 a direction to look at, not advice).
+What passes still rests on inputs nobody checked. `hold_unverified` then turns a tip or watch
+into 'not_verified', with the reasons, when it compares lost with won points whose winners
+the user has not confirmed, or when it needs to know who hit and how (`_NEEDS_HITS`) and
+hits have not been checked by hand (FindingsParams.hits_verified).
 The error of a difference is a bootstrap over rallies (events inside a rally are
 correlated, so they are never resampled one by one), and never below the measurement floor
 from the hand-label check.
@@ -67,6 +71,9 @@ class FindingsParams:
     # of the time available (opponent's next hit minus own hit): short < 0.8, mid, long >= 1.3
     n_null: int = 20  # shuffles in the chance check
     null_n_boot: int = 200  # bootstrap repetitions per finding inside a shuffle
+    # Hitter and contact checked by hand on this kind of footage? Not yet: of 48 near "side"
+    # hits of match 8, 21 were false or the partner's (judged by Claude, docs/REVIEW.md)
+    hits_verified: bool = False
 
 
 # metric key -> (measure, description for the coach line, better direction, categorical)
@@ -84,6 +91,9 @@ _HEADLINE = {("recovery_m", "won_vs_lost"), ("recovery_m", "partner"),
              ("overhead_share", "won_vs_lost"), ("D1_front_back_attack", "won_vs_lost"),
              ("D1_side_by_side_defend", "won_vs_lost"), ("D2_spacing", "won_vs_lost")}
 LEVELS = ("high", "medium", "low")
+# metrics that rest on who made a hit, or on it being a real overhead (the D1 phases)
+_NEEDS_HITS = {"recovery_m", "reach_s", "reach_mps", "overhead_share", "D1_front_back_attack",
+               "D1_side_by_side_defend"}
 _D1 = {"front_back_attack": ("attack", "front_back", "share of front-back while attacking"),
        "side_by_side_defend": ("defend", "side_by_side",
                                "share of side-by-side while defending")}
@@ -611,6 +621,48 @@ def build_findings(events: list[dict], meta: dict, p: FindingsParams | None = No
     })
 
 
+def hold_unverified(result: dict, events: list[dict], confirmed: dict[int, str],
+                    p: FindingsParams) -> dict:
+    """Turn tips and watches whose inputs nobody checked into 'not_verified' (in place).
+    confirmed: rally -> the winner the user confirmed (one the events do not agree with, from
+    an older movement run, does not count). Numbers, confidence and clips stay, so
+    they can be reviewed; the chance check is about the evidence rule and is not affected."""
+    winner = {e["rally"]: e.get("winner") for e in events}
+    decided = {r for r, w in winner.items() if w is not None}
+    sure = {r for r in decided if confirmed.get(r) == winner[r]}
+    for f in result["findings"]:
+        if f["status"] not in ("tip", "watch"):
+            continue
+        why = []
+        if f["comparison"] == "won_vs_lost" and decided - sure:
+            why.append(f"winners confirmed in {len(sure)} of {len(decided)} rallies")
+        if f["metric"] in _NEEDS_HITS and not p.hits_verified:
+            why.append("hits not checked by hand")
+        if why:
+            f["status"], f["rank"], f["reasons"] = "not_verified", None, [*f["reasons"], *why]
+    by_id = {f["id"]: f for f in result["findings"]}
+    held = [i for i in result["tips"] + result["watch"] if by_id[i]["status"] == "not_verified"]
+    for k in ("tips", "watch"):
+        result[k] = [i for i in result[k] if i not in held]
+    for i, fid in enumerate(result["tips"], 1):
+        by_id[fid]["rank"] = i
+    result["not_verified"] = held
+    by_status: dict[str, int] = defaultdict(int)
+    for f in result["findings"]:
+        by_status[f["status"]] += 1
+    result["counts"].update(tips=len(result["tips"]), by_status=dict(by_status))
+    return result
+
+
+def _confirmed_winners(out_dir: Path) -> dict[int, str]:
+    """Rally (numbered as in movement.parquet) -> winner, where the user confirmed it."""
+    path = Path(out_dir) / "stats.json"
+    if not path.exists():
+        return {}
+    rallies = json.loads(path.read_text()).get("rallies", [])
+    return {i: r["winner"] for i, r in enumerate(rallies) if r.get("confirmed")}
+
+
 def _levels(findings: list[dict]) -> dict[str, int]:
     return {lv: sum(f["confidence"] == lv for f in findings) for lv in LEVELS}
 
@@ -821,7 +873,10 @@ def run_match(rec_dir: Path, match: str, debug: bool = False, chance: bool = Tru
     result["chance"] = None
     if chance:
         result["chance"] = chance_check(m["events"], m["meta"], p)
-        result["chance"]["real_tips"] = len(result["tips"])
+        result["chance"]["real_tips"] = len(result["tips"])  # before the hold, like the shuffles
+    confirmed = {g * 1000 + r: w for g in m["games"]
+                 for r, w in _confirmed_winners(rec_dir / "games" / str(g)).items()}
+    hold_unverified(result, m["events"], confirmed, p)
     by_subject: dict[str, set] = defaultdict(set)
     for e in m["events"]:
         if e.get("hitter_pid"):
@@ -849,7 +904,8 @@ def run(out_dir: Path, video: Path | None = None, debug: bool = False, chance: b
     result["chance"] = None
     if chance:
         result["chance"] = chance_check(events, meta, p)
-        result["chance"]["real_tips"] = len(result["tips"])
+        result["chance"]["real_tips"] = len(result["tips"])  # before the hold, like the shuffles
+    hold_unverified(result, events, _confirmed_winners(out_dir), p)
     (out_dir / "analysis.json").write_text(json.dumps(result, indent=1))
     if debug and video is not None:
         write_debug_video(video, result, out_dir / "analysis_debug.mp4", p)

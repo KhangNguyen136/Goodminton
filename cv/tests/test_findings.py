@@ -621,3 +621,50 @@ def test_confidence_follows_the_size_of_the_error():
         assert f["confidence"] == want
         levels.append(want)
     assert levels[0] is None and levels[-1] == "high" and "medium" in levels
+
+
+# ---- tips held back until their inputs are checked ----------------------------------------
+
+
+def test_unverified_tips_are_held_back():
+    evs = recovery_events(1.6, 0.6)
+    fid = "P1.recovery_m.won_vs_lost"
+    winners = {e["rally"]: e["winner"] for e in evs}
+
+    def held(confirmed, **kw):
+        res = fd.build_findings(evs, META, P)
+        before = find(res, fid)["confidence"]
+        fd.hold_unverified(res, evs, confirmed, fd.FindingsParams(**kw))
+        f = find(res, fid)
+        assert f["confidence"] == before and f["clips"]  # still there to review
+        assert res["counts"]["tips"] == len(res["tips"])
+        assert sum(res["counts"]["by_status"].values()) == len(res["findings"])
+        return res, f
+
+    res, f = held({})
+    assert f["status"] == "not_verified" and f["rank"] is None
+    assert f["reasons"] == ["winners confirmed in 0 of 24 rallies", "hits not checked by hand"]
+    assert res["tips"] == [] and res["not_verified"] == [fid]
+    # one winner missing, or one the analysis did not use, is enough to hold it
+    _, f = held({r: w for r, w in winners.items() if r}, hits_verified=True)
+    assert f["reasons"] == ["winners confirmed in 23 of 24 rallies"]
+    _, f = held({**winners, 0: "near"}, hits_verified=True)
+    assert f["reasons"] == ["winners confirmed in 23 of 24 rallies"]
+    res, f = held(winners, hits_verified=True)
+    assert f["status"] == "tip" and f["rank"] == 1 and res["not_verified"] == []
+
+
+def test_run_reads_confirmed_winners(tmp_path):
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    evs = recovery_events(1.6, 0.6)
+    pq.write_table(pa.Table.from_pylist(evs), tmp_path / "movement.parquet")
+    (tmp_path / "movement.json").write_text(json.dumps({
+        "errors": META["errors"], "params": {"time_error_s": 1 / 15}, "players": META["players"]}))
+    ok = fd.FindingsParams(hits_verified=True)
+    assert fd.run(tmp_path, chance=False, params=ok)["tips"] == []  # no stats.json: none known
+    won = {e["rally"]: e["winner"] for e in evs}
+    (tmp_path / "stats.json").write_text(json.dumps({
+        "rallies": [{"winner": won[r], "confirmed": True} for r in sorted(won)]}))
+    assert fd.run(tmp_path, chance=False, params=ok)["tips"] == ["P1.recovery_m.won_vs_lost"]

@@ -586,13 +586,15 @@ def analyze(
     for tid in r["tips"] + r["watch"]:
         f = by_id[tid]
         typer.echo(f"  {f['confidence']:<6} {f['kind']:<8} {f['coach_line']}")
+    for tid in r["not_verified"]:
+        typer.echo(f"  not verified: {tid} ({'; '.join(by_id[tid]['reasons'])})")
     c = r["counts"]
     typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
                + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
     ch = r["chance"]
     if ch:
         typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
-                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
+                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); {ch['real_tips']} on the real data")
         typer.echo("  real / chance: " + ", ".join(
             f"{lv} {c['by_confidence'][lv]} / {v:.1f}" for lv, v in ch["by_confidence"].items()))
     typer.echo(f"wrote {out_dir / 'analysis.json'}")
@@ -659,13 +661,15 @@ def analyze_match(
     for tid in r["tips"] + r["watch"]:
         f = by_id[tid]
         typer.echo(f"  {f['confidence']:<6} {f['kind']:<8} {f['coach_line']}")
+    for tid in r["not_verified"]:
+        typer.echo(f"  not verified: {tid} ({'; '.join(by_id[tid]['reasons'])})")
     c = r["counts"]
     typer.echo(f"{c['findings']} findings, {c['tips']} tips; "
                + ", ".join(f"{k} {v}" for k, v in c["by_status"].items()))
     ch = r["chance"]
     if ch:
         typer.echo(f"chance check: {ch['mean_tips']:.1f} tips on shuffled data "
-                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); real tips {ch['real_tips']}")
+                   f"(max {ch['max_tips']}, {ch['shuffles']} shuffles); {ch['real_tips']} on the real data")
         typer.echo("  real / chance: " + ", ".join(
             f"{lv} {c['by_confidence'][lv]} / {v:.1f}" for lv, v in ch["by_confidence"].items()))
     typer.echo(f"wrote {rec_dir / 'matches' / match / 'analysis.json'}")
