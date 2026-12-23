@@ -4,8 +4,9 @@ samples/examples/<name>/ holds example.json (the video's link, the section of it
 used, the title, notes, last measured accuracy) and copies of the hand-made files that
 cannot be regenerated: calibration.json (court points), match.json (match window,
 singles/doubles, video options), roster.json (tagged players), labels.json (hit labels),
-feet_labels.json (clicked feet), edits.json (rally-winner corrections). Videos are not
-in git (copyrighted or personal): `example-setup` downloads them from the link.
+feet_labels.json (clicked feet), stroke_labels.json (clicked contact frames), edits.json
+(rally-winner corrections). Videos are not in git (copyrighted or personal): `example-setup`
+downloads them from the link.
 
 Times in every file are relative to the video as saved: for a section of a longer video
 ("clip"), relative to the section's start, as yt-dlp downloads it.
@@ -21,7 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent / "samples" / "examples"
 HAND_FILES = ("calibration.json", "match.json", "roster.json", "labels.json",
-              "feet_labels.json", "edits.json")
+              "feet_labels.json", "stroke_labels.json", "edits.json")
 LOCAL_VIDEOS = Path(__file__).resolve().parent.parent / "samples" / "bwf"
 
 

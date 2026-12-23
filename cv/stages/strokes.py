@@ -62,6 +62,54 @@ def _elbow_deg(shoulder: np.ndarray, elbow: np.ndarray, wrist: np.ndarray) -> fl
     return float(np.degrees(np.arccos(np.clip(cos, -1.0, 1.0))))
 
 
+def torso_length(kpts: np.ndarray, ok: np.ndarray) -> float | None:
+    """Median mid-shoulder to mid-hip distance in px over the frames that show all four;
+    kpts (n, 17, 2), ok (n, 17)."""
+    body = ok[:, [*SHOULDERS, *HIPS]].all(axis=1)
+    if not body.any():
+        return None
+    spine = kpts[body][:, SHOULDERS].mean(axis=1) - kpts[body][:, HIPS].mean(axis=1)
+    torso = float(np.median(np.linalg.norm(spine, axis=1)))
+    return torso if torso > 0 else None
+
+
+def wrist_height(shoulder: np.ndarray, wrist: np.ndarray, torso: float) -> np.ndarray:
+    """Torso lengths of the wrist above its shoulder (image y points down)."""
+    return (shoulder[..., 1] - wrist[..., 1]) / torso
+
+
+def near_overheads(out_dir: Path) -> list[dict]:
+    """The hits judged here: movement.parquet's near-side "overhead" ones, in time order."""
+    events = pq.read_table(
+        out_dir / "movement.parquet",
+        columns=["t", "rally", "hitter_side", "hitter_slot", "hitter_pid", "contact"]
+    ).to_pylist()
+    return sorted((e for e in events
+                   if e["hitter_side"] == "near" and e["contact"] == "overhead"),
+                  key=lambda e: e["t"])
+
+
+def slot_boxes(out_dir: Path, slots: set[str]) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    """Per slot, the seen (not filled) boxes: times (n,) and xyxy boxes (n, 4)."""
+    players = pq.read_table(out_dir / "players.parquet",
+                            columns=["t", "slot", "box", "filled"]).to_pylist()
+    boxes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for slot in slots:
+        rows = sorted((r["t"], r["box"]) for r in players
+                      if r["slot"] == slot and not r["filled"] and r["box"]
+                      and len(r["box"]) >= 4)
+        boxes[slot] = (np.array([r[0] for r in rows], float),
+                       np.array([r[1][:4] for r in rows], float).reshape(-1, 4))
+    return boxes
+
+
+def box_at(t: float, bt: np.ndarray, bx: np.ndarray, max_gap_s: float) -> np.ndarray | None:
+    """The box interpolated at t, None when no seen box is within max_gap_s."""
+    if not len(bt) or np.abs(bt - t).min() > max_gap_s:
+        return None
+    return np.array([np.interp(t, bt, bx[:, k]) for k in range(4)])
+
+
 def judge(ts: np.ndarray, kpts: np.ndarray, scores: np.ndarray, t_hit: float,
           arm: str, p: StrokeParams) -> dict:
     """One hit from its frames: ts (n,), kpts (n, 17, 2) in px, scores (n, 17), and the
@@ -76,19 +124,15 @@ def judge(ts: np.ndarray, kpts: np.ndarray, scores: np.ndarray, t_hit: float,
     ts = np.asarray(ts, float)
     kpts = np.asarray(kpts, float).reshape(-1, 17, 2)
     ok = np.asarray(scores, float).reshape(-1, 17) >= p.min_score
-    body = ok[:, [*SHOULDERS, *HIPS]].all(axis=1)
-    if not body.any():
-        return out
-    spine = kpts[body][:, SHOULDERS].mean(axis=1) - kpts[body][:, HIPS].mean(axis=1)
-    torso = float(np.median(np.linalg.norm(spine, axis=1)))
-    if torso <= 0:
+    torso = torso_length(kpts, ok)
+    if torso is None:
         return out
     s, e, w = ARMS[arm]
     seen = ok[:, [s, e, w]].all(axis=1)
     out["frames"] = int(seen.sum())
     if out["frames"] < MIN_FRAMES:
         return out
-    height = (kpts[:, s, 1] - kpts[:, w, 1]) / torso
+    height = wrist_height(kpts[:, s], kpts[:, w], torso)
     i = int(np.argmax(np.where(seen, height, -np.inf)))
     peak = float(height[i])
     moved = peak - float(height[seen].min())
@@ -135,26 +179,15 @@ def run(video: str | Path, out_dir: Path, estimator, debug: bool = False,
     """left_handed: ids (or slots, when untagged) of the near players who are."""
     p = params or StrokeParams()
     out_dir = Path(out_dir)
-    events = [e for e in pq.read_table(
-        out_dir / "movement.parquet",
-        columns=["t", "rally", "hitter_side", "hitter_slot", "hitter_pid", "contact"]
-    ).to_pylist() if e["hitter_side"] == "near" and e["contact"] == "overhead"]
+    events = near_overheads(out_dir)
     unknown = set(left_handed) - {e["hitter_pid"] or e["hitter_slot"] for e in events}
     if unknown:
         raise ValueError(f"no near-side overhead hit by {', '.join(sorted(unknown))}")
-    players = pq.read_table(out_dir / "players.parquet",
-                            columns=["t", "slot", "box", "filled"]).to_pylist()
-    boxes: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for slot in {e["hitter_slot"] for e in events}:
-        rows = sorted((r["t"], r["box"]) for r in players
-                      if r["slot"] == slot and not r["filled"] and r["box"]
-                      and len(r["box"]) >= 4)
-        boxes[slot] = (np.array([r[0] for r in rows], float),
-                       np.array([r[1][:4] for r in rows], float).reshape(-1, 4))
+    boxes = slot_boxes(out_dir, {e["hitter_slot"] for e in events})
 
     strokes, frames, sheet = [], [], []
     totals: dict[str, dict[str, int]] = {}
-    for e in sorted(events, key=lambda e: e["t"]):
+    for e in events:
         t_hit, slot = float(e["t"]), e["hitter_slot"]
         pid = e["hitter_pid"] or slot  # untagged players are counted by slot
         arm = "left" if pid in left_handed else "right"
@@ -162,9 +195,9 @@ def run(video: str | Path, out_dir: Path, estimator, debug: bool = False,
         ts, kpts, scores, cells = [], [], [], []
         for fr in video_io.iter_frames(video, start_s=max(t_hit - p.before_s, 0.0),
                                        end_s=t_hit + p.after_s):
-            if not len(bt) or np.abs(bt - fr.t).min() > p.max_box_gap_s:
+            box = box_at(fr.t, bt, bx, p.max_box_gap_s)
+            if box is None:
                 continue
-            box = np.array([np.interp(fr.t, bt, bx[:, k]) for k in range(4)])
             w, h = box[2] - box[0], box[3] - box[1]
             padded = [box[0] - p.pad * w, box[1] - p.pad * h,
                       box[2] + p.pad * w, box[3] + p.pad_bottom * h]

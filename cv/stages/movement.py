@@ -159,17 +159,22 @@ def _dist_err(err: float) -> float:
 
 
 class Tracks:
-    """players.parquet rows per (segment, slot), sorted by time."""
+    """players.parquet rows per (segment, slot), sorted by time. Rows without a position
+    (NaN: hidden, not bridged) are left out; a hidden row's bridged position counts as
+    filled, not seen."""
 
     def __init__(self, path: Path):
         names = pq.read_schema(path).names
-        cols = [c for c in ("t", "segment", "slot", "x", "y", "filled", "pid") if c in names]
+        cols = [c for c in ("t", "segment", "slot", "x", "y", "filled", "hidden", "pid")
+                if c in names]
         tb = pq.read_table(path, columns=cols).to_pydict()
         n = len(tb["t"])
         pid = tb.get("pid", [""] * n)
+        hidden = tb.get("hidden", [False] * n)
+        known = lambda v: v is not None and math.isfinite(v)
         groups: dict[tuple[int, str], list[int]] = defaultdict(list)
         for i in range(n):
-            if tb["t"][i] is not None and tb["x"][i] is not None and tb["y"][i] is not None:
+            if known(tb["t"][i]) and known(tb["x"][i]) and known(tb["y"][i]):
                 groups[(int(tb["segment"][i]), tb["slot"][i])].append(i)
         self.rows: dict[tuple[int, str], dict[str, np.ndarray]] = {}
         for key, idx in groups.items():
@@ -179,7 +184,7 @@ class Tracks:
                 "t": t[o],
                 "x": np.array([tb["x"][i] for i in idx], float)[o],
                 "y": np.array([tb["y"][i] for i in idx], float)[o],
-                "filled": np.array([bool(tb["filled"][i]) for i in idx], bool)[o],
+                "filled": np.array([bool(tb["filled"][i] or hidden[i]) for i in idx], bool)[o],
                 "pid": np.array([pid[i] or "" for i in idx], object)[o],
             }
         self.slots = sorted({s for _, s in self.rows})
@@ -404,11 +409,12 @@ def _med_xy(pts) -> tuple[float, float, int] | None:
 
 
 def _set_recovery(events, pid_cells, bases) -> None:
-    """Distance of the hitter from their base at the next opponent hit."""
+    """Distance of the hitter from their base at the next opponent hit. Unknown when that
+    hit is inferred: its time is a guess, so the position then is not the one to measure."""
     cell_of = {(i, pid): s for pid, cs in pid_cells.items() for i, s in cs}
     for e in events:
         k, pid = e.get("next_opp"), e["hitter_pid"]
-        if k is None or not pid or pid not in bases:
+        if k is None or events[k]["inferred"] or not pid or pid not in bases:
             continue
         slot = cell_of.get((k, pid))
         b = bases[pid]

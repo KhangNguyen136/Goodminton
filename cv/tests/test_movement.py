@@ -161,10 +161,11 @@ def test_rally_events_spacing_base_and_recovery(rally_run):
     assert [e["phase_near"] for e in ev] == ["neutral", "defend", "neutral", None]
     assert [e["contact"] for e in ev] == ["side", None, "low", None]
     assert math.isnan(ev[3]["height"]) and ev[3]["inferred"]
-    # P1 stood at y 3.0 (hit 2) and 4.0 (hit 4): base y 3.5, recovery 0.5 m both times
+    # P1 stood at y 3.0 (hit 2) and 4.0 (hit 4): base y 3.5, recovery 0.5 m after its first
+    # hit; after its second the reply is inferred, so its time is a guess: no recovery
     base = r["players"]["P1"]["p1_base"]["overall"]
     assert (base["x"], base["y"], base["n"]) == (1.5, 3.5, 2)
-    assert ev[0]["recovery_m"] == pytest.approx(0.5) and ev[2]["recovery_m"] == pytest.approx(0.5)
+    assert ev[0]["recovery_m"] == pytest.approx(0.5) and math.isnan(ev[2]["recovery_m"])
     # P3 (far) stood at y 10.4 then 9.2: base 9.8; its hit at 10.6 is followed by the
     # opponent's hit at 11.2 (P3 at 9.2: 0.6 m from base); the last hit has no next one
     assert ev[1]["recovery_m"] == pytest.approx(0.6) and math.isnan(ev[3]["recovery_m"])
@@ -176,6 +177,19 @@ def test_rally_events_spacing_base_and_recovery(rally_run):
     assert ev[0]["winner"] == "near" and ev[0]["game_third"] is None  # one point: no thirds
 
 
+def test_tracks_leave_out_nan_and_do_not_call_hidden_rows_seen(tmp_path):
+    path = tmp_path / "players.parquet"
+    nan = float("nan")
+    pq.write_table(pa.table({
+        "t": [0.0, 0.1, 0.2, 0.3], "segment": [0] * 4, "slot": ["near_1"] * 4,
+        "x": [1.0, nan, 1.2, 1.3], "y": [3.0, nan, 3.0, 3.0], "filled": [False] * 4,
+        "hidden": [False, True, True, False], "pid": ["P1"] * 4}), path)
+    tr = mv.Tracks(path)
+    assert tr.at(0, "near_1", 0.1, 0.02) is None  # no position, so no zone either
+    assert tr.at(0, "near_1", 0.2, 0.02) == (1.2, 3.0, False, "P1")  # bridged, not seen
+    assert tr.at(0, "near_1", 0.3, 0.02)[2] is True
+
+
 def test_rally_json_has_n_and_error_and_coverage(rally_run):
     _, r = rally_run
     assert r["errors"] == {"near_m": 0.25, "far_m": 0.35, "source": "default"}
@@ -185,7 +199,7 @@ def test_rally_json_has_n_and_error_and_coverage(rally_run):
     assert sp["error"] == pytest.approx(math.sqrt(2) * 0.25, abs=1e-3)
     p1 = r["players"]["P1"]
     assert p1["identity_coverage"] == 1.0
-    assert p1["p1_recovery"]["all"]["n"] == 2
+    assert p1["p1_recovery"]["all"]["n"] == 1
     assert p1["p4_contact_height"]["overall"]["counts"] == {"low": 1, "side": 1}
     assert "p4_contact_height" not in r["players"]["P3"]  # near players only
     assert r["pairs"]["near"]["d1_formation"]["by_phase"]["defend"]["counts"] == {

@@ -1118,7 +1118,7 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> dict:
         for a, b in zip(ri, ci, strict=True):
             if cost[a, b] <= p.max_look_dist:
                 raw[id(group[a])] = ids[b]
-    support: dict[int, int] = {}
+    support: dict[int, float] = {}
     for slot in {r.slot for r in rows}:
         mine = sorted((r for r in rows if r.slot == slot), key=lambda r: r.t)
         tm = np.array([r.t for r in mine])
@@ -1131,9 +1131,19 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> dict:
                 best = int(np.argmax(counts))
                 r.pid = str(vals[best])
                 support[id(r)] = 2 * int(counts[best]) - len(near)  # votes for it minus against
-    # partners never share an id. Who keeps it is decided from each track's window of votes,
-    # never from one frame's reading (that flips the ids frame by frame); ties go to the
-    # first slot, so the choice stays put. The other takes the teammate's id.
+    # decided from each track's window of votes, never from one frame's reading (that flips
+    # the ids frame by frame)
+    _split_shared_ids(rows, team, support)
+    out = _partner_pieces(rows, team, p, opt_of, support)
+    _split_shared_ids(rows, team, support)  # copied ids and short pieces can collide again
+    return out
+
+
+def _split_shared_ids(rows: list[_Row], team, support: dict[int, float]) -> None:
+    """Partners never share an id: the one with more support (by id(row)) keeps it, ties go
+    to the first slot so the choice stays put, and the other takes the teammate's id."""
+    ids = [q.id for q in team.players]
+    team_of = [q.side for q in team.players]
     pairs: dict[tuple[int, float, str], list[_Row]] = {}
     for r in rows:
         if r.pid:
@@ -1145,10 +1155,10 @@ def assign_ids(rows: list[_Row], team, p: PlayerParams) -> dict:
         k = ids.index(keep.pid)
         mates = [ids[j] for j in range(len(ids)) if team_of[j] == team_of[k] and j != k]
         move.pid = mates[0] if mates else ""
-    return _partner_pieces(rows, team, p, opt_of)
 
 
-def _partner_pieces(rows: list[_Row], team, p: PlayerParams, opt_of: dict) -> dict:
+def _partner_pieces(rows: list[_Row], team, p: PlayerParams, opt_of: dict,
+                    support: dict[int, float]) -> dict:
     """Partners in similar kit (both in black) read as a coin flip frame by frame, but each
     tracker piece is one person, except where the partners come close and the tracker may
     swap them. So per half: cut tracks at the close episodes into pieces; two pieces seen
@@ -1156,7 +1166,9 @@ def _partner_pieces(rows: list[_Row], team, p: PlayerParams, opt_of: dict) -> di
     group of pieces faces so that the looks within each of the two clusters agree most
     (colour coherence, many starts). Names come from the tagged frame, else from colours.
     Used only when the two clusters look alike: for partners in clearly different kit the
-    per-frame ids are better. Returns, per half: how the ids were set."""
+    per-frame ids are better. Rewrites `support` for the rows it names: the piece's length,
+    or for a copied id minus the seconds to the row it came from. Returns, per half: how the
+    ids were set."""
     import roster as roster_mod
 
     out: dict[str, object] = {}
@@ -1172,7 +1184,7 @@ def _partner_pieces(rows: list[_Row], team, p: PlayerParams, opt_of: dict) -> di
             out[half] = skipped
             continue
         out[half] = _half_pieces(half, [r for r in half_rows if not r.filled and r.look],
-                                 half_rows, team, p, opt_of, roster_mod)
+                                 half_rows, team, p, opt_of, roster_mod, support)
     return out
 
 
@@ -1223,7 +1235,7 @@ def _flip_search(arr: dict, comps: list[int], dim: int):
     return flip, ta, tb, na, nb
 
 
-def _half_pieces(half, rows, all_half_rows, team, p, opt_of, roster_mod):
+def _half_pieces(half, rows, all_half_rows, team, p, opt_of, roster_mod, support):
     """_partner_pieces for one half: a dict, or a list of dicts (one per team) after a
     change of ends."""
     frames: dict[tuple[int, float], dict[str, _Row]] = {}
@@ -1338,12 +1350,14 @@ def _half_pieces(half, rows, all_half_rows, team, p, opt_of, roster_mod):
             nm = a_name if colour[k] == flip[comp[k]] else b_name
             for r in idx:
                 r.pid = nm
+                support[id(r)] = len(idx)
                 named.setdefault(k[:3], []).append(r)
         # filled rows and rows with no look take the id of the nearest row of their track
         for r in all_half_rows:
             tk = (r.segment, r.slot, r.track)
             if tk in named and (r.filled or not r.look):
-                r.pid = min(named[tk], key=lambda q: abs(q.t - r.t)).pid
+                src = min(named[tk], key=lambda q: abs(q.t - r.t))
+                r.pid, support[id(r)] = src.pid, -abs(src.t - r.t)
     if not results:
         return {"method": "skipped", "separation": None, "pieces": 0, "groups": 0,
                 "conflicts": conflicts, "named_by": None}

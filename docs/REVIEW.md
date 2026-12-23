@@ -631,10 +631,34 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - **Not ready for advice:** `contact_t` is the highest wrist, up to 0.37 s from the hit
     time, and `elbow_deg` depends on it. Needs about 30 clicked contact frames. P4 and the
     D1 phase do not use the confirmed strokes yet.
+  - **Click tool** (`cli label-strokes VIDEO`, then `cli strokes-eval VIDEO`,
+    `stages/stroke_labels.py`): step to the contact frame, click the racket shoulder, elbow
+    and wrist, or say it was no stroke. Blind to the pose. Label games 2 (`--left P2`), 3, 6
+    and 8 of match 8: 55 hits, partners in different kit, not used for tuning the rule.
   - **Pose feet (A2), measured, not built in.** ViTPose ankles on a single frame, moved
     down 5% of the box height, against the feet clicks of near players: median / 90% game 1
     13 / 31 cm, game 3 12 / 24 cm. Today's smoothed tracker: 14 / 32 and 14 / 36 cm. On
     hard frames 11-13 cm against 15-19 cm. The 5% was chosen on these clicks.
+- **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
+  and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
+  2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee
+  braces. `_partner_pieces` names each group of pieces by shirt and shorts colours only (the
+  two clusters are 0.18-0.20 apart), so one wrong group swaps a long stretch. Per-player
+  numbers of these games are wrong. The 99% and 96% identity scores hold for games 1 and 3
+  only. Ideas: racket hand by pose, shoes and knees as extra looks, or asking the user at
+  unsure groups. First label games 5 and 9 (`label-feet`).
+- **Four tracking and analysis bugs from an outside review, fixed (Dec 22).**
+  - Rows without a position (NaN, 1-33 a game) counted as seen and got a zone; one was enough
+    to blank a player's rally speed for a third of the game. Left out now, and a hidden
+    row's bridged position counts as filled.
+  - Partners shared an id in 8 of 9 games (37 frames in game 1, 199 in game 3), mostly a
+    filled row copying the nearest row of its track. Now 0 in both, the two
+    games rerun. Identity against the clicks:
+    game 1 192 of 194 (same), game 3 162 of 170 (was 163: in that frame both had one id).
+  - Recovery was measured to inferred replies, whose time is a guess. Left out: near
+    recoveries 121 -> 74 (game 1), 115 -> 62 (game 3); P2's low-confidence recovery findings
+    are gone in both games. Time to the shuttle still uses inferred hits (context only).
+  - After a failed movement or analysis step `cli run` removes that step's old files.
 - **Findings (Dec 12): one game gives no tips; decisions for the user.** `stages/findings.py`
   compares about 74 things a game (players: recovery, time and speed to the shuttle,
   overhead share; pairs: formation and spacing).

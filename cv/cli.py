@@ -514,6 +514,58 @@ def strokes(
     typer.echo(f"wrote {out_dir / 'strokes.json'}")
 
 
+@app.command("label-strokes")
+def label_strokes(video: VideoArg, out: OutOpt = None) -> None:
+    """Mark the contact frame and click the racket arm at each near-side "overhead" hit
+    (ground truth for strokes-eval; blind to the pose). Needs movement.parquet. Saved after
+    every answer; run again to resume."""
+    from stages import stroke_labels as st
+
+    out_dir = _out(video, out)
+    if not (out_dir / "movement.parquet").exists():
+        typer.echo(f"{out_dir / 'movement.parquet'} not found: run `cli movement VIDEO` first",
+                   err=True)
+        raise typer.Exit(1)
+    try:
+        data = st.label(video, out_dir)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"{len(data.labels) if data else 0} hits labelled -> {out_dir / st.LABEL_FILE}")
+
+
+@app.command("strokes-eval")
+def strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
+    """The strokes stage vs the clicked labels: verdicts, contact time, elbow angle and
+    wrist height (strokes_eval.json)."""
+    from stages import stroke_labels as st
+
+    out_dir = _out(video, out)
+    for f, cmd in (("strokes.json", "strokes"), (st.LABEL_FILE, "label-strokes")):
+        if not (out_dir / f).exists():
+            typer.echo(f"{out_dir / f} not found: run `cli {cmd} VIDEO` first", err=True)
+            raise typer.Exit(1)
+    r = st.evaluate(out_dir)
+
+    def stat(m: dict, unit: str) -> str:
+        if not m["n"]:
+            return "n/a (n 0)"
+        return f"median {m['median_abs']:g}{unit}, p90 {m['p90_abs']:g}{unit} (n {m['n']})"
+
+    v, c = r["verdict"], r["contact"]
+    typer.echo(f"{r['labelled']} labelled hits; {r['unmatched']} do not match strokes.json")
+    typer.echo(f"  verdict: right yes {v['right_yes']}, right no {v['right_no']}, "
+               f"missed {v['missed']}, false {v['false']}")
+    signed = "" if not c["n"] else f", signed median {c['signed_median']:+g} s"
+    typer.echo(f"  contact time: {stat(c, ' s')}{signed}")
+    for name, key in (("pose at the clicked frame", "pose"), ("end to end", "end_to_end")):
+        g = r[key]
+        typer.echo(f"  {name}: elbow {stat(g['elbow_deg'], ' deg')}; "
+                   f"wrist height {stat(g['wrist_height'], ' torso')}")
+    typer.echo(f"  outside the judged window: {r['pose']['outside_window']}")
+    typer.echo(f"wrote {out_dir / st.EVAL_FILE}")
+
+
 @app.command()
 def analyze(
     video: VideoArg,
@@ -1192,12 +1244,15 @@ def undo(video: VideoArg, out: OutOpt = None) -> None:
     stats(video, out_dir)
 
 
-def _optional(name: str, step) -> None:
+def _optional(name: str, step, outputs: tuple[Path, ...] = ()) -> None:
     """Run a step that only refines the result (e.g. pose needs a one-time model download):
-    on failure, say so and go on with what the earlier steps gave."""
+    on failure, say so and go on with what the earlier steps gave. outputs: the step's files,
+    removed on failure so that an earlier run's results are not read as this one's."""
     try:
         step()
     except Exception as e:  # noqa: BLE001 - an optional refinement must not stop the run
+        for f in outputs:
+            f.unlink(missing_ok=True)
         typer.echo(f"{name} skipped: {e}", err=True)
 
 
@@ -1231,8 +1286,11 @@ def run(
         ("shuttle3d", lambda: shuttle3d(video, out_dir)),
         ("stats", lambda: stats(video, out_dir)),
         ("heatmap", lambda: heatmap(video, out_dir)),
-        ("movement", lambda: _optional("movement", lambda: movement(video, out_dir))),
-        ("analyze", lambda: _optional("analyze", lambda: analyze(video, out_dir))),
+        ("movement", lambda: _optional(
+            "movement", lambda: movement(video, out_dir),
+            (out_dir / "movement.json", out_dir / "movement.parquet"))),
+        ("analyze", lambda: _optional("analyze", lambda: analyze(video, out_dir),
+                                      (out_dir / "analysis.json",))),
         ("overlay", lambda: overlay(video, out_dir, calib=None)),
     ]
     for name, step in steps:

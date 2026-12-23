@@ -1,4 +1,4 @@
-"""cli run: players are tagged automatically only for doubles nobody tagged."""
+"""cli run: automatic tagging only for doubles nobody tagged; no stale optional results."""
 
 import json
 
@@ -20,3 +20,15 @@ def test_auto_tag(tmp_path, monkeypatch, match_type, tagged, calls):
                         lambda *a, resmooth, **k: got.append("resmooth") if resmooth else 0)
     cli._auto_tag(tmp_path / "video.mp4", tmp_path)
     assert got == calls
+
+
+def test_optional_failure_removes_the_old_results(tmp_path):
+    old, kept = tmp_path / "movement.parquet", tmp_path / "hits.json"
+    old.write_text("earlier run")
+    kept.write_text("{}")
+
+    def fail():
+        raise ValueError("no tracks")
+
+    cli._optional("movement", fail, (old, tmp_path / "never_written.json"))
+    assert not old.exists() and kept.exists()

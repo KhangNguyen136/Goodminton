@@ -651,6 +651,33 @@ def test_assign_ids_lookalike_partners_follow_tracks_through_a_crossing():
     assert info["far"]["method"] == "per-frame", info
 
 
+def test_assign_ids_lookalike_filled_row_does_not_copy_the_partners_id():
+    import roster
+    from stages.players import PlayerParams, assign_ids
+
+    la, lb = _look(black=0.8, grey=0.2), _look(black=0.7, grey=0.3)
+    t = roster.Roster(0.0, [
+        roster.Player("P1", side="near", box=[10, 0, 20, 20], look=la),
+        roster.Player("P2", side="near", box=[50, 0, 60, 20], look=lb),
+        roster.Player("P3", side="far", look=_look(blue=1.0)),
+        roster.Player("P4", side="far", look=_look(black=0.9, grey=0.1))])
+    # apart, close with the tracker swapping the two, apart; near_1 is filled at frame 16,
+    # so its nearest named row (frame 15) is still the other person's
+    frames = []
+    for f in range(40):
+        a, b = ((2.8, 0.0, la), (3.2, 0.0, lb)) if 10 <= f < 16 else ((1.0, 0.0, la), (5.0, 0.0, lb))
+        frames.append({"near_1": b, "near_2": a} if f >= 16 else {"near_1": a, "near_2": b})
+        frames[-1] |= {"far_1": (1.5, 10.0, t.players[2].look),
+                       "far_2": (4.5, 10.0, t.players[3].look)}
+    rows = _pos_rows(frames)
+    for r in rows:
+        r.filled = r.slot == "near_1" and r.t in (1.6, 1.7)
+    assert assign_ids(rows, t, PlayerParams())["near"]["method"] == "pieces"
+    ids = _ids(rows)
+    assert ids[1.6] == ids[2.0] == {"near_1": "P2", "near_2": "P1", "far_1": "P3", "far_2": "P4"}
+    assert all(len(set(f.values())) == 4 for f in ids.values())
+
+
 def test_assign_ids_distinct_partners_keep_per_frame_ids():
     from stages.players import PlayerParams, assign_ids
 
