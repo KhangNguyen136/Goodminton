@@ -5,7 +5,7 @@ statistics overlay: score, touches per rally, distance moved, estimated shot
 speed, a shuttle trail and a top-down court minimap.
 
 - Plan: [docs/PLAN.md](docs/PLAN.md)
-- Conventions for contributors and Claude Code: [CLAUDE.md](CLAUDE.md)
+- Conventions for contributors and coding agents: [AGENTS.md](AGENTS.md) (CLAUDE.md imports it)
 - Computer-vision pipeline: [cv/](cv/) (built first, from the command line)
 - MVP backend and web page: [api/](api/README.md)
 - Open decisions and MVP shortcuts: [docs/REVIEW.md](docs/REVIEW.md)

@@ -81,7 +81,7 @@ class PlayerParams:
     # the surrounding second is cut off: its foot point is not trusted. (Inside alone is
     # too loose: boxes include empty space around a raised racket arm; short alone is a
     # lunge.) Missing or hidden stretches up to fill_max_s are filled with a straight line
-    # from the last position seen to the next; longer gaps stay gaps. See CLAUDE.md.
+    # from the last position seen to the next; longer gaps stay gaps. See AGENTS.md.
     hidden_height: float = 0.85
     fill_max_s: float = 1.5
     # Following a jump. From a low camera even a small jump puts the foot point metres

@@ -1,6 +1,6 @@
 """Badminton court model in meters.
 
-Coordinates (see CLAUDE.md):
+Coordinates (see AGENTS.md):
     x across the court, 0 to 6.10 (x = 0 is the left sideline seen from the camera)
     y along the court, 0 to 13.40 (y = 0 is the baseline nearer the camera)
     the net is at y = 6.70
