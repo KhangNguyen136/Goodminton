@@ -736,6 +736,24 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     towards lively play, so spacing, formation and speed would be biased.
   - The 60 answers have now been looked at: a refit needs a fresh sample to be tested on.
   - Files in `api/data/2b2dc186e95f/`: `play_checks.json`, `play_checks_eval.json`.
+- **With rallies marked by hand, positions give the server, so also the winners (Dec 23).** The
+  user marked 28 rallies of match 8 game 1 on `/rallies` (0:16 to 6:39, `rally_marks.json`).
+  - Rule: just before the serve, the serving side is the one whose front player is nearer the
+    centre line. It gives an answer in 28 of 28, and agrees with 25 of 25 serve labels within
+    4 s of a mark (those labels are Claude's, from frames). An independent check: while a
+    server keeps serving, the receiver alternates every time, as the doubles rules require.
+    The next server gives the winner: near 15, far 12 after 27 points. Not checked against a
+    called score. One game only.
+  - Marks are good enough by hand: moving every start and end at random (sd 0.5 s) moves the
+    shares by about 1 point and speeds by under 0.02 m/s (sd over 60 tries).
+  - Against these marks: rally windows keep 79% of play with 24% dead time, active play 84%
+    and 11% (a development game for active play, so flattering).
+  - Receivers: far pair 3.7 m from the net (15 receives), near pair 2.8 m (11), no overlap.
+    Two near receives are left out: the receiver was hidden behind the partner.
+  - No clear difference in spacing or line-up between points won and lost (27 points).
+  - A throwaway draft report is in the game folder (`report_draft.html`, git-ignored). Nothing
+    is built into the pipeline until the user says the report is useful.
+  - Proposed (Dec 23), not yet confirmed by the user: no more automatic rally detection unless asked for.
 - **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
   and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
   2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee
