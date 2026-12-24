@@ -29,6 +29,7 @@ import traceback
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Protocol
 
@@ -58,6 +59,7 @@ geo = _cv_module("geometry")
 _cv_download = _cv_module("download")
 edits = _cv_module("edits")
 review = _cv_module("review")  # imports edits by name
+report = _cv_module("report")  # imports court_model and review by name
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
@@ -967,6 +969,67 @@ def player_picture(match_id: str, pid: str) -> Response:
         raise HTTPException(404, "no picture of this player")
     return Response(cv2.imencode(".jpg", crop)[1].tobytes(), media_type="image/jpeg",
                     headers={"Cache-Control": "no-cache"})
+
+
+# Report: what club members read, computed from the checked rallies and the players' positions
+# (cv/report.py). Their votes on the tips are kept in report_feedback.json.
+
+FEEDBACK_FIELDS = {"about", "tip", "vote", "text"}
+TIPS = (None, "receive_closer", "partner_centre", "stays_back")
+VOTES = (None, "helpful", "wrong")
+MAX_FEEDBACK = 500
+
+
+@app.get("/report", response_class=HTMLResponse)
+def report_page() -> str:
+    """A game's report for its players (opened as /report?match=<id>)."""
+    return (HERE / "static" / "report.html").read_text(encoding="utf-8")
+
+
+def _report_data(d: Path) -> tuple[dict, dict]:
+    draft = _read_json(d / "review_draft.json")
+    positions = _read_json(d / "review_positions.json")
+    if draft is None or positions is None:
+        raise HTTPException(404, "no report data for this game yet")
+    return draft, positions
+
+
+@app.get("/api/matches/{match_id}/report")
+def report_view(match_id: str) -> dict:
+    d = folder(match_id)
+    draft, positions = _report_data(d)
+    view = _review_view(d, draft)
+    return {**report.report(view, positions), "youtube": view["youtube"]}
+
+
+@app.post("/api/matches/{match_id}/report/feedback")
+def report_feedback(match_id: str, body: dict) -> dict:
+    d = folder(match_id)
+    draft, _ = _report_data(d)
+    if unknown := sorted(set(body) - FEEDBACK_FIELDS):
+        raise HTTPException(400, f"unknown field: {unknown[0]}")
+    about, tip, vote = body.get("about"), body.get("tip"), body.get("vote")
+    text = body.get("text", "")
+    if about not in ["report", *(f"tip:{p['id']}" for p in draft["players"])]:
+        raise HTTPException(400, "about must be report or a tip of a player in this game")
+    if tip not in TIPS:
+        raise HTTPException(400, "unknown tip")
+    if vote not in VOTES:
+        raise HTTPException(400, "vote must be helpful, wrong or null")
+    if not isinstance(text, str) or len(text) > MAX_FEEDBACK:
+        raise HTTPException(400, f"text is at most {MAX_FEEDBACK} characters")
+    try:
+        text.encode()  # a lone surrogate
+    except UnicodeEncodeError as e:
+        raise HTTPException(400, "text is not valid") from e
+    if vote is None and not text.strip():
+        raise HTTPException(400, "give a vote or write something")
+    path = d / "report_feedback.json"
+    with _REVIEW_LOCK:
+        _write_atomic(path, json.dumps([*(_read_json(path) or []), {
+            "about": about, "tip": tip, "vote": vote, "text": text,
+            "at": datetime.now(UTC).isoformat(timespec="seconds")}], indent=1))
+    return {"ok": True}
 
 
 class CalibrationIn(BaseModel):

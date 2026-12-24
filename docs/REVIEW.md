@@ -796,6 +796,17 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   was started once and not finished: the page asked for too much. Simplified the same
   day: Next now means "I agree", rare fixes sit behind one button. The 6 rallies left unticked
   were ticked by Claude on the user's word that the game is done.
+- **Club report (Dec 24), `/report?match=<id>`, Vietnamese and English, phone first.** Score and how
+  it developed, rally lengths, per player a heat map, distance, speed and one tip, per pair the
+  shapes, and what it cannot tell. `cv/report.py` works it out from the review (so a correction
+  shows at once) and `review_positions.json` (written by `cli review-draft`). No hit detection.
+  - Tips use positions only. "Receive closer" fires from 3.5 m: our own judgement, not a sourced
+    number (at 3.3 m it went to 21 of match 8's 36 player-games, at 3.5 m to 10). "Stays at the
+    back" is a question: at least 50% of play there, the partner at most 30%.
+  - Votes on tips and comments go to `report_feedback.json`; nothing reads them yet.
+  - Winning and losing shots stay hidden until somebody tags last shots on the review page.
+  - Only game 1's rallies were checked by a person; the other games' reports rest on the
+    automatic rallies. Not built: hosting, so it opens on this computer only.
 - **YouTube as the video host for club members (user's idea, Dec 24; tried, not built).** The page would
   embed the video and keep only statistics and corrections.
   - Tried with match 8's own source video: it embeds; its length equals the local file's, and the

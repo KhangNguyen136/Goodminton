@@ -231,7 +231,7 @@ const T = {
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     notFinished: "Not finished yet: a rally may be missing or have the wrong winner.",
     overEarly: "With these winners the game would have ended at rally {n}: some rallies may not be points.",
-    allDone: "Done, thank you! Score: {near}–{far}.",
+    allDone: "Done, thank you! Score: {near}–{far}.", seeReport: "See the report",
     legend: "Green: near side won. Purple: far side won. Tall: watched. Short: not watched. ▲: look at it.",
     speed: "Speed",
     card: "Rally {n} of {total}, {s} s",
@@ -286,7 +286,7 @@ const T = {
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     notFinished: "Ván chưa kết thúc: có thể thiếu một pha cầu, hoặc có pha ghi sai bên thắng.",
     overEarly: "Theo kết quả này thì ván đã kết thúc ở pha {n}: có thể một số pha không tính điểm.",
-    allDone: "Xong rồi, cảm ơn bạn! Tỉ số: {near}–{far}.",
+    allDone: "Xong rồi, cảm ơn bạn! Tỉ số: {near}–{far}.", seeReport: "Xem báo cáo",
     legend: "Xanh lá: bên gần thắng. Tím: bên xa thắng. Cột cao: đã xem. Cột thấp: chưa xem. ▲: cần xem lại.",
     speed: "Tốc độ",
     card: "Pha {n}/{total}, {s} giây",
@@ -806,7 +806,8 @@ function render() {
   const r = rally(), p = view.progress;
   $("progress").textContent = t_("progress", p);
   $("done").hidden = !(p.total && p.checked === p.total);
-  $("done").textContent = t_("allDone", view.score);
+  $("done").replaceChildren(`${t_("allDone", view.score)} `,
+    h("a", {href: `/report?match=${encodeURIComponent(id)}`, textContent: t_("seeReport")}));
   $("bar").title = $("bar").ariaLabel = t_("legend");
   $("savedbar").hidden = !(offerUndo && view.can_undo);
   renderScore(r, index());

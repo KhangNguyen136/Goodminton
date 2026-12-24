@@ -251,7 +251,8 @@ search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/
 `stages/active_play.py` (play or dead time without hits; failed its hand check Dec 23, see REVIEW.md),
 `stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand),
 `stages/review_draft.py` (review screen: rallies, serve reads from the front players'
-positions, label tracks), `review.py` (review screen: event rules and the view).
+positions, label tracks), `review.py` (review screen: event rules and the view),
+`report.py` (club report of a game, from the review and the positions).
 Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
 wrapped up (Dec 9). Since Dec 10, hits, rallies and the score are frozen: work on them
 restarts only for a genuinely new approach. The candidates and the ideas ruled out are in

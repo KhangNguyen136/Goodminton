@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Game report</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --warn: #b35c00; --near: #0d9488; --far: #9333ea;
+          --unknown: #c3c9d1; --fb: #2a78d6; --ss: #eb6834; --heat: #1d4f9c; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%;
+         overflow-wrap: anywhere; }
+  header { padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line);
+           display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  .grow { flex: 1; }
+  a { color: var(--accent); }
+  header a, a.tap { display: inline-block; padding: 8px 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px;
+         max-width: 900px; margin: 0 auto; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+          padding: 12px; min-width: 0; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  h3 { font-size: 15px; margin: 0; }
+  p { margin: 6px 0; }
+  button { font: inherit; color: var(--ink); min-height: 44px; padding: 6px 14px; border: 1px solid var(--line);
+           border-radius: 6px; background: #fff; cursor: pointer; touch-action: manipulation; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.sel { background: #e8f2ec; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
+               font-weight: 600; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .err { color: #b91c1c; font-weight: 700; }
+  .warn { background: #fff1d6; border-left: 4px solid #e0a100; border-radius: 4px; padding: 6px 9px; }
+  #lang button { border-radius: 0; padding: 4px 12px; }
+  #lang button:first-child { border-radius: 6px 0 0 6px; }
+  #lang button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
+  .pic { display: block; width: 52px; height: 78px; margin: 2px auto; object-fit: cover;
+         object-position: top; border-radius: 6px; border: 2px solid; }
+  #scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px;
+               align-items: center; text-align: center; }
+  #score { font-size: 32px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #scoreline .pic { width: 46px; height: 69px; }  /* two fit beside the score on a phone */
+  .pair figure, .pair > span { display: inline-block; margin: 0 2px; font-weight: 600; vertical-align: top; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); margin: 4px 0; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  #chart svg { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
+  #chart text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+  #chart text.end { fill: var(--ink); font-weight: 600; }
+  #readout { min-height: 20px; margin: 0; }
+  .bin { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; }
+  .stack { display: flex; gap: 2px; height: 22px; }
+  .stack span { min-width: 20px; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px;
+                text-align: center; }
+  .stack span:last-child { border-radius: 0 4px 4px 0; }
+  .near { background: var(--near); } .far { background: var(--far); }
+  .unknown { background: var(--unknown); } .stack .unknown { color: var(--ink); }
+  .front_back { background: var(--fb); } .side_by_side { background: var(--ss); } .mixed { background: var(--unknown); }
+  .shape { height: 16px; }
+  .shape span { min-width: 0; }
+  #players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  @media (min-width: 700px) { #players { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .who { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
+  .who .pic { margin: 0; flex: none; }
+  .tip { background: #e8f2ec; border-radius: 6px; padding: 10px; }
+  .tip .row { margin-bottom: 0; }
+  .court { display: block; width: 100%; max-width: 220px; margin: 10px auto 4px; }
+  .nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; text-align: center;
+          margin-top: 8px; }
+  .nums b { display: block; font-size: 17px; }
+  .center { text-align: center; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  textarea { font: inherit; font-size: 16px; width: 100%; min-height: 80px; border: 1px solid var(--line);
+             border-radius: 6px; padding: 6px 8px; resize: vertical; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <span class="grow"></span>
+  <span id="lang"><button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button></span>
+  <a id="checklink" data-t="checkLink" hidden></a>
+</header>
+<main>
+  <p id="fail" class="card" hidden></p>
+</main>
+<template id="report">
+  <section class="card">
+    <h2 data-t="result"></h2>
+    <div id="scoreline"></div>
+    <div id="warnings"></div>
+  </section>
+  <section class="card">
+    <h2 data-t="how"></h2>
+    <p id="readout" class="muted" role="status"></p>
+    <div id="chart"></div>
+    <div id="chartlegend" class="legend"></div>
+    <div id="facts"></div>
+  </section>
+  <section class="card">
+    <h2 data-t="lengths"></h2>
+    <div id="lengths"></div>
+  </section>
+  <section>
+    <h2 data-t="players"></h2>
+    <div id="players"></div>
+  </section>
+  <section class="card" id="shapecard">
+    <h2 data-t="shapes"></h2>
+    <div id="shapes"></div>
+    <p class="muted" data-t="shapeHint"></p>
+  </section>
+  <section class="card">
+    <h2 data-t="cannot"></h2>
+    <ul><li data-t="cannotShots"></li><li data-t="cannotWhy"></li><li data-t="cannotHabit"></li></ul>
+    <p data-t="estimates"></p>
+  </section>
+  <section class="card">
+    <h2 data-t="wrongTitle"></h2>
+    <p data-t="wrongHint"></p>
+    <textarea id="comment" maxlength="500"></textarea>
+    <div class="row"><button type="button" id="send" data-t="send"></button><span id="sent" role="status"></span></div>
+    <a class="tap" id="checklink2" data-t="checkLink"></a>
+  </section>
+</template>
+<script>
+const T = {
+  en: {
+    pageTitle: "Game report", checkLink: "Check the rallies",
+    result: "Result",
+    nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
+    unchecked: "Only {checked} of {total} rallies are checked, so these numbers can change.",
+    notFinal: "This score is not final yet.",
+    how: "How the game went", noRallies: "No rallies yet.",
+    chartHint: "Touch the chart to see the score after each rally.",
+    chartLabel: "Score after each rally", rallyAxis: "Rally", at: "Rally {n}: {near}–{far}",
+    bestRun: "Best run: {side} won {points} points in a row, rallies {from}–{to}.",
+    serving: "{side} won {won} of {served} points when serving.",
+    lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
+    bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
+    won: "{side} won", unknown: "Winner not known",
+    players: "Players", toTry: "One thing to try",
+    noTip: "Nothing clear to suggest from this game.",
+    receive_closer: "When you receive serve, you wait about {m} m from the net. Try standing half a step closer. Move up little by little until high serves over your head start to trouble you, then stop there.",
+    receive_closer_why: "Closer to the net, you meet low serves earlier and can hit down more often.",
+    partner_centre: "When your partner serves or receives, you stand about {m} m from the centre line. Try standing nearer the middle, unless you two planned it.",
+    partner_centre_why: "From the middle you can reach a reply to either side.",
+    stays_back: "You spend {pct}% of play at the back, and {partner} only {partner_pct}%. Is that your plan? If not, talk about when to change places.",
+    helpful: "Helpful", notRight: "Not right", thanks: "Thank you!", saving: "Saving…",
+    notSaved: "NOT saved: {reason}",
+    heatLabel: "Where {player} stood: a darker square means more time there. The net is at the top.",
+    heatHint: "Darker means more time there. Seen from behind the player, net at the top.",
+    net: "Net",
+    distance: "moved in rallies", about: "about {m}\u00a0m", speed: "average speed", back: "time at the back",
+    shots: "Winners: {w} · Mistakes: {e}", counted: "Counted in {k} of {n} rallies.",
+    seen: "The app saw this player only {p}% of the time.",
+    unseen: "The app could not follow this player in this game.",
+    shapes: "How each pair stood",
+    front_back: "Front and back", side_by_side: "Side by side", mixed: "In between",
+    gap: "About {m} m apart.",
+    shapeHint: "Front and back is the usual attacking shape, side by side the usual defending shape.",
+    cannot: "What this report can’t tell you",
+    cannotShots: "Shots such as smashes (the app can’t detect hits well enough yet).",
+    cannotWhy: "Why points were won or lost.",
+    cannotHabit: "Whether something is a habit (this is one game only).",
+    estimates: "All numbers are estimates from the video.",
+    wrongTitle: "Is something wrong?", wrongHint: "Tell us here. You can also check the rallies and correct them.",
+    send: "Send",
+    notReady: "This game has no report yet.",
+    loadFail: "Cannot load this report: {reason}. Reload to try again.",
+    noId: "No game chosen. Open this page from the game’s page.",
+    loading: "Loading…",
+  },
+  vi: {
+    pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu",
+    result: "Kết quả",
+    nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
+    unchecked: "Mới kiểm tra {checked}/{total} pha cầu, nên các số liệu này còn có thể thay đổi.",
+    notFinal: "Tỉ số này chưa phải tỉ số cuối cùng.",
+    how: "Diễn biến ván đấu", noRallies: "Chưa có pha cầu nào.",
+    chartHint: "Chạm vào biểu đồ để xem tỉ số sau từng pha cầu.",
+    chartLabel: "Tỉ số sau từng pha cầu", rallyAxis: "Pha", at: "Pha {n}: {near}–{far}",
+    bestRun: "Chuỗi điểm dài nhất: {side} thắng liền {points} điểm, từ pha {from} đến pha {to}.",
+    serving: "{side} thắng {won}/{served} điểm khi giao cầu.",
+    lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
+    watch: "Xem",
+    bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
+    won: "{side} thắng", unknown: "Chưa rõ bên thắng",
+    players: "Người chơi", toTry: "Một điều nên thử",
+    noTip: "Ván này chưa thấy điều gì rõ để góp ý.",
+    receive_closer: "Khi đỡ giao cầu, bạn đứng cách lưới khoảng {m} m. Hãy thử đứng gần lưới hơn nửa bước. Tiến lên từng chút cho tới khi bắt đầu khó đỡ quả giao cao qua đầu thì dừng ở đó.",
+    receive_closer_why: "Đứng gần lưới hơn, bạn chạm quả giao thấp sớm hơn và có nhiều cơ hội đánh cắm xuống hơn.",
+    partner_centre: "Khi đồng đội giao cầu hoặc đỡ giao cầu, bạn đứng cách vạch giữa sân khoảng {m} m. Hãy thử đứng gần giữa hơn, trừ khi hai bạn đã thống nhất trước.",
+    partner_centre_why: "Đứng ở giữa, bạn với tới được cầu trả về cả hai bên.",
+    stays_back: "Bạn đứng cuối sân {pct}% thời gian, còn {partner} chỉ {partner_pct}%. Đây có phải là chiến thuật của hai bạn không? Nếu không, hãy bàn trước khi nào nên đổi chỗ.",
+    helpful: "Có ích", notRight: "Chưa đúng", thanks: "Cảm ơn bạn!", saving: "Đang lưu…",
+    notSaved: "CHƯA lưu được: {reason}",
+    heatLabel: "Vị trí đứng của {player}: ô càng đậm là đứng đó càng lâu. Lưới ở phía trên.",
+    heatHint: "Màu càng đậm là đứng đó càng lâu. Nhìn từ sau lưng người chơi, lưới ở phía trên.",
+    net: "Lưới",
+    distance: "di chuyển trong các pha", about: "khoảng {m}\u00a0m", speed: "tốc độ trung bình", back: "thời gian ở cuối sân",
+    shots: "Cú ăn điểm: {w} · Đánh hỏng: {e}", counted: "Mới tính trên {k}/{n} pha cầu.",
+    seen: "Ứng dụng chỉ nhìn thấy người chơi này {p}% thời gian.",
+    unseen: "Ứng dụng không theo dõi được người chơi này trong ván.",
+    shapes: "Đội hình của mỗi cặp",
+    front_back: "Một trước một sau", side_by_side: "Ngang hàng", mixed: "Ở giữa hai kiểu",
+    gap: "Hai người cách nhau khoảng {m} m.",
+    shapeHint: "Một trước một sau thường là đội hình tấn công, đứng ngang hàng thường là đội hình phòng thủ.",
+    cannot: "Những điều báo cáo này chưa cho biết",
+    cannotShots: "Các cú đánh như đập cầu (ứng dụng chưa nhận ra cú đánh đủ tốt).",
+    cannotWhy: "Vì sao thắng hoặc thua điểm.",
+    cannotHabit: "Điều gì đó có phải là thói quen hay không (đây mới chỉ là một ván).",
+    estimates: "Mọi con số đều là ước tính từ video.",
+    wrongTitle: "Có gì chưa đúng?", wrongHint: "Bạn cho chúng mình biết ở đây. Bạn cũng có thể kiểm tra và sửa các pha cầu.",
+    send: "Gửi",
+    notReady: "Ván này chưa có báo cáo.",
+    loadFail: "Không tải được báo cáo: {reason}. Tải lại trang để thử lại.",
+    noId: "Chưa chọn ván. Hãy mở trang này từ trang của ván đấu.",
+    loading: "Đang tải…",
+  },
+};
+
+const $ = (id) => document.getElementById(id);
+const store = {  // localStorage can be blocked (private windows)
+  get(k) { try { return localStorage.getItem(`review.${k}`); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(`review.${k}`, v); } catch {} },
+};
+const id = new URLSearchParams(location.search).get("match");
+const api = `/api/matches/${encodeURIComponent(id)}`;
+
+let lang = store.get("lang") || (navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
+let data = null;
+let failure = ["loading"];  // [text key, values] shown instead of the report
+let picked = null;          // rally index shown on the score chart
+const photos = {};          // player id -> picture, once it has loaded
+const votes = {};           // player id -> {saving} | {saved} | {reason}
+let sent = {};              // the same for the comment box
+
+const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
+const num = (x, d = 1) => x.toLocaleString(lang, {minimumFractionDigits: d, maximumFractionDigits: d});
+const percent = (share) => Math.round(share * 100);
+
+function h(tag, props = {}, ...children) {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children.filter((c) => c !== null && c !== ""));
+  return el;
+}
+function s(tag, attrs = {}, ...children) {  // the same for SVG
+  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, value] of Object.entries(attrs)) el.setAttribute(k, value);
+  el.append(...children);
+  return el;
+}
+
+const playersOf = (side) => data.players.filter((p) => p.side === side);
+const player = (pid) => data.players.find((p) => p.id === pid);
+const label = (p) => p.name || p.id;
+const sideKind = (side) => t_(side + (playersOf(side).length > 1 ? "Pair" : "One"));
+const sideLabel = (side) => playersOf(side).map(label).join(" & ") || sideKind(side);
+const dot = (p) => { const d = h("span", {className: "dot"}); d.style.background = p.color; return d; };
+const picture = (p) => photos[p.id] ? photos[p.id].cloneNode() : null;
+const swatch = (cls, text) => h("span", {}, h("i", {className: cls}), text);
+
+// ---------------------------------------------------------------- sections
+
+function renderResult() {
+  const pair = (side) => h("div", {className: "pair"},
+    h("div", {className: "muted", textContent: sideKind(side)}),
+    ...playersOf(side).map((p) => photos[p.id] ? h("figure", {}, picture(p), label(p))
+      : h("span", {}, dot(p), label(p))));
+  $("scoreline").replaceChildren(pair("near"),
+    h("div", {id: "score", textContent: `${data.score.near} – ${data.score.far}`}), pair("far"));
+  const p = data.progress;
+  $("warnings").replaceChildren(...[
+    p.checked < p.total ? h("p", {className: "warn"}, `${t_("unchecked", p)} `,
+      h("a", {href: $("checklink").href, textContent: t_("checkLink")})) : null,
+    data.score_state !== "finished" ? h("p", {className: "warn", textContent: t_("notFinal")}) : null,
+  ].filter(Boolean));
+}
+
+// Score of both sides after each rally; a finger or the mouse reads one rally.
+function renderChart() {
+  const rs = data.rallies, box = $("chart"), sides = ["near", "far"];
+  $("readout").textContent = rs.length ? t_("chartHint") : t_("noRallies");
+  $("chartlegend").replaceChildren(...(rs.length ? sides.map((side) => swatch(side, sideLabel(side))) : []));
+  box.replaceChildren();
+  if (!rs.length) return;
+  const width = box.clientWidth, height = 210;
+  const top = 8, bottom = 34, left = 22;
+  const max = Math.max(5, ...sides.map((side) => rs.at(-1).score[side]));
+  const svg = s("svg", {viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": t_("chartLabel")});
+  box.append(svg);  // in the page first: the end labels are measured
+  const ends = sides.map((side) => {
+    const name = s("text", {class: "end"}, sideLabel(side));
+    const score = ` ${rs.at(-1).score[side]}`;
+    svg.append(name);
+    // a long pair of names is cut short; the legend has it in full
+    let text = sideLabel(side);
+    while (name.getComputedTextLength() > width * 0.3 && text.length > 1) {
+      text = text.slice(0, -1);
+      name.textContent = `${text.trimEnd()}…`;
+    }
+    name.append(score);
+    return {side, name, w: name.getComputedTextLength()};
+  });
+  const right = width - Math.max(...ends.map((e) => e.w)) - 12;
+  const x = (i) => rs.length > 1 ? left + i / (rs.length - 1) * (right - left) : (left + right) / 2;
+  const y = (v) => height - bottom - v / max * (height - top - bottom);
+
+  const step = max > 12 ? 5 : max > 6 ? 2 : 1;
+  for (let v = 0; v <= max; v += step)
+    svg.append(s("line", {x1: left, x2: right, y1: y(v), y2: y(v), stroke: "var(--line)"}),
+      s("text", {x: left - 5, y: y(v) + 4, "text-anchor": "end"}, String(v)));
+  const every = Math.max(1, Math.ceil(rs.length / 6 / 5) * 5);
+  for (let i = 0; i < rs.length; i++)
+    if (i === 0 || rs[i].n % every === 0 && x(i) - x(0) > 14)
+      svg.append(s("text", {x: x(i), y: height - bottom + 15, "text-anchor": "middle"}, String(rs[i].n)));
+  svg.append(s("text", {x: (left + right) / 2, y: height - 4, "text-anchor": "middle"}, t_("rallyAxis")));
+
+  for (const side of sides) {
+    svg.append(s("polyline", {points: rs.map((r, i) => `${x(i)},${y(r.score[side])}`).join(" "), fill: "none",
+      stroke: `var(--${side})`, "stroke-width": 2, "stroke-linejoin": "round"}),
+      s("circle", {cx: x(rs.length - 1), cy: y(rs.at(-1).score[side]), r: 4, fill: `var(--${side})`,
+        stroke: "#fff", "stroke-width": 2}));
+  }
+  // the two end labels must not sit on each other
+  for (const e of ends) e.y = y(rs.at(-1).score[e.side]) + 4;
+  const [hi, lo] = [...ends].sort((a, b) => a.y - b.y);
+  const lack = 15 - (lo.y - hi.y);
+  if (lack > 0) { hi.y -= lack / 2; lo.y += lack / 2; }
+  for (const e of ends) {
+    e.name.setAttribute("x", x(rs.length - 1) + 8);
+    e.name.setAttribute("y", Math.max(11, e.y));
+    svg.append(e.name);
+  }
+
+  const cross = s("line", {y1: top, y2: height - bottom, stroke: "var(--ink)", visibility: "hidden"});
+  svg.append(cross);
+  const show = (i) => {
+    picked = i;
+    cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
+    $("readout").textContent = t_("at", {n: rs[i].n, ...rs[i].score});
+  };
+  const at = (e) => {
+    const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * width;
+    show(Math.max(0, Math.min(rs.length - 1, Math.round((px - left) / (right - left) * (rs.length - 1)))));
+  };
+  svg.onpointerdown = svg.onpointermove = at;
+  if (picked !== null) show(picked);
+}
+
+function renderFacts() {
+  const facts = [], run = data.best_run;
+  if (run) facts.push(t_("bestRun", {side: sideLabel(run.side), points: run.points, from: run.from_n, to: run.to_n}));
+  for (const side of ["near", "far"]) {
+    const v = data.serving[side];
+    if (v.served) facts.push(t_("serving", {side: sideLabel(side), ...v}));
+  }
+  $("facts").replaceChildren(...facts.map((text) => h("p", {textContent: text})));
+}
+
+function renderLengths() {
+  const l = data.lengths;
+  if (!l.count) { $("lengths").replaceChildren(h("p", {className: "muted", textContent: t_("noRallies")})); return; }
+  const longest = l.longest && h("p", {}, t_("longest", {s: num(l.longest.s)}), " ",
+    data.youtube ? h("a", {className: "tap", target: "_blank", rel: "noopener", textContent: `▶ ${t_("watch")}`,
+      href: `https://youtu.be/${encodeURIComponent(data.youtube)}?t=${Math.max(0, Math.floor(l.longest.start_t) - 1)}`})
+    : null);
+  const total = (b) => b.near + b.far + b.unknown;
+  const most = Math.max(1, ...l.bins.map(total));
+  const bins = l.bins.map((b, i) => {
+    const bar = h("div", {className: "stack"}, ...["near", "far", "unknown"].filter((k) => b[k]).map((k) => {
+      const seg = h("span", {className: k, textContent: b[k],
+        title: k === "unknown" ? t_("unknown") : t_("won", {side: sideLabel(k)})});
+      seg.style.flex = `${b[k]} 1 0`;
+      return seg;
+    }));
+    bar.style.width = `${total(b) / most * 100}%`;
+    return h("div", {className: "bin"}, h("span", {className: "muted", textContent: t_(`bin${i}`)}),
+      total(b) ? bar : h("span", {className: "muted", textContent: "0"}));
+  });
+  $("lengths").replaceChildren(
+    h("p", {textContent: t_("average", {s: num(l.average_s)})}), ...(longest ? [longest] : []), ...bins,
+    h("div", {className: "legend"},
+      ...["near", "far"].map((side) => swatch(side, t_("won", {side: sideLabel(side)}))),
+      l.bins.some((b) => b.unknown) ? swatch("unknown", t_("unknown")) : ""));
+}
+
+// Half a court seen from behind the player: net at the top, 1 unit = 1 m.
+function court(p, heat, max) {
+  const svg = s("svg", {viewBox: "-0.1 -0.6 6.3 7.7", class: "court", role: "img",
+    "aria-label": t_("heatLabel", {player: label(p)})});
+  svg.append(s("rect", {x: 0, y: 0, width: 6.1, height: 7, fill: "#f6f7f9"}));
+  heat.forEach((row, r) => row.forEach((share, c) => {
+    if (share > 0) svg.append(s("rect", {x: c * 6.1 / 12, y: r / 2, width: 6.1 / 12, height: 0.5,
+      fill: "var(--heat)", "fill-opacity": Math.pow(share / max, 0.7).toFixed(3)}));
+  }));
+  const line = (x1, y1, x2, y2, w = 0.035) =>
+    svg.append(s("line", {x1, y1, x2, y2, stroke: "#7b8593", "stroke-width": w}));
+  for (const x of [0, 0.46, 5.64, 6.1]) line(x, 0, x, 6.7);
+  for (const y of [1.98, 5.94, 6.7]) line(0, y, 6.1, y);
+  line(3.05, 1.98, 3.05, 6.7);
+  line(-0.1, 0, 6.2, 0, 0.11);
+  svg.append(s("text", {x: 3.05, y: -0.2, "text-anchor": "middle", "font-size": 0.38, fill: "var(--muted)"},
+    t_("net")));
+  return svg;
+}
+
+function renderTip(p, tip) {
+  const box = h("div", {className: "tip"}, h("h3", {textContent: t_("toTry")}));
+  if (!tip) { box.append(h("p", {textContent: t_("noTip")})); return box; }
+  const values = {pct: tip.pct, partner_pct: tip.partner_pct,
+    m: tip.m == null ? "" : num(tip.m), partner: tip.partner ? label(player(tip.partner)) : ""};
+  box.append(h("p", {textContent: t_(tip.kind, values)}));
+  const why = T[lang][`${tip.kind}_why`];
+  if (why) box.append(h("p", {className: "muted", textContent: why}));
+  const state = votes[p.id] || {}, key = `vote.${id}.${p.id}.${tip.kind}`;
+  const mine = store.get(key);
+  box.append(h("div", {className: "row"},
+    ...[["helpful", "helpful"], ["wrong", "notRight"]].map(([vote, text]) => h("button", {
+      type: "button", textContent: `${mine === vote ? "✓ " : ""}${t_(text)}`, className: mine === vote ? "sel" : "",
+      ariaPressed: String(mine === vote), disabled: !!state.saving,
+      onclick: () => feedback({about: `tip:${p.id}`, tip: tip.kind, vote, text: ""}, (now) => {
+        votes[p.id] = now;
+        if (now.saved) store.set(key, vote);
+        renderPlayers();
+      }),
+    })), statusText(state)));
+  return box;
+}
+
+function renderPlayers() {
+  const max = Math.max(0.01, ...Object.values(data.stats).flatMap((x) => x.heat ? x.heat.flat() : []));
+  const order = [...playersOf("near"), ...playersOf("far")];
+  $("players").replaceChildren(...order.map((p) => {
+    const x = data.stats[p.id] || {};
+    const card = h("div", {className: "card"},
+      h("div", {className: "who"}, picture(p), h("div", {},
+        h("h3", {}, dot(p), label(p)), h("div", {className: "muted", textContent: sideKind(p.side)}))),
+      renderTip(p, x.tip));
+    if (!x.heat || !x.zones) {
+      card.append(h("p", {className: "muted", textContent: t_("unseen")}));
+    } else {
+      const stat = (value, text) => h("div", {}, h("b", {textContent: value}),
+        h("span", {className: "muted", textContent: text}));
+      card.append(court(p, x.heat, max),
+        h("p", {className: "muted center", textContent: t_("heatHint")}),
+        h("div", {className: "nums"},
+          stat(t_("about", {m: num(x.distance_m, 0)}), t_("distance")),
+          stat(x.speed_mps == null ? "–" : `${num(x.speed_mps)}\u00a0m/s`, t_("speed")),
+          stat(`${percent(x.zones.rear)}%`, t_("back"))));
+    }
+    if (data.last_shots > 0) card.append(
+      h("p", {textContent: t_("shots", {w: x.winners || 0, e: x.errors || 0})}),
+      data.last_shots < data.lengths.count ? h("p", {className: "muted",
+        textContent: t_("counted", {k: data.last_shots, n: data.lengths.count})}) : "");
+    if (x.heat && x.seen < 0.8)
+      card.append(h("p", {className: "warn", textContent: t_("seen", {p: percent(x.seen)})}));
+    return card;
+  }));
+}
+
+function renderShapes() {
+  const sides = ["near", "far"].filter((side) => data.pairs && data.pairs[side]);
+  $("shapecard").hidden = !sides.length;
+  const shapes = ["front_back", "side_by_side", "mixed"];
+  $("shapes").replaceChildren(...sides.map((side) => {
+    const v = data.pairs[side];
+    const bar = h("div", {className: "stack shape", ariaHidden: "true"}, ...shapes.filter((k) => v[k] > 0).map((k) => {
+      const seg = h("span", {className: k});
+      seg.style.flex = `${v[k]} 1 0`;
+      return seg;
+    }));
+    return h("div", {style: "margin-bottom:12px"}, h("h3", {textContent: sideLabel(side)}), bar,
+      h("div", {className: "legend"}, ...shapes.map((k) => swatch(k, `${t_(k)} ${percent(v[k])}%`))),
+      h("div", {textContent: t_("gap", {m: num(v.gap_m)})}));
+  }));
+}
+
+// ---------------------------------------------------------------- feedback
+
+const statusText = (state) => h("span", {role: "status", className: state.reason ? "err" : "",
+  textContent: state.saving ? t_("saving") : state.saved ? t_("thanks")
+    : state.reason ? t_("notSaved", state) : ""});
+
+// tell() hears {saving}, then {saved} or {reason}
+async function feedback(body, tell) {
+  tell({saving: true});
+  try {
+    const r = await fetch(`${api}/report/feedback`, {method: "POST", signal: AbortSignal.timeout(20000),
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+    if (!r.ok) throw new Error(await detail(r));
+  } catch (e) { tell({reason: e.message}); return; }
+  tell({saved: true});
+}
+
+function renderSent() {
+  $("sent").replaceChildren(statusText(sent));
+  $("send").disabled = !!sent.saving || !$("comment").value.trim();
+}
+
+// ---------------------------------------------------------------- start
+
+async function detail(r) {
+  try {
+    const d = (await r.json()).detail;
+    return typeof d === "string" ? d : JSON.stringify(d) || r.statusText;
+  } catch { return r.statusText || `HTTP ${r.status}`; }
+}
+
+function render() {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t_(el.dataset.t);
+  for (const b of $("lang").children) b.className = b.dataset.lang === lang ? "sel" : "";
+  let title = (data && data.title) || t_("pageTitle");
+  if (lang === "vi") title = title.replace(/^Game (?=\d+$)/, "Ván ");
+  $("title").textContent = document.title = title;
+  $("fail").hidden = !failure;
+  if (failure) $("fail").textContent = t_(...failure);
+  if (!data) return;
+  renderResult();
+  renderChart();
+  renderFacts();
+  renderLengths();
+  renderPlayers();
+  renderShapes();
+  renderSent();
+}
+
+for (const b of $("lang").children)
+  b.onclick = () => { lang = b.dataset.lang; store.set("lang", lang); render(); };
+
+(async () => {
+  if (id) {
+    $("checklink").href = `/review?match=${encodeURIComponent(id)}`;
+    $("checklink").hidden = false;
+  }
+  if (!id) failure = ["noId"];
+  render();
+  if (!id) return;
+  try {
+    const r = await fetch(`${api}/report`, {cache: "no-store"});
+    if (!r.ok) throw Object.assign(new Error(await detail(r)), {status: r.status});
+    data = await r.json();
+  } catch (e) {
+    failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: e.message}];
+    render();
+    return;
+  }
+  failure = null;
+  document.querySelector("main").append($("report").content);
+  $("checklink2").href = $("checklink").href;
+  $("comment").oninput = () => { sent = {}; renderSent(); };
+  $("send").onclick = () => {
+    const text = $("comment").value.trim();
+    feedback({about: "report", tip: null, vote: null, text}, (now) => {
+      sent = now;
+      if (now.saved) $("comment").value = "";
+      renderSent();
+    });
+  };
+  for (const p of data.players) {
+    const img = h("img", {alt: "", className: "pic", src: `${api}/players/${encodeURIComponent(p.id)}.jpg`,
+      onload: () => { photos[p.id] = img; renderResult(); renderPlayers(); }});
+    img.style.borderColor = p.color;
+  }
+  render();
+  let width = innerWidth;  // the chart is drawn to the width it has
+  addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; renderChart(); } });
+})();
+</script>
+</body>
+</html>

@@ -61,7 +61,23 @@ def test_marks_then_automatic_and_kept_when_corrected(tmp_path):
         ("1.50", "hand"), ("6.00", "auto")]
     (tmp_path / "rally_marks.json").write_text(json.dumps({**marks, "done": True}))
     edits.set_rally_winner(tmp_path, 1.5, "near")
+    (tmp_path / rd.POSITIONS).unlink()
     assert rd.run(tmp_path, tmp_path / "video.mp4")["kept"] is True
+    assert (tmp_path / rd.POSITIONS).exists()  # written for a kept draft too
     assert len(load(tmp_path)["rallies"]) == 2
     assert rd.run(tmp_path, tmp_path / "video.mp4", redo=True)["kept"] is False
     assert [r["source"] for r in load(tmp_path)["rallies"]] == ["hand"]
+
+
+def test_positions_on_a_grid_with_guesses_marked(tmp_path):
+    write_run(tmp_path)  # its table has no filled or hidden column
+    rd.run(tmp_path, tmp_path / "video.mp4")
+    p = json.loads((tmp_path / rd.POSITIONS).read_text())
+    assert p["t0"] == 0.0 and p["dt"] == 0.2 and sorted(p["players"]) == ["P1", "P2", "P3"]
+    assert len(p["players"]["P1"]) == 50 and p["players"]["P1"][1] == [3.25, 5.0]
+
+    table = {"t": [0.0, 0.25, 0.4, 1.0], "slot": ["near_1"] * 4, "x": [1.0, 2.0, 3.0, float("nan")],
+             "y": [1.234] * 4, "filled": [False, True, False, False],
+             "hidden": [False, False, True, False]}
+    got = rd.positions(table, "slot", rd.np.array([0.0, 0.2, 0.4, 0.6, 1.0]))
+    assert got == {"near_1": [[1.0, 1.23], [2.0, 1.23, 1], [3.0, 1.23, 1], None, None]}

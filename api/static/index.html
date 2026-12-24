@@ -540,7 +540,7 @@
         </div>
         <div class="res-right">
           <div class="card">
-            <div class="row" style="margin-top:0"><a id="reviewlink">Check the rallies</a></div>
+            <div class="row" style="margin-top:0"><a id="reviewlink">Check the rallies</a> <a id="reportlink">Report</a></div>
             <div id="summary"></div>
           </div>
           <div class="subtabs" role="tablist">
@@ -1085,6 +1085,7 @@ async function refreshLegacy() {
   $("log").href = single && bid !== cur ? logUrl(bid) : file("job.log");
   $("labellink").href = `/label?match=${cur}`;
   $("reviewlink").href = `/review?match=${cur}`;
+  $("reportlink").href = `/report?match=${cur}`;
   fillBanner($("jobbanner"), bst, bid, jobInfo(m, bst.job));
   $("vinfo").textContent = (m.video ? `${m.video.width}x${m.video.height}, ` +
       `${m.video.duration_s.toFixed(1)} s, ${m.video.fps_measured.toFixed(1)} fps` +
