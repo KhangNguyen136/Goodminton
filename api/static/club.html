@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Our badminton games</title>
+<style>
+  /* the same look as report.html */
+  :root { --bg:#F4F6F4; --surface:#FFFFFF; --ink:#17211C; --muted:#55616E; --line:#DCE2DE;
+          --accent:#17633F; --accent-tint:#E6F1EB; --error:#B91C1C; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--surface);
+         color: var(--ink); -webkit-text-size-adjust: 100%; overflow-wrap: anywhere; }
+  header { min-height: 57px; padding: 4px 16px; border-bottom: 1px solid var(--line); background: var(--surface);
+           display: flex; gap: 8px; align-items: center; }
+  h1 { font-size: 17px; margin: 0; flex: 1; min-width: 0; }
+  h2 { font-size: 20px; margin: 0 0 12px; }
+  main { max-width: 900px; margin: 0 auto; }
+  section { padding: 24px 16px; }
+  section + section, #videos:not(:empty) + section { border-top: 1px solid var(--line); }
+  p { margin: 8px 0; }
+  .muted { color: var(--muted); font-size: 14px; }
+  .err { color: var(--error); font-weight: 700; }
+  button, .game { font: inherit; color: var(--ink); min-height: 48px; padding: 8px 16px; border: 1px solid var(--line);
+           border-radius: 10px; background: var(--surface); cursor: pointer; text-decoration: none; font-weight: 600;
+           display: flex; align-items: center; justify-content: center; touch-action: manipulation; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  button.text { border: 0; background: none; color: var(--accent); padding: 8px; }
+  button:disabled { opacity: .45; cursor: default; }
+  @media (hover: hover) { .game:hover { background: var(--accent-tint); } }
+  :is(button, a, input):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; }
+  form { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  label { width: 100%; font-weight: 600; }
+  input { font: inherit; flex: 1 1 200px; min-width: 0; min-height: 48px; padding: 8px 12px; border: 1px solid var(--line);
+          border-radius: 10px; }
+  ul { list-style: none; margin: 12px 0; padding: 0; }
+  li { display: flex; gap: 16px; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+  li a { color: var(--accent); }
+  @media (min-width: 700px) {
+    body { background: var(--bg); }
+    main { padding: 16px; display: grid; gap: 16px; }
+    #videos { display: contents; }
+    section { background: var(--surface); border: 1px solid var(--line) !important; border-radius: 12px; padding: 24px; }
+  }
+</style>
+</head>
+<body>
+<header><h1 data-t="title"></h1><button type="button" id="lang" class="text"></button></header>
+<main>
+  <div id="videos"></div>
+  <section id="member" hidden>
+    <div id="guest">
+      <h2 data-t="members"></h2>
+      <p class="muted" data-t="membersHint"></p>
+      <form id="login"><label for="code" data-t="code"></label>
+        <input id="code" type="password" autocomplete="current-password" required>
+        <button class="primary" data-t="signIn"></button></form>
+    </div>
+    <div id="signed">
+      <h2 data-t="add"></h2>
+      <p data-t="addHint"></p>
+      <form id="ask"><label for="url" data-t="link"></label>
+        <input id="url" type="url" inputmode="url" placeholder="https://youtu.be/…" required>
+        <button class="primary" data-t="send"></button></form>
+    </div>
+    <p id="msg" role="status"></p>
+    <ul id="asked"></ul>
+    <button type="button" id="logout" class="text" data-t="signOut"></button>
+  </section>
+</main>
+<script>
+const T = {
+  en: {
+    title: "Our badminton games", game: "Game {n}", untitled: "Video", none: "No games yet.", loading: "Loading…",
+    members: "For members", membersHint: "Sign in to correct a game or to add a video. Everybody can read the reports and send comments.",
+    code: "Member code", signIn: "Sign in", signOut: "Sign out",
+    add: "Add a video", addHint: "Upload the video to YouTube first, as “Unlisted”, and paste its link here. The analysis takes some hours, and somebody has to start it.",
+    link: "YouTube link", send: "Send", sent: "Thank you! We have your link.", ready: "Ready", waiting: "Waiting",
+    e400: "This is not a link to a YouTube video.", e401: "Please sign in again.", e403: "This code is not right.",
+    e409: "This video is already here.", e429: "Too many tries. Wait 10 minutes and try again.",
+    other: "That did not work. Check your connection and try again.",
+  },
+  vi: {
+    title: "Các ván cầu của câu lạc bộ", game: "Ván {n}", untitled: "Video", none: "Chưa có ván nào.", loading: "Đang tải…",
+    members: "Dành cho thành viên", membersHint: "Đăng nhập để sửa kết quả một ván hoặc thêm video. Ai cũng xem được báo cáo và gửi góp ý.",
+    code: "Mã thành viên", signIn: "Đăng nhập", signOut: "Đăng xuất",
+    add: "Thêm video", addHint: "Bạn tải video lên YouTube trước, chọn chế độ “Không công khai”, rồi dán đường dẫn vào đây. Việc phân tích mất vài giờ và cần có người bấm chạy.",
+    link: "Đường dẫn YouTube", send: "Gửi", sent: "Cảm ơn bạn! Đã nhận đường dẫn.", ready: "Đã xong", waiting: "Đang chờ",
+    e400: "Đây không phải đường dẫn của một video YouTube.", e401: "Bạn đăng nhập lại nhé.", e403: "Mã chưa đúng.",
+    e409: "Video này đã có rồi.", e429: "Bạn thử quá nhiều lần. Đợi 10 phút rồi thử lại nhé.",
+    other: "Chưa được. Bạn kiểm tra mạng rồi thử lại nhé.",
+  },
+};
+const $ = (id) => document.getElementById(id);
+const store = {  // the language is shared with the other pages; storage can be blocked
+  get(k) { try { return localStorage.getItem(`review.${k}`); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(`review.${k}`, v); } catch {} },
+};
+let lang = store.get("lang") || (navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
+let videos = null, isMember = null, asked = [], message = ["loading"];  // message: [text key, is it an error]
+const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
+const h = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+async function call(url, body) {
+  const r = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(body)} : {cache: "no-store"});
+  if (!r.ok) throw Object.assign(new Error(), {status: r.status});
+  return r.json();
+}
+const failed = (e) => { message = [T.en[`e${e.status}`] ? `e${e.status}` : "other", true]; };
+
+function render() {
+  document.documentElement.lang = lang;
+  for (const el of document.querySelectorAll("[data-t]")) el.textContent = t_(el.dataset.t);
+  document.title = t_("title");
+  $("lang").lang = lang === "vi" ? "en" : "vi";
+  $("lang").textContent = lang === "vi" ? "English" : "Tiếng Việt";
+  $("videos").replaceChildren(...(videos === null ? [] : videos.length ? videos.map((v) => h("section", {},
+    h("h2", {textContent: v.title || t_("untitled")}),
+    h("div", {className: "games"}, ...v.games.map((g) => h("a", {className: "game",
+      href: `/report?match=${encodeURIComponent(g.id)}`, textContent: t_("game", g)})))))
+    : [h("section", {textContent: t_("none")})]));
+  $("member").hidden = isMember === null && !message;
+  $("guest").hidden = isMember !== false;
+  $("signed").hidden = $("logout").hidden = isMember !== true;
+  $("msg").textContent = message ? t_(message[0]) : "";
+  $("msg").className = message && message[1] ? "err" : "";
+  $("asked").replaceChildren(...asked.toReversed().map((r) => h("li", {},
+    h("a", {href: r.url, target: "_blank", rel: "noopener", textContent: r.url.replace("https://", "")}),
+    h("span", {className: "muted", textContent: t_(r.ready ? "ready" : "waiting")}))));
+}
+// a form that cannot be sent twice
+function onSubmit(form, action) {
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const b = form.querySelector("button");
+    b.disabled = true; message = null; render();
+    try { await action(); } catch (e) {
+      failed(e);
+      if (e.status === 401) { isMember = false; asked = []; }
+    }
+    b.disabled = false; render();
+  };
+}
+onSubmit($("login"), async () => {
+  await call("/api/login", {code: $("code").value});
+  $("code").value = "";
+  isMember = true;
+  // sent here by the review page: back to it, and to no other address
+  const next = new URLSearchParams(location.search).get("next") || "";
+  if (/^\/review\?match=[0-9a-z.]+&rally=[\w.%-]*$/.test(next)) { location.href = next; return; }
+  asked = await call("/api/requests");
+});
+onSubmit($("ask"), async () => {
+  asked = await call("/api/requests", {url: $("url").value});
+  $("url").value = "";
+  message = ["sent"];
+});
+$("logout").onclick = async () => {
+  message = null;
+  try { await call("/api/logout", {}); isMember = false; asked = []; } catch (e) { failed(e); }
+  render();
+};
+$("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); render(); };
+
+(async () => {
+  render();
+  try {
+    let me;
+    [videos, me] = await Promise.all([call("/api/club"), call("/api/me")]);
+    isMember = me.member;
+    message = null;
+    if (isMember) asked = await call("/api/requests");
+  } catch (e) { failed(e); }
+  render();
+  if (location.hash === "#member") $("member").scrollIntoView();
+})();
+</script>
+</body>
+</html>

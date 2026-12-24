@@ -22,6 +22,8 @@
   #games { font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); min-height: 48px; padding: 4px 8px;
            border: 1px solid var(--line); border-radius: 10px; background: var(--surface); max-width: 60vw; }
   #lang { margin-left: auto; flex: none; }
+  #telllink { display: flex; margin: 0 auto; }
+  #home { min-width: 44px; margin-left: -8px; }
   main { max-width: 900px; margin: 0 auto; }
   .card { margin: 0; padding: 24px 16px; min-width: 0; }
   .card:not([hidden]) ~ .card { border-top: 1px solid var(--line); }
@@ -137,6 +139,8 @@
 </head>
 <body>
 <header>
+  <a id="home" class="text" href="/"><svg class="icon" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor"
+    stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></a>
   <h1 id="title"></h1>
   <select id="games" hidden></select>
   <button type="button" id="lang" class="text"></button>
@@ -151,7 +155,8 @@
     <div class="row nav"><button type="button" id="prev"></button><p id="now" role="status"></p>
       <button type="button" id="next" class="primary"></button></div>
     <p id="unsure" class="muted" data-t="unsure" hidden></p>
-    <a class="text" id="fixlink" data-t="fixRally"></a>
+    <a class="text" id="fixlink" data-t="fixRally" hidden></a>
+    <button type="button" class="text" id="telllink" data-t="tellRally" hidden></button>
     <a class="text" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube" hidden></a>
   </section>
   <section class="card">
@@ -182,7 +187,8 @@
   </details>
   <section class="card">
     <h2 id="wrongh" data-t="wrongTitle"></h2>
-    <p data-t="wrongHint"></p>
+    <p id="wronghint"></p>
+    <p id="aboutrally" class="row" hidden><b></b><button type="button" class="text" data-t="wholeGame"></button></p>
     <textarea id="comment" maxlength="500" aria-labelledby="wrongh"></textarea>
     <div class="row"><button type="button" id="send" data-t="send"></button><span id="sent" role="status"></span></div>
   </section>
@@ -190,7 +196,7 @@
 <script>
 const T = {
   en: {
-    pageTitle: "Game report", checkLink: "Check the rallies", game: "Game {n}", chooseGame: "Choose a game",
+    pageTitle: "Game report", checkLink: "Check the rallies", game: "Game {n}", chooseGame: "Choose a game", home: "All games",
     soFar: "Score so far",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     unchecked: "Only {checked} of {total} rallies are checked, so these numbers can change.",
@@ -201,7 +207,8 @@ const T = {
     bestRun: "Best run", runValue: "{points} points in a row, rallies {from}–{to}",
     serving: "Points won on own serve",
     average: "Average rally", longest: "Longest rally", secs: "{s} s", watch: "Watch", watchRally: "Watch rally {n}",
-    fixRally: "Something wrong? Fix this rally", moreLengths: "Short and long rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
+    fixRally: "Something wrong? Fix this rally", tellRally: "Something wrong? Tell us",
+    aboutRally: "About rally {n}", wholeGame: "About the whole game", moreLengths: "Short and long rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
     unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube", outside: "This part of the video is not this game.",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
     won: "{side} won", unknown: "Winner not known",
@@ -230,7 +237,7 @@ const T = {
     cannotWhy: "Why points were won or lost.",
     cannotHabit: "Whether something is a habit (this is one game only).",
     estimates: "All numbers are estimates from the video.",
-    wrongTitle: "Is something wrong?", wrongHint: "Tell us here. To correct a rally, use the link under the video.",
+    wrongTitle: "Is something wrong?", wrongHint: "Tell us here. To correct a rally, use the link under the video.", guestHint: "Tell us here, and a member will correct it.",
     send: "Send",
     notReady: "This game has no report yet.",
     loadFail: "Cannot load this report: {reason}. Reload to try again.",
@@ -238,7 +245,7 @@ const T = {
     loading: "Loading…",
   },
   vi: {
-    pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu", game: "Ván {n}", chooseGame: "Chọn ván",
+    pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu", game: "Ván {n}", chooseGame: "Chọn ván", home: "Tất cả các ván",
     soFar: "Tỉ số tạm tính",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     unchecked: "Mới kiểm tra {checked}/{total} pha cầu, nên các số liệu này còn có thể thay đổi.",
@@ -249,7 +256,8 @@ const T = {
     bestRun: "Chuỗi điểm dài nhất", runValue: "{points} điểm liền, pha {from}–{to}",
     serving: "Điểm thắng khi giao cầu",
     average: "Trung bình một pha", longest: "Pha dài nhất", secs: "{s} giây", watch: "Xem", watchRally: "Xem pha {n}",
-    fixRally: "Có gì sai? Sửa pha này", moreLengths: "Pha ngắn và pha dài", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
+    fixRally: "Có gì sai? Sửa pha này", tellRally: "Có gì sai? Báo cho chúng mình",
+    aboutRally: "Về pha {n}", wholeGame: "Góp ý cho cả ván", moreLengths: "Pha ngắn và pha dài", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
     unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube", outside: "Đoạn video này không thuộc ván này.",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
     won: "{side} thắng", unknown: "Chưa rõ bên thắng",
@@ -278,7 +286,7 @@ const T = {
     cannotWhy: "Vì sao thắng hoặc thua điểm.",
     cannotHabit: "Điều gì đó có phải là thói quen hay không (đây mới chỉ là một ván).",
     estimates: "Mọi con số đều là ước tính từ video.",
-    wrongTitle: "Có gì chưa đúng?", wrongHint: "Bạn cho chúng mình biết ở đây. Muốn sửa một pha cầu, bấm dòng chữ ngay dưới video.",
+    wrongTitle: "Có gì chưa đúng?", wrongHint: "Bạn cho chúng mình biết ở đây. Muốn sửa một pha cầu, bấm dòng chữ ngay dưới video.", guestHint: "Bạn cho chúng mình biết ở đây, một thành viên sẽ sửa.",
     send: "Gửi",
     notReady: "Ván này chưa có báo cáo.",
     loadFail: "Không tải được báo cáo: {reason}. Tải lại trang để thử lại.",
@@ -301,6 +309,8 @@ let lang = store.get("lang") || (navigator.language.toLowerCase().startsWith("vi
 let data = null;
 let failure = ["loading"];  // [text key, values] shown instead of the report
 let chosen = null;          // the player whose card is shown
+let isMember = false;       // members correct a game, guests tell us
+let about = null;           // the rally the comment is about; null: the whole game
 let picked = null;          // rally index shown on the score chart
 const photos = {};          // player id -> picture, once it has loaded
 const votes = {};           // player id -> {saving} | {saved} | {reason}
@@ -369,7 +379,8 @@ function renderResult() {
   $("scoreline").replaceChildren(...scoreline(data.score, final ? (winner === "near" ? "far" : "near") : null));
   const warning = (...parts) => h("p", {className: "warn"}, icon("warning"), h("span", {}, ...parts));
   $("warnings").replaceChildren(...[
-    p.checked < p.total ? warning(t_("unchecked", p), h("a", {href: reviewUrl, textContent: t_("checkLink")})) : null,
+    p.checked < p.total ? warning(t_("unchecked", p),
+      isMember ? h("a", {href: reviewUrl, textContent: t_("checkLink")}) : "") : null,
     data.score_state !== "finished" && p.checked === p.total ? warning(t_("notFinal")) : null,
   ].filter(Boolean));
 }
@@ -393,6 +404,8 @@ function renderWatch() {
   $("next").replaceChildren(more ? t_("game", {n: more.n}) : t_("next"), icon("chevron-right"));
   $("next").disabled = rallyNow === rs.length - 1 && !more;
   $("fixlink").href = `${reviewUrl}&rally=${encodeURIComponent(r.key)}`;
+  $("fixlink").hidden = !isMember;
+  $("telllink").hidden = isMember || outside;
   const score = over ? r.score : rs[rallyNow - 1]?.score ?? {near: 0, far: 0};
   $("live").hidden = outside;
   $("live").replaceChildren(...scoreline(score));
@@ -686,6 +699,9 @@ async function feedback(body, tell) {
 }
 
 function renderSent() {
+  $("wronghint").textContent = t_(isMember ? "wrongHint" : "guestHint");
+  $("aboutrally").hidden = !about;
+  if (about) $("aboutrally").firstChild.textContent = t_("aboutRally", about);
   $("sent").replaceChildren(statusText(sent));
   $("send").disabled = !!sent.saving || !$("comment").value.trim();
 }
@@ -705,6 +721,7 @@ function render() {
   const other = lang === "vi" ? "en" : "vi";
   $("lang").lang = other;  // the button names the other language, in that language
   $("lang").textContent = other === "vi" ? "Tiếng Việt" : "English";
+  $("home").ariaLabel = $("home").title = t_("home");
   let title = (data && data.title) || t_("pageTitle");
   if (lang === "vi") title = title.replace(/^Game (?=\d+$)/, "Ván ");
   $("title").textContent = document.title = title;
@@ -732,6 +749,8 @@ $("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); rend
     const r = await fetch(`${api}/report`, {cache: "no-store"});
     if (!r.ok) throw Object.assign(new Error(await detail(r)), {status: r.status});
     data = await r.json();
+    const me = await fetch("/api/me", {cache: "no-store"});
+    isMember = me.ok && (await me.json()).member;
   } catch (e) {
     failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: e.message}];
     render();
@@ -741,10 +760,18 @@ $("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); rend
   rallyNow = Math.max(0, data.rallies.findIndex((r) => String(r.key) === params.get("rally")));
   document.querySelector("main").append($("report").content);
   $("comment").oninput = () => { sent = {}; renderSent(); };
+  $("telllink").onclick = () => {
+    about = data.rallies[rallyNow]; sent = {};
+    renderSent();
+    $("comment").scrollIntoView({block: "center"});
+    $("comment").focus({preventScroll: true});
+  };
+  $("aboutrally").lastChild.onclick = () => { about = null; renderSent(); };
   $("send").onclick = () => {
     const text = $("comment").value.trim();
-    feedback({about: "report", tip: null, vote: null, text}, (now) => {
+    feedback({about: "report", tip: null, vote: null, text, rally: about?.key ?? null}, (now) => {
       sent = now;
+      if (now.saved) about = null;
       if (now.saved && $("comment").value.trim() === text) $("comment").value = "";
       renderSent();
     });

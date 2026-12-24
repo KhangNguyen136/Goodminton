@@ -18,6 +18,8 @@ cv/               Python pipeline (uv project, run commands from inside cv/)
   stages/         one module per stage: calibrate, track_players, track_shuttle, ...
   tests/          pytest
 api/              MVP backend (FastAPI, thread worker) + plain web pages (review, report, ...)
+  app.py          the owner's tool: no login, never reachable from outside
+  club_site.py    the public site: an allow-list of routes, guests and members
 worker/           GPU worker wrapping cv/ (later)
 web/              Next.js review app (later)
 mobile/           React Native (Expo) recording app: capture-settings spike so far

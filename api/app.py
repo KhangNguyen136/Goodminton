@@ -989,10 +989,16 @@ def player_picture(match_id: str, pid: str) -> Response:
 # Report: what club members read, computed from the checked rallies and the players' positions
 # (cv/report.py). Their votes on the tips are kept in report_feedback.json.
 
-FEEDBACK_FIELDS = {"about", "tip", "vote", "text"}
+FEEDBACK_FIELDS = {"about", "tip", "vote", "text", "rally"}
 TIPS = (None, "receive_closer", "partner_centre", "stays_back")
 VOTES = (None, "helpful", "wrong")
 MAX_FEEDBACK = 500
+
+
+@app.get("/api/me")
+def me() -> dict:
+    """Here everybody is the owner. On the club's site this tells guests from members."""
+    return {"member": True}
 
 
 @app.get("/report", response_class=HTMLResponse)
@@ -1039,10 +1045,13 @@ def report_feedback(match_id: str, body: dict) -> dict:
         raise HTTPException(400, "text is not valid") from e
     if vote is None and not text.strip():
         raise HTTPException(400, "give a vote or write something")
+    rally = body.get("rally")  # the key of the rally a comment is about
+    if rally is not None and rally not in [r["key"] for r in _review_view(d, draft)["rallies"]]:
+        raise HTTPException(400, "no such rally")
     path = d / "report_feedback.json"
     with _REVIEW_LOCK:
         _write_atomic(path, json.dumps([*(_read_json(path) or []), {
-            "about": about, "tip": tip, "vote": vote, "text": text,
+            "about": about, "tip": tip, "vote": vote, "text": text, "rally": rally,
             "at": datetime.now(UTC).isoformat(timespec="seconds")}], indent=1))
     return {"ok": True}
 

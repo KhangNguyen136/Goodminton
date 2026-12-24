@@ -32,28 +32,31 @@ checked by a person (21-16); games 2 to 9 rest on the automatic result.
 
 Members open a link on their phone, watch rallies, read their report, and send corrections.
 
-**What goes online.** Only the report and the review page. The video stays on YouTube (unlisted) and is
+**What goes online.** Only the club's site (`api/club_site.py`): the games, the report and the review page. The video stays on YouTube (unlisted) and is
 embedded. All heavy processing stays on this Mac, so the server needs no GPU and no video files.
 
 - Per game the pages read `review_draft.json`, `review_positions.json`, `review_tracks.json`,
   `roster.json`, `roster.png`, `source.json`, `meta.json` and `edits.json`, plus the recording's
   `recording.json`: about 23 MB for all 9 games of match 8.
+- **Guests** (anyone with the link) read the reports, vote on tips and send comments, also about one
+  rally. **Members** (one shared code) correct games and send YouTube links to be analysed.
+- A new video comes in as a YouTube link only: the pages play the video from YouTube, so a local file must
+  go there first anyway. The link waits in `requests.json` until somebody runs the analysis on the Mac.
 - Members' input is written to `edits.json` (corrections) and `report_feedback.json` (votes, comments).
 
 **Must be true before the link is shared:**
 
 - [ ] Hosting chosen (options not compared yet): cheap, HTTPS, storage that survives a restart.
-- [ ] Only people from the club can open it. There are no accounts today.
-- [ ] Only the report and review routes are public. The same app can also upload, delete and process
-      videos (70 routes in all), and none of them asks who you are.
+- [x] Guests cannot change a result, and the owner's tools (upload, process, delete) are not on the site:
+      it is a separate app with its own short list of routes, checked by a test.
 - [ ] Corrections and feedback are backed up, and there is one clear way to bring them back to the Mac
       and to publish new games without overwriting them.
 - [ ] A game without a YouTube copy shows no broken video: the local file is not on the server.
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
-- [ ] Players agreed to be shown; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+- [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 - [ ] The YouTube title and channel name are what members should see (today "December 2, 2026").
 
-**Useful soon after:** somebody checks games 2 to 9; a page to read the feedback; real names instead of
+**Useful soon after:** one code per member, to see who corrected what; somebody checks games 2 to 9; a page to read the feedback; real names instead of
 P1 to P4.
 
 ## After that

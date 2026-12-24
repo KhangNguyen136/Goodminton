@@ -130,3 +130,15 @@ meta.json) stay in `GET /api/matches` with the old view.
   `data/rates.json` (wall seconds per video second), or built-in defaults.
 - `CliRunner(prefix=[...])` sets the command a step runs (default `uv run python -m cli`),
   which the tests use to run a short real subprocess.
+
+## The public club site
+
+`club_site.py` is a separate app with only the pages the club may open. Guests read reports and send
+comments; members (one shared code) also correct games and send YouTube links. `app.py` has no login and must
+stay on this computer. A new public route is added in `club_site.py` and in the list in
+`tests/test_club_site.py`.
+
+```
+SITE_MEMBER_CODE=<10+ characters> SITE_SECRET=<32+ random characters> \
+  uv run uvicorn club_site:site --port 8000        # one process only
+```

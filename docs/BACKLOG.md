@@ -23,6 +23,7 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 - Correcting a rally's times or player names marks it as checked, although its winner may still be a guess.
 - A typed comment is lost if the page is closed before Send.
 - Some error messages are still in English on the Vietnamese page.
+- Members share one code: a correction does not say who made it, and one bad member cannot be shut out alone.
 - Nothing reads the votes and comments yet (`report_feedback.json`).
 - Far side: positions read about 0.2 m too deep. The receive tip corrects this, the heat map and zones do not.
 - The "stand closer" tip starts at 3.5 m, our own judgement, not a sourced number.
@@ -62,6 +63,7 @@ Most useful first within each group.
 **Club pages**
 - A page to read members' votes and comments, and the counts of corrections per kind.
 - Real names, and a player's results across games.
+- Upload of a local video by members (it would have to be sent on to YouTube, or stored: several GB each).
 - Winning and losing shots in the report.
 
 **Player identity**
