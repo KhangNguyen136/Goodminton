@@ -5,98 +5,141 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Game report</title>
 <style>
-  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
-          --accent: #1f7a4d; --warn: #b35c00; --near: #0d9488; --far: #9333ea;
-          --unknown: #c3c9d1; --fb: #2a78d6; --ss: #eb6834; --heat: #1d4f9c; }
+  :root {
+    --bg:#F4F6F4; --surface:#FFFFFF; --ink:#17211C; --muted:#55616E; --line:#DCE2DE;
+    --accent:#17633F; --accent-tint:#E6F1EB;
+    --near:#1D5FBF; --near-tint:#E8F0FC; --far:#B8480B; --far-tint:#FDEEE4; --unknown:#C3C9D1;
+    --warn-ink:#8A5200; --warn-bg:#FFF3D6; --error:#B91C1C;
+  }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
-         background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%;
+  body { margin: 0; font: 400 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--surface); color: var(--ink); -webkit-text-size-adjust: 100%;
          overflow-wrap: anywhere; }
-  header { padding: 8px 12px; background: var(--card); border-bottom: 1px solid var(--line);
-           display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
-  header h1 { font-size: 17px; margin: 0; }
-  .grow { flex: 1; }
-  #games { font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); min-height: 44px; padding: 4px 8px;
-           border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 60vw; }
+  header { min-height: 57px; padding: 4px 16px; background: var(--surface); border-bottom: 1px solid var(--line);
+           display: flex; gap: 8px; align-items: center; }
+  header h1 { font-size: 17px; font-weight: 700; margin: 0; min-width: 0; }
+  #games { font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); min-height: 48px; padding: 4px 8px;
+           border: 1px solid var(--line); border-radius: 10px; background: var(--surface); max-width: 60vw; }
+  #lang { margin-left: auto; flex: none; }
+  main { max-width: 900px; margin: 0 auto; }
+  .card { margin: 0; padding: 24px 16px; min-width: 0; }
+  .card:not([hidden]) ~ .card { border-top: 1px solid var(--line); }
+  h2 { font-size: 20px; font-weight: 700; margin: 0 0 12px; }
+  h3 { font-size: 16px; font-weight: 700; margin: 0 0 8px; }
+  p { margin: 8px 0; }
+  b { font-weight: 700; }
   a { color: var(--accent); }
-  header a, a.tap { display: inline-block; padding: 8px 0; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px;
-         max-width: 900px; margin: 0 auto; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px;
-          padding: 12px; min-width: 0; }
-  h2 { font-size: 16px; margin: 0 0 8px; }
-  h3 { font-size: 15px; margin: 0; }
-  p { margin: 6px 0; }
-  button { font: inherit; color: var(--ink); min-height: 44px; padding: 6px 14px; border: 1px solid var(--line);
-           border-radius: 6px; background: #fff; cursor: pointer; touch-action: manipulation; }
-  button:disabled { opacity: .5; cursor: default; }
-  button.sel { background: #e8f2ec; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent);
-               font-weight: 600; }
+  button { font: inherit; color: var(--ink); min-width: 44px; min-height: 48px; padding: 8px 16px;
+           border: 1px solid var(--line); border-radius: 10px; background: var(--surface); cursor: pointer;
+           display: inline-flex; gap: 8px; align-items: center; justify-content: center;
+           touch-action: manipulation; transition: background-color .15s, color .15s; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .text { border: 0; background: none; color: var(--accent); font-weight: 600; text-decoration: none; }
+  button.text { padding: 8px; }
+  a.text, .warn a { display: flex; min-height: 44px; align-items: center; justify-content: center; }
+  button.sel { background: var(--accent-tint); border-color: var(--accent); font-weight: 600; }
+  @media (hover: hover) {
+    button:not(:disabled):hover { background: var(--accent-tint); }
+    button.primary:not(:disabled):hover { background: var(--accent); filter: brightness(.9); }
+    .text:hover { text-decoration: underline; }
+  }
+  button:not(:disabled):active { filter: brightness(.85); }
+  button:disabled { opacity: .45; cursor: default; }
+  .text:focus-visible { text-decoration: underline; }
+  :is(button, a, select, summary, textarea):focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .icon { flex: none; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
-  .muted { color: var(--muted); font-size: 13px; }
-  .err { color: #b91c1c; font-weight: 700; }
-  .warn { background: #fff1d6; border-left: 4px solid #e0a100; border-radius: 4px; padding: 6px 9px; }
-  #lang button { border-radius: 0; padding: 4px 12px; }
-  #lang button:first-child { border-radius: 6px 0 0 6px; }
-  #lang button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; }
-  .pic { display: block; width: 52px; height: 78px; margin: 2px auto; object-fit: cover;
-         object-position: top; border-radius: 6px; border: 2px solid; }
-  .scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px;
-               align-items: center; margin-top: 8px; }
-  .scoreline b { font-size: 28px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .pair:first-child { text-align: right; }
-  .pair > span { display: inline-block; margin: 0 3px; font-weight: 600; }
-  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); margin: 4px 0; }
-  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+  .muted { color: var(--muted); font-size: 14px; font-weight: 400; }
+  .err { color: var(--error); font-weight: 700; }
+  .warn { display: flex; gap: 8px; background: var(--warn-bg); color: var(--warn-ink); border-radius: 10px;
+          padding: 12px; }
+  .warn a { justify-content: flex-start; color: inherit; font-weight: 600; }
+  .warn .icon { margin-top: 4px; }
+  .dot { display: inline-block; flex: none; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+  .scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 12px;
+               align-items: center; margin: 12px 0; }
+  .scoreline b { font-size: 32px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums;
+                 white-space: nowrap; }
+  #scoreline b { font-size: 40px; }
+  .lost { color: var(--muted); }
+  .pair { display: flex; gap: 8px; align-items: center; font-weight: 600; min-width: 0; }
+  .pair:first-child { justify-content: flex-end; text-align: right; }
+  .pair .dot { margin: 0; }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; color: var(--muted); margin: 8px 0; }
+  .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 4px; }
   #chart svg { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
   #chart text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
   #chart text.end { fill: var(--ink); font-weight: 600; }
-  #readout { min-height: 44px; display: flex; align-items: center; margin: 0; }
-  #stage { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; border-radius: 6px; overflow: hidden;
-           max-width: max(356px, calc((100vh - 260px) * 16 / 9)); margin: 0 auto; }  /* the score and buttons fit below it */
+  #readout { min-height: 48px; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; margin: 0;
+             font-variant-numeric: tabular-nums; }
+  dl { margin: 12px 0; }
+  .fact { display: flex; gap: 16px; justify-content: space-between; align-items: center; padding: 12px 0;
+          min-width: 0; }
+  .fact + .fact { border-top: 1px solid var(--line); }
+  dd .text { margin-right: -8px; }  /* its words line up with the numbers */
+  dt { min-width: 0; flex: 1; }
+  dd { margin: 0; min-width: 0; max-width: 65%; display: flex; flex-direction: column; align-items: flex-end;
+       text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #watchcard { padding-top: 0; border-top: 0; }
+  #stage { width: calc(100% + 32px); aspect-ratio: 16 / 9; min-height: 200px; background: #000; overflow: hidden;
+           margin: 0 -16px; }
   #stage iframe { display: block; width: 100%; height: 100%; border: 0; }
-  #now { flex: 1; min-width: 0; text-align: center; margin: 0; }
-  button.link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0 6px; }
-  .bin { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; }
-  .stack { display: flex; gap: 2px; height: 22px; }
-  .stack span { min-width: 20px; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px;
+  #live, .nav { max-width: 560px; margin-left: auto; margin-right: auto; }
+  .nav { flex-wrap: nowrap; }
+  .nav button { flex: none; }
+  #now { flex: 1; min-width: 0; text-align: center; margin: 0; font-variant-numeric: tabular-nums; }
+  #unsure { text-align: center; }
+  .bin { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; margin: 8px 0; }
+  .stack { display: flex; gap: 2px; height: 24px; }
+  .stack span { min-width: 20px; color: #fff; font-size: 14px; font-weight: 700; line-height: 24px;
                 text-align: center; }
   .stack span:last-child { border-radius: 0 4px 4px 0; }
   .near { background: var(--near); } .far { background: var(--far); }
   .unknown { background: var(--unknown); } .stack .unknown { color: var(--ink); }
-  .front_back { background: var(--fb); } .side_by_side { background: var(--ss); } .mixed { background: var(--unknown); }
+  .front_back { background: #334155; } .side_by_side { background: #94A3B8; }
+  .mixed { background: #E2E8F0; border: 1px solid #94A3B8; }
   .shape { height: 16px; }
-  .shape span { min-width: 0; }
-  #players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  #who { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 10px; }
-  #who button { padding: 4px; font-weight: 600; }
-  @media (max-width: 699px) { #players .card:not(.shown) { display: none; }  /* one player at a time */
-    #watchcard { margin: -10px -10px 0; border-width: 0 0 1px; border-radius: 0; }
-    #stage { width: auto; max-width: none; margin: -12px -12px 0; border-radius: 0; } }
-  @media (min-width: 700px) { #who, #whohint { display: none; } #players { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  .who { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
-  .who .pic { margin: 0; flex: none; }
-  .tip { background: #e8f2ec; border-radius: 6px; padding: 10px; }
+  .shape span, .stack.shape span:last-child { min-width: 0; border-radius: 4px; }
+  .pairshape { margin-bottom: 16px; }
+  #who { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 12px 0 16px; }
+  #who button { flex-direction: column; gap: 4px; justify-content: flex-start; padding: 8px 4px; border-width: 2px;
+                font-weight: 600; }
+  #who button.sel { border-color: var(--accent); }
+  .pic { display: block; width: 52px; height: 78px; object-fit: cover; object-position: top; border-radius: 10px;
+         border: 2px solid; }
+  .pcols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .tip { background: var(--accent-tint); border-radius: 10px; padding: 16px; }
   .tip .row { margin-bottom: 0; }
-  .court { display: block; width: 100%; max-width: 220px; margin: 10px auto 4px; }
-  .nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; text-align: center;
-          margin-top: 8px; }
-  .nums b { display: block; font-size: 17px; }
-  .center { text-align: center; }
-  summary { cursor: pointer; min-height: 32px; line-height: 32px; color: var(--accent); }
-  ul { margin: 6px 0; padding-left: 20px; }
-  textarea { font: inherit; font-size: 16px; width: 100%; min-height: 80px; border: 1px solid var(--line);
-             border-radius: 6px; padding: 6px 8px; resize: vertical; }
+  .nums { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; text-align: center;
+          margin-top: 16px; }
+  .nums b { display: block; font-size: 20px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .map { text-align: center; }
+  .court { display: block; width: 100%; max-width: 280px; margin: 0 auto; }
+  .ramp { display: inline-flex; gap: 4px; margin: 0 8px; vertical-align: middle; }
+  .ramp i { width: 16px; height: 16px; background: #1F6B4A; }
+  .ramp i b { display: block; height: 100%; background: #FFD54A; }
+  summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--accent); font-weight: 600; }
+  ul { margin: 8px 0; padding-left: 24px; }
+  textarea { font: inherit; width: 100%; min-height: 80px; border: 1px solid var(--line);
+             border-radius: 10px; padding: 8px 12px; resize: vertical; }
+  @media (min-width: 700px) {
+    body { background: var(--bg); }
+    main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+    .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 24px; }
+    #watchcard { padding-top: 24px; border-top: 1px solid var(--line); }
+    #stage { width: 100%; margin: 0 auto; border-radius: 10px;  /* the score and buttons fit below it */
+             max-width: max(356px, calc((100vh - 260px) * 16 / 9)); }
+    .pcols.two { grid-template-columns: 280px minmax(0, 1fr); gap: 24px; }
+    .two .map { order: -1; }
+  }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title"></h1>
   <select id="games" hidden></select>
-  <span class="grow"></span>
-  <span id="lang"><button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button></span>
+  <button type="button" id="lang" class="text"></button>
 </header>
 <main>
   <p id="fail" class="card" hidden></p>
@@ -105,31 +148,27 @@
   <section class="card" id="watchcard" hidden>
     <div id="stage"><div id="yt"></div></div>
     <div id="live" class="scoreline" role="status"></div>
-    <div class="row"><button type="button" id="prev"></button><p id="now" role="status"></p>
-      <button type="button" id="next"></button></div>
+    <div class="row nav"><button type="button" id="prev"></button><p id="now" role="status"></p>
+      <button type="button" id="next" class="primary"></button></div>
     <p id="unsure" class="muted" data-t="unsure" hidden></p>
-    <a class="tap" id="fixlink" data-t="fixRally"></a>
-    <a class="tap" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube" hidden></a>
+    <a class="text" id="fixlink" data-t="fixRally"></a>
+    <a class="text" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube" hidden></a>
   </section>
-  <section>
+  <section class="card">
     <h2 data-t="players"></h2>
-    <p id="whohint" class="muted" data-t="whoHint"></p>
+    <p class="muted" data-t="whoHint"></p>
     <div id="who"></div>
     <div id="players"></div>
   </section>
   <section class="card">
-    <h2 data-t="result"></h2>
+    <h2 id="verdict"></h2>
     <div id="scoreline" class="scoreline"></div>
     <div id="warnings"></div>
     <p id="readout" class="muted" role="status"></p>
     <div id="chart"></div>
     <div id="chartlegend" class="legend"></div>
-    <div id="facts"></div>
-  </section>
-  <section class="card">
-    <h2 data-t="lengths"></h2>
-    <div id="lengths"></div>
-    <details><summary data-t="moreLengths"></summary><div id="bins"></div></details>
+    <dl id="facts"></dl>
+    <details id="more"><summary data-t="moreLengths"></summary><div id="bins"></div></details>
   </section>
   <section class="card" id="shapecard">
     <h2 data-t="shapes"></h2>
@@ -142,9 +181,9 @@
     <p data-t="estimates"></p>
   </details>
   <section class="card">
-    <h2 data-t="wrongTitle"></h2>
+    <h2 id="wrongh" data-t="wrongTitle"></h2>
     <p data-t="wrongHint"></p>
-    <textarea id="comment" maxlength="500"></textarea>
+    <textarea id="comment" maxlength="500" aria-labelledby="wrongh"></textarea>
     <div class="row"><button type="button" id="send" data-t="send"></button><span id="sent" role="status"></span></div>
   </section>
 </template>
@@ -152,16 +191,16 @@
 const T = {
   en: {
     pageTitle: "Game report", checkLink: "Check the rallies", game: "Game {n}", chooseGame: "Choose a game",
-    result: "Result",
+    soFar: "Score so far",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     unchecked: "Only {checked} of {total} rallies are checked, so these numbers can change.",
     notFinal: "This score is not final yet.",
     noRallies: "No rallies yet.",
     chartHint: "Touch the chart to see the score after each rally.",
     chartLabel: "Score after each rally", rallyAxis: "Rally", at: "Rally {n}: {near}–{far}",
-    bestRun: "Best run: {side} won {points} points in a row, rallies {from}–{to}.",
-    serving: "{side} won {won} of {served} points when serving.",
-    lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
+    bestRun: "Best run", runValue: "{points} points in a row, rallies {from}–{to}",
+    serving: "Points won on own serve",
+    average: "Average rally", longest: "Longest rally", secs: "{s} s", watch: "Watch", watchRally: "Watch rally {n}",
     fixRally: "Something wrong? Fix this rally", moreLengths: "Short and long rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
     unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube", outside: "This part of the video is not this game.",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
@@ -175,8 +214,8 @@ const T = {
     stays_back: "You spend {pct}% of play at the back, and {partner} only {partner_pct}%. Is that your plan? If not, talk about when to change places.",
     helpful: "Helpful", notRight: "Not right", thanks: "Thank you!", saving: "Saving…",
     notSaved: "NOT saved: {reason}",
-    heatLabel: "Where {player} stood: a darker square means more time there. The net is at the top.",
-    heatHint: "Darker means more time there. Seen from behind the player, net at the top.",
+    heatLabel: "Where {player} stood: a brighter square means more time there. The net is at the top.",
+    heatHint: "Seen from behind you, net at the top.", lessTime: "less time", moreTime: "more time",
     net: "Net",
     distance: "moved in rallies", about: "about {m}\u00a0m", speed: "average speed", back: "time at the back",
     shots: "Winners: {w} · Mistakes: {e}", counted: "Counted in {k} of {n} rallies.",
@@ -200,17 +239,16 @@ const T = {
   },
   vi: {
     pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu", game: "Ván {n}", chooseGame: "Chọn ván",
-    result: "Kết quả",
+    soFar: "Tỉ số tạm tính",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     unchecked: "Mới kiểm tra {checked}/{total} pha cầu, nên các số liệu này còn có thể thay đổi.",
     notFinal: "Tỉ số này chưa phải tỉ số cuối cùng.",
     noRallies: "Chưa có pha cầu nào.",
     chartHint: "Chạm vào biểu đồ để xem tỉ số sau từng pha cầu.",
     chartLabel: "Tỉ số sau từng pha cầu", rallyAxis: "Pha", at: "Pha {n}: {near}–{far}",
-    bestRun: "Chuỗi điểm dài nhất: {side} thắng liền {points} điểm, từ pha {from} đến pha {to}.",
-    serving: "{side} thắng {won}/{served} điểm khi giao cầu.",
-    lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
-    watch: "Xem",
+    bestRun: "Chuỗi điểm dài nhất", runValue: "{points} điểm liền, pha {from}–{to}",
+    serving: "Điểm thắng khi giao cầu",
+    average: "Trung bình một pha", longest: "Pha dài nhất", secs: "{s} giây", watch: "Xem", watchRally: "Xem pha {n}",
     fixRally: "Có gì sai? Sửa pha này", moreLengths: "Pha ngắn và pha dài", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
     unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube", outside: "Đoạn video này không thuộc ván này.",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
@@ -224,8 +262,8 @@ const T = {
     stays_back: "Bạn đứng cuối sân {pct}% thời gian, còn {partner} chỉ {partner_pct}%. Đây có phải là chiến thuật của hai bạn không? Nếu không, hãy bàn trước khi nào nên đổi chỗ.",
     helpful: "Có ích", notRight: "Chưa đúng", thanks: "Cảm ơn bạn!", saving: "Đang lưu…",
     notSaved: "CHƯA lưu được: {reason}",
-    heatLabel: "Vị trí đứng của {player}: ô càng đậm là đứng đó càng lâu. Lưới ở phía trên.",
-    heatHint: "Màu càng đậm là đứng đó càng lâu. Nhìn từ sau lưng người chơi, lưới ở phía trên.",
+    heatLabel: "Vị trí đứng của {player}: ô càng vàng là đứng đó càng lâu. Lưới ở phía trên.",
+    heatHint: "Nhìn từ sau lưng, lưới ở phía trên.", lessTime: "ít hơn", moreTime: "lâu hơn",
     net: "Lưới",
     distance: "di chuyển trong các pha", about: "khoảng {m}\u00a0m", speed: "tốc độ trung bình", back: "thời gian ở cuối sân",
     shots: "Cú ăn điểm: {w} · Đánh hỏng: {e}", counted: "Mới tính trên {k}/{n} pha cầu.",
@@ -254,14 +292,15 @@ const store = {  // localStorage can be blocked (private windows)
   get(k) { try { return localStorage.getItem(`review.${k}`); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(`review.${k}`, v); } catch {} },
 };
-const id = new URLSearchParams(location.search).get("match");
+const params = new URLSearchParams(location.search);
+const id = params.get("match");
 const api = `/api/matches/${encodeURIComponent(id)}`;
 const reviewUrl = `/review?match=${encodeURIComponent(id)}`;
 
 let lang = store.get("lang") || (navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
 let data = null;
 let failure = ["loading"];  // [text key, values] shown instead of the report
-let chosen = null;          // the player whose card a phone shows
+let chosen = null;          // the player whose card is shown
 let picked = null;          // rally index shown on the score chart
 const photos = {};          // player id -> picture, once it has loaded
 const votes = {};           // player id -> {saving} | {saved} | {reason}
@@ -282,19 +321,24 @@ function s(tag, attrs = {}, ...children) {  // the same for SVG
   el.append(...children);
   return el;
 }
+const ICONS = {"chevron-left": "M15 18l-6-6 6-6", "chevron-right": "M9 18l6-6-6-6", play: "M7 5l12 7-12 7z",
+  check: "M5 12l5 5L20 7", warning: "M12 4L2 20h20zM12 10v4M12 17h.01"};
+const icon = (name) => s("svg", {class: "icon", viewBox: "0 0 24 24", width: 20, height: 20,
+  fill: name === "play" ? "currentColor" : "none", stroke: "currentColor", "stroke-width": 2,
+  "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true"}, s("path", {d: ICONS[name]}));
 
 const playersOf = (side) => data.players.filter((p) => p.side === side);
 const player = (pid) => data.players.find((p) => p.id === pid);
 const label = (p) => p.name || p.id;
 const sideKind = (side) => t_(side + (playersOf(side).length > 1 ? "Pair" : "One"));
 const sideLabel = (side) => playersOf(side).map(label).join(" & ") || sideKind(side);
-const dot = (p) => { const d = h("span", {className: "dot"}); d.style.background = p.color; return d; };
+const dot = (side) => h("span", {className: `dot ${side}`});
 const picture = (p) => photos[p.id] ? photos[p.id].cloneNode() : null;
 const swatch = (cls, text) => h("span", {}, h("i", {className: cls}), text);
 
 // ---------------------------------------------------------------- sections
 
-// every game of the recording with its score; "?" while nobody has checked all its rallies
+// a menu of the recording's games
 function renderGames(games) {
   const box = $("games");
   box.hidden = games.length < 2;
@@ -308,19 +352,25 @@ $("games").onchange = (e) => {
   e.target.value = id;  // the browser may bring this page back as it was left
   location.href = `?match=${encodeURIComponent(to)}`;
 };
-// "P1 P2  21 – 16  P3 P4"
-function scoreline(score) {
-  const pair = (side) => h("div", {className: "pair"},
-    ...(playersOf(side).length ? playersOf(side).map((p) => h("span", {}, dot(p), label(p))) : [sideKind(side)]));
-  return [pair("near"), h("b", {textContent: `${score.near} – ${score.far}`}), pair("far")];
+// "P1 & P2  21 – 16  P3 & P4"; `lost` is the side whose number is greyed
+function scoreline(score, lost) {
+  const points = (side) => h("span", {className: side === lost ? "lost" : "", textContent: score[side]});
+  const pair = (side) => {
+    const parts = [dot(side), h("span", {textContent: sideLabel(side)})];
+    return h("div", {className: "pair"}, ...(side === "near" ? parts : parts.reverse()));
+  };
+  return [pair("near"), h("b", {}, points("near"), " – ", points("far")), pair("far")];
 }
 function renderResult() {
-  $("scoreline").replaceChildren(...scoreline(data.score));
-  const p = data.progress;
+  const p = data.progress, {near, far} = data.score;
+  const final = data.score_state === "finished" && p.checked === p.total && near !== far;
+  const winner = near > far ? "near" : "far";
+  $("verdict").textContent = final ? t_("won", {side: sideLabel(winner)}) : t_("soFar");
+  $("scoreline").replaceChildren(...scoreline(data.score, final ? (winner === "near" ? "far" : "near") : null));
+  const warning = (...parts) => h("p", {className: "warn"}, icon("warning"), h("span", {}, ...parts));
   $("warnings").replaceChildren(...[
-    p.checked < p.total ? h("p", {className: "warn"}, `${t_("unchecked", p)} `,
-      h("a", {href: reviewUrl, textContent: t_("checkLink")})) : null,
-    data.score_state !== "finished" && p.checked === p.total ? h("p", {className: "warn", textContent: t_("notFinal")}) : null,
+    p.checked < p.total ? warning(t_("unchecked", p), h("a", {href: reviewUrl, textContent: t_("checkLink")})) : null,
+    data.score_state !== "finished" && p.checked === p.total ? warning(t_("notFinal")) : null,
   ].filter(Boolean));
 }
 
@@ -338,9 +388,9 @@ function renderWatch() {
   const rs = data.rallies, r = rs[rallyNow];
   $("watchcard").hidden = !data.youtube || !r;
   if ($("watchcard").hidden) return;
-  $("prev").textContent = `◀ ${t_("prev")}`; $("prev").disabled = rallyNow === 0;
+  $("prev").replaceChildren(icon("chevron-left"), t_("prev")); $("prev").disabled = rallyNow === 0;
   const more = rallyNow < rs.length - 1 ? null : nextGame();  // after the last rally: the next game
-  $("next").textContent = `${more ? t_("game", {n: more.n}) : t_("next")} ▶`;
+  $("next").replaceChildren(more ? t_("game", {n: more.n}) : t_("next"), icon("chevron-right"));
   $("next").disabled = rallyNow === rs.length - 1 && !more;
   $("fixlink").href = `${reviewUrl}&rally=${encodeURIComponent(r.key)}`;
   const score = over ? r.score : rs[rallyNow - 1]?.score ?? {near: 0, far: 0};
@@ -378,12 +428,14 @@ function watch(i) {
   rallyNow = i; outside = over = false; jumpBy = performance.now() + 5000; stopAt = to(data.rallies[i]);
   renderWatch();
   if (yt) { yt.seekTo(from(data.rallies[i]), true); yt.playVideo(); } else asked = true;
-  $("watchcard").scrollIntoView({block: "nearest", behavior: "smooth"});
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("watchcard").scrollIntoView({block: "nearest", behavior: still ? "auto" : "smooth"});
 }
 const watchButton = (n) => {
   const i = data.rallies.findIndex((r) => r.n === n);
   return data.youtube && i >= 0
-    ? h("button", {type: "button", className: "link", textContent: `▶ ${t_("watch")}`, onclick: () => watch(i)}) : null;
+    ? h("button", {type: "button", className: "text", ariaLabel: t_("watchRally", {n}), onclick: () => watch(i)},
+      icon("play"), t_("watch")) : null;
 };
 function startPlayer() {
   if ($("watchcard").hidden) return;
@@ -393,9 +445,10 @@ function startPlayer() {
     else location.href = `?match=${encodeURIComponent(nextGame().id)}`;
   };
   window.onYouTubeIframeAPIReady = () => {
-    stopAt ??= to(data.rallies[0]);
+    const first = data.rallies[rallyNow];  // the one in the address, else the first
+    stopAt ??= to(first);
     const player = new YT.Player("yt", {videoId: data.youtube,
-      playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(from(data.rallies[0]))},
+      playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(from(first))},
       events: {onReady: () => { yt = player; if (asked) watch(rallyNow); setInterval(follow, 250); }}});
   };
   document.head.append(h("script", {src: "https://www.youtube.com/iframe_api",
@@ -406,7 +459,7 @@ function startPlayer() {
 function renderChart() {
   const rs = data.rallies, box = $("chart"), sides = ["near", "far"];
   $("readout").textContent = rs.length ? t_("chartHint") : t_("noRallies");
-  $("chartlegend").replaceChildren(...(rs.length ? sides.map((side) => swatch(side, sideLabel(side))) : []));
+  $("chartlegend").replaceChildren();
   box.replaceChildren();
   if (!rs.length) return;
   const width = box.clientWidth, height = 210;
@@ -424,6 +477,7 @@ function renderChart() {
       text = text.slice(0, -1);
       name.textContent = `${text.trimEnd()}…`;
     }
+    if (text !== sideLabel(side)) $("chartlegend").replaceChildren(...sides.map((k) => swatch(k, sideLabel(k))));
     name.append(score);
     return {side, name, w: name.getComputedTextLength()};
   });
@@ -443,7 +497,7 @@ function renderChart() {
 
   for (const side of sides) {
     svg.append(s("polyline", {points: rs.map((r, i) => `${x(i)},${y(r.score[side])}`).join(" "), fill: "none",
-      stroke: `var(--${side})`, "stroke-width": 2, "stroke-linejoin": "round"}),
+      stroke: `var(--${side})`, "stroke-width": 2.5, "stroke-linejoin": "round"}),
       s("circle", {cx: x(rs.length - 1), cy: y(rs.at(-1).score[side]), r: 4, fill: `var(--${side})`,
         stroke: "#fff", "stroke-width": 2}));
   }
@@ -474,20 +528,26 @@ function renderChart() {
 }
 
 function renderFacts() {
-  const facts = [], run = data.best_run;
-  if (run) facts.push([t_("bestRun", {side: sideLabel(run.side), points: run.points, from: run.from_n, to: run.to_n}),
-    watchButton(run.from_n)]);
-  for (const side of ["near", "far"]) {
+  const rows = [], run = data.best_run, l = data.lengths;
+  const fact = (name, ...values) => h("div", {className: "fact"}, h("dt", {textContent: name}), h("dd", {}, ...values));
+  const secs = (s) => h("span", {textContent: t_("secs", {s: num(s)})});
+  if (run) rows.push(fact(t_("bestRun"),
+    h("span", {textContent: t_("runValue", {points: run.points, from: run.from_n, to: run.to_n})}),
+    h("span", {className: "muted"}, dot(run.side), sideLabel(run.side)), watchButton(run.from_n)));
+  const serving = ["near", "far"].filter((side) => data.serving[side].served);
+  if (serving.length) rows.push(fact(t_("serving"), ...serving.map((side) => {
     const v = data.serving[side];
-    if (v.served) facts.push([t_("serving", {side: sideLabel(side), ...v})]);
-  }
-  $("facts").replaceChildren(...facts.map((parts) => h("p", {}, ...parts.filter(Boolean))));
+    return h("span", {}, dot(side), `${sideLabel(side)}: ${v.won}/${v.served}`);
+  })));
+  if (l.count) rows.push(fact(t_("average"), secs(l.average_s)));
+  if (l.longest) rows.push(fact(t_("longest"), secs(l.longest.s), watchButton(l.longest.n)));
+  $("facts").replaceChildren(...rows);
 }
 
 function renderLengths() {
   const l = data.lengths;
-  if (!l.count) { $("lengths").replaceChildren(h("p", {className: "muted", textContent: t_("noRallies")})); return; }
-  const longest = l.longest && h("p", {}, t_("longest", {s: num(l.longest.s)}), watchButton(l.longest.n));
+  $("more").hidden = !l.count;
+  if (!l.count) return;
   const total = (b) => b.near + b.far + b.unknown;
   const most = Math.max(1, ...l.bins.map(total));
   const bins = l.bins.map((b, i) => {
@@ -501,8 +561,6 @@ function renderLengths() {
     return h("div", {className: "bin"}, h("span", {className: "muted", textContent: t_(`bin${i}`)}),
       total(b) ? bar : h("span", {className: "muted", textContent: "0"}));
   });
-  $("lengths").replaceChildren(
-    h("p", {textContent: t_("average", {s: num(l.average_s)})}), ...(longest ? [longest] : []));
   $("bins").replaceChildren(...bins,
     h("div", {className: "legend"},
       ...["near", "far"].map((side) => swatch(side, t_("won", {side: sideLabel(side)}))),
@@ -513,25 +571,25 @@ function renderLengths() {
 function court(p, heat, max) {
   const svg = s("svg", {viewBox: "-0.1 -0.6 6.3 7.7", class: "court", role: "img",
     "aria-label": t_("heatLabel", {player: label(p)})});
-  svg.append(s("rect", {x: 0, y: 0, width: 6.1, height: 7, fill: "#f6f7f9"}));
+  svg.append(s("rect", {x: -0.1, y: 0, width: 6.3, height: 7.1, fill: "#1F6B4A"}));
   heat.forEach((row, r) => row.forEach((share, c) => {
     if (share > 0) svg.append(s("rect", {x: c * 6.1 / 12, y: r / 2, width: 6.1 / 12, height: 0.5,
-      fill: "var(--heat)", "fill-opacity": Math.pow(share / max, 0.7).toFixed(3)}));
+      fill: "#FFD54A", "fill-opacity": (0.9 * Math.pow(share / max, 0.7)).toFixed(3)}));
   }));
-  const line = (x1, y1, x2, y2, w = 0.035) =>
-    svg.append(s("line", {x1, y1, x2, y2, stroke: "#7b8593", "stroke-width": w}));
+  const line = (x1, y1, x2, y2, w = 0.035, opacity = 0.7) =>
+    svg.append(s("line", {x1, y1, x2, y2, stroke: "#fff", "stroke-width": w, "stroke-opacity": opacity}));
   for (const x of [0, 0.46, 5.64, 6.1]) line(x, 0, x, 6.7);
   for (const y of [1.98, 5.94, 6.7]) line(0, y, 6.1, y);
   line(3.05, 1.98, 3.05, 6.7);
-  line(-0.1, 0, 6.2, 0, 0.11);
+  line(-0.1, 0, 6.2, 0, 0.11, 1);  // the net
   svg.append(s("text", {x: 3.05, y: -0.2, "text-anchor": "middle", "font-size": 0.38, fill: "var(--muted)"},
     t_("net")));
   return svg;
 }
 
 function renderTip(p, tip) {
+  if (!tip) return h("p", {className: "muted", textContent: t_("noTip")});
   const box = h("div", {className: "tip"}, h("h3", {textContent: t_("toTry")}));
-  if (!tip) { box.append(h("p", {textContent: t_("noTip")})); return box; }
   const values = {pct: tip.pct, partner_pct: tip.partner_pct,
     m: tip.m == null ? "" : num(tip.m), partner: tip.partner ? label(player(tip.partner)) : ""};
   box.append(h("p", {textContent: t_(tip.kind, values)}));
@@ -541,14 +599,14 @@ function renderTip(p, tip) {
   const mine = store.get(key);
   box.append(h("div", {className: "row"},
     ...[["helpful", "helpful"], ["wrong", "notRight"]].map(([vote, text]) => h("button", {
-      type: "button", textContent: `${mine === vote ? "✓ " : ""}${t_(text)}`, className: mine === vote ? "sel" : "",
+      type: "button", className: mine === vote ? "sel" : "",
       ariaPressed: String(mine === vote), disabled: !!state.saving,
       onclick: () => feedback({about: `tip:${p.id}`, tip: tip.kind, vote, text: ""}, (now) => {
         votes[p.id] = now;
         if (now.saved) store.set(key, vote);
         renderPlayers();
       }),
-    })), statusText(state)));
+    }, mine === vote ? icon("check") : null, t_(text))), statusText(state)));
   return box;
 }
 
@@ -558,32 +616,39 @@ function renderPlayers() {
   chosen ??= order[0]?.id;
   $("who").replaceChildren(...order.map((p) => h("button", {type: "button", className: p.id === chosen ? "sel" : "",
     ariaPressed: String(p.id === chosen), onclick: () => { chosen = p.id; renderPlayers(); }}, picture(p), label(p))));
-  $("players").replaceChildren(...order.map((p) => {
-    const x = data.stats[p.id] || {};
-    const card = h("div", {className: `card${p.id === chosen ? " shown" : ""}`},
-      h("div", {className: "who"}, picture(p), h("div", {},
-        h("h3", {}, dot(p), label(p)), h("div", {className: "muted", textContent: sideKind(p.side)}))),
-      x.heat && playersOf(p.side).length > 1 ? renderTip(p, x.tip) : null);  // tips are for pairs
-    if (!x.heat || !x.zones) {
-      if (data.rallies.length) card.append(h("p", {className: "muted", textContent: t_("unseen")}));
-    } else {
-      const stat = (value, text) => h("div", {}, h("b", {textContent: value}),
-        h("span", {className: "muted", textContent: text}));
-      card.append(court(p, x.heat, max),
-        h("p", {className: "muted center", textContent: t_("heatHint")}),
-        h("div", {className: "nums"},
-          stat(t_("about", {m: num(x.distance_m, 0)}), t_("distance")),
-          stat(x.speed_mps == null ? "–" : `${num(x.speed_mps)}\u00a0m/s`, t_("speed")),
-          stat(`${percent(x.zones.rear)}%`, t_("back"))));
-    }
-    if (data.last_shots > 0) card.append(
-      h("p", {textContent: t_("shots", {w: x.winners || 0, e: x.errors || 0})}),
-      data.last_shots < data.lengths.count ? h("p", {className: "muted",
-        textContent: t_("counted", {k: data.last_shots, n: data.lengths.count})}) : "");
-    if (x.heat && x.seen < 0.8)
-      card.append(h("p", {className: "warn", textContent: t_("seen", {p: percent(x.seen)})}));
-    return card;
-  }));
+  const p = player(chosen);
+  $("players").replaceChildren(...(p ? [playerCard(p, max)] : []));
+}
+
+function playerCard(p, max) {
+  const x = data.stats[p.id] || {};
+  const info = h("div", {}, x.heat && playersOf(p.side).length > 1 ? renderTip(p, x.tip) : null);  // tips are for pairs
+  let map = null;
+  if (!x.heat || !x.zones) {
+    if (data.rallies.length) info.append(h("p", {className: "muted", textContent: t_("unseen")}));
+  } else {
+    const stat = (value, text, spoken) => h("div", {},
+      h("b", {textContent: value, ...(spoken && {role: "img", ariaLabel: spoken})}),
+      h("span", {className: "muted", textContent: text}));
+    const metres = num(x.distance_m, 0);
+    info.append(h("div", {className: "nums"},
+      stat(`≈ ${metres}\u00a0m`, t_("distance"), t_("about", {m: metres})),
+      stat(x.speed_mps == null ? "–" : `${num(x.speed_mps)}\u00a0m/s`, t_("speed")),
+      stat(`${percent(x.zones.rear)}%`, t_("back"))));
+    const ramp = h("span", {className: "ramp", ariaHidden: "true"},
+      ...[0.1, 0.3, 0.5, 0.7, 0.9].map((o) => h("i", {}, h("b", {style: `opacity:${o}`}))));
+    map = h("div", {className: "map"}, court(p, x.heat, max),
+      h("p", {className: "muted"}, t_("lessTime"), ramp, t_("moreTime")),
+      h("p", {className: "muted", textContent: t_("heatHint")}));
+  }
+  if (data.last_shots > 0) info.append(
+    h("p", {textContent: t_("shots", {w: x.winners || 0, e: x.errors || 0})}),
+    data.last_shots < data.lengths.count ? h("p", {className: "muted",
+      textContent: t_("counted", {k: data.last_shots, n: data.lengths.count})}) : "");
+  if (x.heat && x.seen < 0.8)
+    info.append(h("p", {className: "warn"}, icon("warning"), t_("seen", {p: percent(x.seen)})));
+  return h("div", {}, h("h3", {textContent: label(p)}),
+    h("div", {className: map ? "pcols two" : "pcols"}, info, map));
 }
 
 function renderShapes() {
@@ -597,7 +662,7 @@ function renderShapes() {
       seg.style.flex = `${v[k]} 1 0`;
       return seg;
     }));
-    return h("div", {style: "margin-bottom:12px"}, h("h3", {textContent: sideLabel(side)}), bar,
+    return h("div", {className: "pairshape"}, h("h3", {}, dot(side), sideLabel(side)), bar,
       h("div", {className: "legend"}, ...shapes.map((k) => swatch(k, `${t_(k)} ${percent(v[k])}%`))),
       h("div", {textContent: t_("gap", {m: num(v.gap_m)})}));
   }));
@@ -637,7 +702,9 @@ async function detail(r) {
 function render() {
   document.documentElement.lang = lang;
   for (const el of document.querySelectorAll("[data-t]")) el.textContent = t_(el.dataset.t);
-  for (const b of $("lang").children) b.className = b.dataset.lang === lang ? "sel" : "";
+  const other = lang === "vi" ? "en" : "vi";
+  $("lang").lang = other;  // the button names the other language, in that language
+  $("lang").textContent = other === "vi" ? "Tiếng Việt" : "English";
   let title = (data && data.title) || t_("pageTitle");
   if (lang === "vi") title = title.replace(/^Game (?=\d+$)/, "Ván ");
   $("title").textContent = document.title = title;
@@ -655,8 +722,7 @@ function render() {
   renderSent();
 }
 
-for (const b of $("lang").children)
-  b.onclick = () => { lang = b.dataset.lang; store.set("lang", lang); render(); };
+$("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); render(); };
 
 (async () => {
   if (!id) failure = ["noId"];
@@ -672,6 +738,7 @@ for (const b of $("lang").children)
     return;
   }
   failure = null;
+  rallyNow = Math.max(0, data.rallies.findIndex((r) => String(r.key) === params.get("rally")));
   document.querySelector("main").append($("report").content);
   $("comment").oninput = () => { sent = {}; renderSent(); };
   $("send").onclick = () => {
@@ -685,7 +752,7 @@ for (const b of $("lang").children)
   for (const p of data.players) {
     const img = h("img", {alt: "", className: "pic", src: `${api}/players/${encodeURIComponent(p.id)}.jpg`,
       onload: () => { photos[p.id] = img; renderPlayers(); }});
-    img.style.borderColor = p.color;
+    img.style.borderColor = `var(--${p.side})`;
   }
   render();
   startPlayer();
