@@ -742,14 +742,14 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     centre line. It gives an answer in 28 of 28, and agrees with 25 of 25 serve labels within
     4 s of a mark (those labels are Claude's, from frames). An independent check: while a
     server keeps serving, the receiver alternates every time, as the doubles rules require.
-    The next server gives the winner: near 15, far 12 after 27 points. Not checked against a
-    called score. One game only.
+    The next server gives the winner: near 15, far 12 after 27 points. The user watched them
+    and says every score is right (Dec 24). One game only.
   - Marks are good enough by hand: moving every start and end at random (sd 0.5 s) moves the
     shares by about 1 point and speeds by under 0.02 m/s (sd over 60 tries).
   - Against these marks: rally windows keep 79% of play with 24% dead time, active play 84%
     and 11% (a development game for active play, so flattering).
   - Today's automatic results against these marks: 26 of 28 rallies found, 3 extra; server 17 of
-    26 and winner 15 of 25 right (truth: the serve rule above, not yet checked by the user). The
+    26 and winner 15 of 25 right (truth: the serve rule above, checked by the user Dec 24). The
     score after 27 points is 15-12 both ways, because the wrong winners cancel out. The page
     marks none of these rallies as "to confirm", so it does not show where to look.
   - Receivers: far pair 3.7 m from the net (15 receives), near pair 2.8 m (11), no overlap.
@@ -759,6 +759,33 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - A throwaway draft report is in the game folder (`report_draft.html`, git-ignored). Nothing
     is built into the pipeline until the user says the report is useful.
   - Proposed (Dec 23), not yet confirmed by the user: no more automatic rally detection unless asked for.
+- **The same rule works at automatic rally starts (Dec 24).** Median place over 0.8 to 0.1 s
+  before the start in stats.json, no hand marks:
+
+  | Server right | Serve rule from positions | stats.json today |
+  |---|---|---|
+  | Game 1, to 6:39 (truth: the user's marks and check) | 26 of 27 | 18 of 27 |
+  | Game 3 (truth: Claude's serve labels) | 25 of 25 matched | 19 of 25 |
+
+  - The one wrong read has a margin of 0.18 m between the two sides; every right one is over
+    0.5 m. So a small margin is a usable "please check" sign (chosen on these two games).
+  - Winners from the next server, game 1: 23 right, 2 wrong, 2 rallies missed, of 27
+    (stats.json: 15 right, 10 wrong of 25). What is left comes from missed and false rallies.
+  - Signs for those, from game 1 only: two of the three false rallies last 1.3 s; hand-marked
+    breaks are 5 to 10 s, and both missed rallies leave a break of about 13 s.
+  - Used only as the starting point of the review screen (`cv/review.py`). stats.json, and so
+    the frozen score, is unchanged: the two can differ for the same game. Open: whether the
+    review score replaces it everywhere, once a few games are reviewed.
+- **Review screen (Dec 24, the user's goal: statistics need not be exact, users improve them).**
+  `/review?match=<id>`: the game rally by rally, doubtful ones flagged, one-tap fixes kept as
+  events in edits.json. The last shot (who, winner or mistake) is asked, not detected: near
+  hits are 2 of 20 right. Its counts of fixes per kind say what to improve next.
+  - "Correct" stores the winner the user agreed to, so removing or adding another rally later
+    does not change it.
+  - Known gaps: after a change of ends in a deciding game, the review names teams by their
+    starting side but `cli stats` reads a corrected winner as the side on screen, so a stats
+    rerun would flip those (none of match 8's games change ends). Winners of hand-marked
+    rallies are keyed by the hand-marked start, which a stats rerun usually does not match.
 - **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
   and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
   2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee

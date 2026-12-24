@@ -71,6 +71,7 @@ uv run python -m cli label-serves VIDEO  # click who served from which court (se
 uv run python -m cli score-eval VIDEO    # stats vs serve_labels.json
 uv run python -m cli heatmap VIDEO       # where each player stood in rallies (heatmap.png)
 uv run python -m cli movement VIDEO      # player analysis A1: events + measures (movement.json)
+uv run python -m cli review-draft VIDEO  # review screen's rallies, serve reads, player tracks
 uv run python -m cli active-play VIDEO   # spans of real play from the near players' movement and
                                          # stance (active_play.json); failed its hand check, do not use
 uv run python -m cli play-sample REC_DIR # 60 random moments to check on the page /play?rec=<id>;
@@ -248,7 +249,9 @@ search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/
 (games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video),
 `stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4),
 `stages/active_play.py` (play or dead time without hits; failed its hand check Dec 23, see REVIEW.md),
-`stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand).
+`stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand),
+`stages/review_draft.py` (review screen: rallies, serve reads from the front players'
+positions, label tracks), `review.py` (review screen: event rules and the view).
 Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
 wrapped up (Dec 9). Since Dec 10, hits, rallies and the score are frozen: work on them
 restarts only for a genuinely new approach. The candidates and the ideas ruled out are in

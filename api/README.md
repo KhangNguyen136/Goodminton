@@ -93,6 +93,19 @@ rally, Esc clears the selection. Every change is saved by itself (`PUT
 (`start_t`, `end_t`, seconds of video). The page shows nothing the pipeline found and does
 not touch `labels.json`.
 
+## Review a game
+
+The automatic result, corrected with one tap per mistake. First build the draft of a
+processed game (from `cv/`; `cli run` does it too):
+`uv run python -m cli review-draft <video> --out <game folder>`. Then open
+`http://localhost:8000/review?match=<id>`.
+
+Routes: `GET /api/matches/<id>/review` (rallies, score, what to check), `POST` the same with
+one event, `POST .../review/undo`, `GET .../review/tracks` (name label positions). Each
+correction is an event in `edits.json` on top of `review_draft.json`; the rules and event
+kinds are in `cv/review.py`. A draft with corrections is kept on a rerun (`--redo` replaces
+it). Errors: 404 no draft, 400 a bad event, 409 a job is running.
+
 ## Recordings, games and matches
 
 Design and JSON shapes: docs/RECORDINGS.md. Every new upload or link is a *recording*

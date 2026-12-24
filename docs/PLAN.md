@@ -6,6 +6,20 @@ Nov 27, 2026 · @Khang · status updated Nov 29, 2026 (see Status and next steps
 
 Build an app where a player records a badminton match on their phone and gets back the same video with a statistics overlay. Badminton is the first sport; the pipeline should stay general enough to add others later.
 
+The two goals, as restated by the user on Dec 24, 2026:
+
+1. **For the club.** Import a long video, split it into games, and give each game its statistics:
+   score, rally length, and per player a heat map, winning and losing shots, and advice. The
+   statistics need not be exact: they are estimates that improve step by step from what users
+   correct while they watch. Collecting that feedback is part of the product, not an extra.
+2. **For one player.** Import a video, identify the player, and analyse movement, pose and timing
+   to give advice.
+
+Order of work: the review screen (feedback), then the club report (Vietnamese and English,
+everyone sees all results for now, players labelled P1 to P4 until names are added), then a way
+for members to open it on their phones, then the individual analysis. Advice stays stricter than
+statistics: a tip needs a measure we trust.
+
 Stats for v1:
 
 - Score per side, and per player where it can be attributed

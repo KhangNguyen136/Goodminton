@@ -502,6 +502,25 @@ def movement(
     typer.echo(f"wrote {out_dir / 'movement.json'}")
 
 
+@app.command("review-draft")
+def review_draft(
+    video: VideoArg,
+    out: OutOpt = None,
+    redo: Annotated[bool, typer.Option(
+        "--redo", help="Replace a draft the user has already corrected")] = False,
+) -> None:
+    """The review screen's rallies, serve reads and player tracks (review_draft.json)."""
+    from stages import review_draft as rd
+
+    out_dir = _out(video, out)
+    r = rd.run(out_dir, video, redo)
+    if r["kept"]:
+        typer.echo(f"kept {out_dir / rd.DRAFT}: it has corrections (--redo to replace it)")
+        return
+    typer.echo(f"wrote {out_dir / rd.DRAFT}: {r['rallies']} rallies ({r['hand']} hand marked), "
+               f"{r['players']} players")
+
+
 @app.command()
 def strokes(
     video: VideoArg,
@@ -1423,6 +1442,8 @@ def run(
         ("movement", lambda: _optional(
             "movement", lambda: movement(video, out_dir),
             (out_dir / "movement.json", out_dir / "movement.parquet"))),
+        ("review-draft", lambda: _optional(
+            "review-draft", lambda: review_draft(video, out_dir, redo=False))),
         ("analyze", lambda: _optional("analyze", lambda: analyze(video, out_dir),
                                       (out_dir / "analysis.json",))),
         ("overlay", lambda: overlay(video, out_dir, calib=None)),

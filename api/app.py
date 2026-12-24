@@ -56,6 +56,8 @@ def _cv_module(name: str):
 cm = _cv_module("court_model")
 geo = _cv_module("geometry")
 _cv_download = _cv_module("download")
+edits = _cv_module("edits")
+review = _cv_module("review")  # imports edits by name
 RESULT_FILES = {"calibration.png", "check.png", "overlay.mp4", "stats.json", "hits.json",
                 "segments.json", "players.json", "shuttle.json", "video.json",
                 "calibration.json", "match.json", "job.log", "edits.json", "court_guess.json",
@@ -874,6 +876,69 @@ def save_rally_marks(match_id: str, body: RallyMarksIn) -> dict:
             {"source": "hand", "saved": time.time(), "done": body.done, "open_t": open_t,
              "rallies": rallies}, indent=1))
     return {"ok": True}
+
+
+# Review: the user checks the automatic result rally by rally. Each correction is one event in
+# edits.json on top of review_draft.json (cli review-draft); the rules are cv/review.py.
+
+_REVIEW_LOCK = threading.Lock()  # edits.json is read, checked and written back
+
+
+def _draft(d: Path) -> dict:
+    draft = _read_json(d / "review_draft.json")
+    if draft is None:
+        raise HTTPException(404, "no review data for this game yet")
+    return draft
+
+
+def _review_view(d: Path, draft: dict) -> dict:
+    meta = _read_json(d / "meta.json") or {}
+    title = f"Game {meta['n']}" if meta.get("kind") == "game" else meta.get("filename", d.name)
+    return review.view(draft, edits.load(d), title)
+
+
+@app.get("/review", response_class=HTMLResponse)
+def review_page() -> str:
+    """Checking a game's result (opened as /review?match=<id>)."""
+    return (HERE / "static" / "review.html").read_text(encoding="utf-8")
+
+
+@app.get("/api/matches/{match_id}/review")
+def review_view(match_id: str) -> dict:
+    d = folder(match_id)
+    return _review_view(d, _draft(d))
+
+
+@app.post("/api/matches/{match_id}/review")
+def review_event(match_id: str, body: dict) -> dict:
+    d = folder(match_id)
+    _lock_game(match_id)
+    draft = _draft(d)
+    with _REVIEW_LOCK:
+        try:
+            event = review.check(body, draft, edits.load(d))
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from e
+        edits.append(d, event)
+        return _review_view(d, draft)
+
+
+@app.post("/api/matches/{match_id}/review/undo")
+def review_undo(match_id: str) -> dict:
+    d = folder(match_id)
+    _lock_game(match_id)
+    draft = _draft(d)
+    with _REVIEW_LOCK:
+        undone = edits.undo(d)
+        return {**_review_view(d, draft), "undone": (undone or {}).get("rally")}
+
+
+@app.get("/api/matches/{match_id}/review/tracks")
+def review_tracks(match_id: str) -> FileResponse:
+    p = folder(match_id) / "review_tracks.json"
+    if not p.exists():
+        raise HTTPException(404, "no review data for this game yet")
+    return FileResponse(p)
 
 
 class CalibrationIn(BaseModel):
