@@ -1,0 +1,35 @@
+# Deploy from the repo root: fly deploy . -c deploy/fly.toml --ha=false
+app = "CHANGE-ME-club-report"   # pick a unique name; the address is https://<name>.fly.dev
+primary_region = "sin"          # Singapore
+
+[build]
+  dockerfile = "Dockerfile"     # relative to this file
+
+[env]
+  SHUTTLE_DATA = "/data"
+  PORT = "8080"
+
+# The disk. One volume means one machine.
+[[mounts]]
+  source = "club_data"
+  destination = "/data"
+  initial_size = "1gb"
+  snapshot_retention = 14
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"    # always on: no wake-up wait, and sync.py needs it running
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"

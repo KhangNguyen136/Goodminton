@@ -1,0 +1,12 @@
+# Allow-list: nothing enters the image build unless named here (videos, data, .git never do).
+*
+!api/pyproject.toml
+!api/uv.lock
+!api/*.py
+!api/static/*.html
+!cv/court_model.py
+!cv/geometry.py
+!cv/download.py
+!cv/edits.py
+!cv/review.py
+!cv/report.py

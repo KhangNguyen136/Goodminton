@@ -32,6 +32,7 @@ COOKIE = "member"
 STAY_S = 90 * 24 * 3600  # signed in for 90 days
 MAX_BODY = 16 * 1024  # bytes: every body here is a short JSON
 MAX_REQUESTS = 200
+MAX_FEEDBACK_FILE = 1024 * 1024  # bytes a game: some thousand comments
 GAME_ID = re.compile(r"[0-9a-z]+(\.g[0-9]+)?")
 
 
@@ -184,6 +185,9 @@ def club() -> list[dict]:
 def feedback(match_id: str, body: dict) -> dict:
     if FEEDBACK.full():
         raise HTTPException(429, "too many messages just now: try again in 10 minutes")
+    saved = core.folder(match_id) / "report_feedback.json"
+    if saved.exists() and saved.stat().st_size > MAX_FEEDBACK_FILE:
+        raise HTTPException(429, "this game has too many messages")
     FEEDBACK.add()
     return core.report_feedback(match_id, body)
 

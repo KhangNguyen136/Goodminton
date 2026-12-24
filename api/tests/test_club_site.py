@@ -119,12 +119,15 @@ def test_cookie_cannot_be_made_up_and_ends(cs, guest, monkeypatch):
     assert not allowed(good)
 
 
-def test_wrong_codes_and_messages_are_limited(guest):
+def test_wrong_codes_and_messages_are_limited(cs, guest, monkeypatch):
     for bad in ("nope", None, 5):
         assert guest.post("/api/login", json={"code": bad}).status_code == 403
     assert guest.post("/api/login", json={"code": CODE}).status_code == 429
     for _ in range(3):
         assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 200
+    assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 429
+    cs.FEEDBACK.times.clear()
+    monkeypatch.setattr(cs, "MAX_FEEDBACK_FILE", 100)  # a full file takes no more
     assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 429
     big = {"about": "report", "text": "x" * 20000}
     assert guest.post(API + "/report/feedback", json=big).status_code == 413

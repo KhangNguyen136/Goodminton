@@ -46,11 +46,12 @@ embedded. All heavy processing stays on this Mac, so the server needs no GPU and
 
 **Must be true before the link is shared:**
 
-- [ ] Hosting chosen (options not compared yet): cheap, HTTPS, storage that survives a restart.
+- [ ] Hosting account made. Recommended Dec 24: Fly.io in Singapore, 0 to about 5 US dollars a month; second choice
+      Render, about 7. Steps, sync and backup: [deploy/README.md](../deploy/README.md).
 - [x] Guests cannot change a result, and the owner's tools (upload, process, delete) are not on the site:
       it is a separate app with its own short list of routes, checked by a test.
-- [ ] Corrections and feedback are backed up, and there is one clear way to bring them back to the Mac
-      and to publish new games without overwriting them.
+- [ ] Corrections and feedback are backed up and come back to the Mac, and new games go up without
+      overwriting them: `deploy/sync.py` is written and tested on folders, not yet on a real host.
 - [ ] A game without a YouTube copy shows no broken video: the local file is not on the server.
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
 - [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
