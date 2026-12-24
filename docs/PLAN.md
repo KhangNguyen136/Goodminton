@@ -44,6 +44,17 @@ embedded. All heavy processing stays on this Mac, so the server needs no GPU and
   go there first anyway. The link waits in `requests.json` until somebody runs the analysis on the Mac.
 - Members' input is written to `edits.json` (corrections) and `report_feedback.json` (votes, comments).
 
+**Changed Dec 24: the Mac cannot be part of the system.** The user decided that everything runs on servers,
+the analysis too. What this section says about the Mac, and the deploy steps typed on it, hold only until
+that is built. Proposed, waiting for the user's go:
+
+- The club site on a small server that is always on, deployed from GitHub instead of from the Mac.
+- The analysis on a rented GPU, paid by the second (Modal; about 0.54 dollars an hour, prices to confirm on its
+  own page). On the Mac (M1) it took about 6.3 s per second of video. The time on a GPU is not measured yet.
+- The owner's pages (`app.py`: court, players, start and end) online behind an owner sign-in.
+- YouTube refuses many downloads from servers, so members probably have to upload the video file itself
+  for the analysis. Test this first.
+
 **Must be true before the link is shared:**
 
 - [ ] Hosting account made. Recommended Dec 24: Fly.io in Singapore, 0 to about 5 US dollars a month; second choice
