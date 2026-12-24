@@ -748,6 +748,10 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     shares by about 1 point and speeds by under 0.02 m/s (sd over 60 tries).
   - Against these marks: rally windows keep 79% of play with 24% dead time, active play 84%
     and 11% (a development game for active play, so flattering).
+  - Today's automatic results against these marks: 26 of 28 rallies found, 3 extra; server 17 of
+    26 and winner 15 of 25 right (truth: the serve rule above, not yet checked by the user). The
+    score after 27 points is 15-12 both ways, because the wrong winners cancel out. The page
+    marks none of these rallies as "to confirm", so it does not show where to look.
   - Receivers: far pair 3.7 m from the net (15 receives), near pair 2.8 m (11), no overlap.
     Two near receives are left out: the receiver was hidden behind the partner.
   - No clear difference in spacing or line-up between points won and lost (27 points).
