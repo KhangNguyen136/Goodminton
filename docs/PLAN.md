@@ -51,7 +51,8 @@ embedded. All heavy processing stays on this Mac, so the server needs no GPU and
 - [x] Guests cannot change a result, and the owner's tools (upload, process, delete) are not on the site:
       it is a separate app with its own short list of routes, checked by a test.
 - [ ] Corrections and feedback are backed up and come back to the Mac, and new games go up without
-      overwriting them: `deploy/sync.py` is written and tested on folders, not yet on a real host.
+      overwriting them: `deploy/sync.py` works against the built image on this Mac (push, use, restart, pull), not
+      yet on a real host.
 - [ ] A game without a YouTube copy shows no broken video: the local file is not on the server.
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
 - [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
