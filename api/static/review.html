@@ -11,12 +11,8 @@
   [hidden] { display: none !important; }
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
          background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; }
-  #games { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; background: var(--card);
-           border-bottom: 1px solid var(--line); scrollbar-width: thin; }
-  #games a { flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px;
-             text-align: center; text-decoration: none; color: var(--ink); font-size: 13px; line-height: 17px; }
-  #games a b { display: block; font-size: 14px; }
-  #games a[aria-current] { background: #e8f2ec; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  #games { font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); min-height: 44px; padding: 4px 8px;
+           border: 1px solid var(--line); border-radius: 6px; background: #fff; max-width: 60vw; }
   header { padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line);
            display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
@@ -44,14 +40,13 @@
   #lang button:first-child { border-radius: 6px 0 0 6px; }
   #lang button:last-child { border-radius: 0 6px 6px 0; margin-left: -1px; }
   #scoreline { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px;
-               align-items: center; text-align: center; }
-  #scoreline .far { order: 0; }
+               align-items: center; }
   #score { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .pair { overflow-wrap: anywhere; }
   .pair > span { white-space: nowrap; display: inline-block; margin: 0 6px; font-weight: 600; }
-  .pair figure { display: inline-block; margin: 0 6px; font-weight: 600; vertical-align: top; }
-  .pair img { display: block; width: 52px; height: 78px; margin: 2px auto; object-fit: cover;
-              object-position: top; border-radius: 6px; border: 2px solid; }
+  .pair:first-child { text-align: right; }
+  #winners img { width: 28px; height: 42px; margin: 0 2px; vertical-align: middle; object-fit: cover; object-position: top;
+                 border-radius: 6px; border: 2px solid; }
   #state { text-align: center; margin: 0 0 8px; }
   #done { background: #e8f2ec; color: var(--accent); font-weight: 700; text-align: center;
           padding: 8px; border-radius: 6px; margin-bottom: 8px; }
@@ -81,10 +76,10 @@
   .doubt { background: #fff1d6; border-left: 4px solid #e0a100; border-radius: 4px; padding: 5px 9px;
            margin: 4px 0; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  #winners button { min-height: 56px; border-width: 2px; border-top: 5px solid var(--near);
+  #winners button { min-height: 56px; padding: 6px 2px; border-width: 2px; border-top: 5px solid var(--near);
                     overflow-wrap: anywhere; }
   #winners button:last-child { border-top-color: var(--far); }
-  #winners .who { display: block; font-size: 17px; font-weight: 700; }
+  #winners .who { display: inline-block; margin-left: 4px; vertical-align: middle; font-size: 17px; font-weight: 700; }
   #mainrow { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; margin: 14px 0 8px; }
   #next { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
           font-size: 19px; min-height: 48px; }
@@ -132,25 +127,24 @@
 </head>
 <body>
 <header>
+  <a id="backlink" class="muted" href="/" data-t="backLink"></a>
   <h1 id="title"></h1>
-  <span class="muted" id="progress"></span>
+  <select id="games" hidden></select>
   <span class="grow"></span>
   <span class="muted" id="save" role="status"></span>
   <span id="lang"><button data-lang="en">EN</button><button data-lang="vi">VI</button></span>
-  <a id="backlink" class="muted" href="/" data-t="backLink"></a>
 </header>
-<nav id="games" hidden></nav>
 <div id="alert" role="alert" hidden></div>
 <p id="fail" class="card" style="margin:16px" hidden></p>
 <main id="main" hidden>
   <section class="card" id="play">
     <div id="done" hidden></div>
-    <div id="scoreline"></div>
-    <div id="state" class="muted"></div>
     <div id="stage">
       <video id="v" preload="auto" muted playsinline controls></video>
       <div id="tags"></div>
     </div>
+    <div id="scoreline"></div>
+    <div id="state" class="muted"></div>
     <div id="bar" role="group"></div>
     <div class="row">
       <span id="cardtitle"></span>
@@ -217,6 +211,7 @@
   <aside>
     <section class="card">
       <h2 style="margin-top:0" data-t="rallies"></h2>
+      <p class="muted" id="progress" style="margin:0 0 6px"></p>
       <div id="list"></div>
       <div id="removed"></div>
     </section>
@@ -234,7 +229,7 @@ const T = {
     progress: "{checked} of {total} watched",
     refused: {"someone else has corrected this game since": "someone else has corrected this game since. Reload the page"},
     saving: "Saving…", saved: "Saved.", notSaved: "NOT saved: {reason}",
-    backLink: "Back to the report", game: "Game {n}", gameUnchecked: "Not checked yet",
+    backLink: "‹ Report", game: "Game {n}", chooseGame: "Choose a game",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     notFinished: "Not finished yet: a rally may be missing or have the wrong winner.",
     overEarly: "With these winners the game would have ended at rally {n}: some rallies may not be points.",
@@ -263,7 +258,7 @@ const T = {
     cancel: "Cancel", added: "Added as rally {n}. Now check who won it.", outside: "This part of the video is not this game.",
     endBeforeStart: "The end has to be after the start ({t}).",
     swap: "Names are swapped: {a} ↔ {b}", swapHint: "A name swap applies from this rally on.",
-    mapHint: "Where the app sees each player. Compare it with the video and the pictures at the top.",
+    mapHint: "Where the app sees each player. Compare it with the video and the pictures above.",
     noteRally: "Comment on this rally", noteGame: "Comment on the whole game", send: "Send",
     shortcuts: "Keyboard shortcuts",
     keys: "Space play or pause · Enter or N next · P back · R play again · A near side won · " +
@@ -292,7 +287,7 @@ const T = {
       "a rally is at most 300 s long": "một pha cầu dài tối đa 300 giây",
       "someone else has corrected this game since": "có người khác vừa sửa ván này. Bạn tải lại trang nhé"},
     saving: "Đang lưu…", saved: "Đã lưu.", notSaved: "CHƯA lưu được: {reason}",
-    backLink: "Về báo cáo", game: "Ván {n}", gameUnchecked: "Chưa kiểm tra",
+    backLink: "‹ Báo cáo", game: "Ván {n}", chooseGame: "Chọn ván",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     notFinished: "Ván chưa kết thúc: có thể thiếu một pha cầu, hoặc có pha ghi sai bên thắng.",
     overEarly: "Theo kết quả này thì ván đã kết thúc ở pha {n}: có thể một số pha không tính điểm.",
@@ -321,7 +316,7 @@ const T = {
     cancel: "Huỷ", added: "Đã thêm, là pha số {n}. Bạn kiểm tra ai thắng pha này nhé.", outside: "Đoạn video này không thuộc ván này.",
     endBeforeStart: "Lúc kết thúc phải sau lúc bắt đầu ({t}).",
     swap: "Bị nhầm tên: {a} ↔ {b}", swapHint: "Đổi tên sẽ áp dụng từ pha này trở đi.",
-    mapHint: "Vị trí từng người chơi theo ứng dụng. Bạn so với video và ảnh ở trên cùng nhé.",
+    mapHint: "Vị trí từng người chơi theo ứng dụng. Bạn so với video và ảnh ở phía trên nhé.",
     noteRally: "Góp ý cho pha này", noteGame: "Góp ý cho cả ván", send: "Gửi",
     shortcuts: "Phím tắt",
     keys: "Space phát hoặc dừng · Enter hoặc N tiếp · P lùi lại · R xem lại · A bên gần thắng · " +
@@ -713,9 +708,7 @@ function renderScore(r, k) {
   // the point counts once the rally on screen has ended
   const score = r && rallyOver ? r.score : k > 0 ? view.rallies[k - 1].score : {near: 0, far: 0};
   const pair = (side) => h("div", {className: "pair"},
-    h("div", {className: "muted", textContent: sideKind(side)}),
-    ...playersOf(side).map((p) => photos[p.id] ? h("figure", {}, photos[p.id], label(p))
-      : h("span", {}, dot(p), label(p))));
+    ...(playersOf(side).length ? playersOf(side).map((p) => h("span", {}, dot(p), label(p))) : [sideKind(side)]));
   $("scoreline").replaceChildren(pair("near"),
     h("div", {id: "score", textContent: `${score.near} – ${score.far}`}), pair("far"));
   const over = view.rallies.find((x) => x.key === view.over_at);
@@ -728,17 +721,18 @@ function renderScore(r, k) {
 
 // every game of the recording with its score; "?" while nobody has checked all its rallies
 function renderGames(games) {
-  const box = $("games"), x = box.scrollLeft, first = !box.children.length;
+  const box = $("games");
   box.hidden = games.length < 2;
-  box.replaceChildren(...games.map((g) => {
-    const a = h("a", {href: `?match=${encodeURIComponent(g.id)}`, title: g.checked ? "" : t_("gameUnchecked")},
-      h("b", {textContent: t_("game", {n: g.n})}), `${g.score.near}–${g.score.far}${g.checked ? "" : " ?"}`);
-    if (g.id === id) a.setAttribute("aria-current", "page");
-    return a;
-  }));
-  const on = box.querySelector("[aria-current]");
-  box.scrollLeft = first && on ? on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2 : x;
+  $("title").hidden = !box.hidden;
+  box.ariaLabel = t_("chooseGame");
+  box.replaceChildren(...games.map((g) => h("option", {value: g.id, textContent: t_("game", {n: g.n})})));
+  box.value = id;
 }
+$("games").onchange = (e) => {
+  const to = e.target.value;
+  e.target.value = id;  // the browser may bring this page back as it was left
+  location.href = `?match=${encodeURIComponent(to)}`;
+};
 function renderCard(r) {
   const total = view.rallies.length;
   if (!r) {
@@ -757,7 +751,8 @@ function renderCard(r) {
     const on = r.winner === side;
     const b = button(side === "near" ? "A" : "D", {
       className: `act${on ? " sel" : ""}`, onclick: () => winner(side), ariaPressed: String(on),
-    }, h("span", {className: "who", textContent: `${on ? "✓ " : ""}${sideLabel(side) || sideKind(side)}`}));
+    }, ...playersOf(side).map((p) => photos[p.id]).filter(Boolean),
+      h("span", {className: "who", textContent: `${on ? "✓ " : ""}${sideLabel(side) || sideKind(side)}`}));
     return b;
   }));
   $("players").replaceChildren(...ordered().map((p, k) => button(String(k + 1), {

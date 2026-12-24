@@ -901,16 +901,12 @@ def _review_view(d: Path, draft: dict) -> dict:
 
 
 def _sibling_games(d: Path) -> list[dict]:
-    """The games of the same recording that can be opened, in order, with their score now."""
+    """The games of the same recording that can be opened, in order."""
     rid, out = d.parent.parent.name, []
     for g in sorted(_rec(d.parent.parent)["games"], key=lambda g: g["n"]):
         gd = d.parent / str(g["n"])
-        draft = _read_json(gd / "review_draft.json")
-        if draft is None or not g["include"] and gd != d:
-            continue
-        v = review.view(draft, edits.load(gd), "")
-        out.append({"id": f"{rid}.g{g['n']}", "n": g["n"], "score": v["score"],
-                    "checked": v["progress"]["checked"] == v["progress"]["total"]})
+        if (gd / "review_draft.json").exists() and (g["include"] or gd == d):
+            out.append({"id": f"{rid}.g{g['n']}", "n": g["n"]})
     return out
 
 

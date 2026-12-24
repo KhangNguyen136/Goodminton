@@ -783,8 +783,8 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - "Correct" stores the winner the user agreed to, so removing or adding another rally later
     does not change it.
   - It plays the YouTube video itself (source.json, whole videos only), else the local file.
-    Nothing may be drawn on YouTube's player, so each player's picture (from roster.png) is by
-    the score, and a small map in "Player names are swapped" shows who the app thinks is where.
+    Nothing may be drawn on YouTube's player, so each player's picture (from roster.png) is on
+    the "Who won?" buttons, and a small map in "Player names are swapped" shows who the app thinks is where.
   - Known gaps: after a change of ends in a deciding game, the review names teams by their
     starting side but `cli stats` reads a corrected winner as the side on screen, so a stats
     rerun would flip those (none of match 8's games change ends). Winners of hand-marked
@@ -806,9 +806,10 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   it developed, rally lengths, per player a heat map, distance, speed and one tip, per pair the
   shapes, and what it cannot tell. `cv/report.py` works it out from the review (so a correction
   shows at once) and `review_positions.json` (written by `cli review-draft`). No hit detection.
-  - Simplified (Dec 24, the user found the UI complicated): one bar with every game of the
-    recording and its score ("?" while not all its rallies are checked) on the report and the
-    review page; the report is the page for members, with one "Fix this rally" link that opens the
+  - Simplified (Dec 24, the user found the UI complicated): the first screen is the video, the live
+    score and Back/Next; then the players; the result with its chart comes after them. A small
+    menu lists the recording's games, without scores (the user's choice), on the report and the
+    review page. The report is the page for members, with one "Fix this rally" link that opens the
     review page at that rally; a phone shows one player's card at a time; details are folded.
   - Tips use positions only. "Receive closer" fires from 3.5 m: our own judgement, not a sourced
     number (5 of match 8's 36 player-games). The far side reads 0.2 m too deep against the feet
@@ -816,7 +817,7 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     zones are not. "Stays at the back" is a question: at least 50% of play there, the partner at
     most 30%.
   - Game 1's numbers were recomputed from players.parquet without this code (Dec 24): the same.
-  - The score beside the video is the live one: a rally's point counts once the rally has ended.
+  - The score under the video is the live one: a rally's point counts once the rally has ended.
   - The YouTube video is embedded and plays one rally at a time (Back, Next, and Watch by the
     longest rally, the best run and the chart). Its times match the local file's.
     The rally and score follow YouTube's own bar and its 10 s buttons too, also on the review
