@@ -786,6 +786,23 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     starting side but `cli stats` reads a corrected winner as the side on screen, so a stats
     rerun would flip those (none of match 8's games change ends). Winners of hand-marked
     rallies are keyed by the hand-marked start, which a stats rerun usually does not match.
+- **First whole game reviewed (Dec 24): match 8 game 1, 21-16.** The user says it is done. Of the 12
+  automatic rallies after 6:39: 3 were not points, 1 had its times changed, and 2 winners were
+  set by hand; once the 3 were removed, the automatic winners were the same as those 2. So false
+  rallies were the only real error there. "Correct, next" was never pressed and the last shot
+  was started once and not finished: the page asked for too much. Simplified the same
+  day: Next now means "I agree", rare fixes sit behind one button. The 6 rallies left unticked
+  were ticked by Claude on the user's word that the game is done.
+- **YouTube as the video host for club members (user's idea, Dec 24; tried, not built).** The page would
+  embed the video and keep only statistics and corrections.
+  - Tried with match 8's own source video: it embeds; its length equals the local file's, and the
+    picture at 404.8 s is the same one, so rally times fit without conversion. Five jumps
+    landed on the asked time by the player's clock and played within 0.4 to 0.7 s; 2x works.
+  - YouTube forbids drawing anything over its player (Required Minimum Functionality), so the
+    P1-P4 labels cannot be overlaid. Options: a "who is who" picture beside the video, or
+    labels burned into the uploaded video.
+  - Unlisted videos can be watched by anyone with the link. Uploads over 15 minutes need a
+    verified account. Corrections still need a small server and storage.
 - **Partners' names swap mid-game in look-alike pairs (found Dec 22, open).** Match 8 games 5
   and 9, near pair, both in black, never labelled: P1 and P2 change places for good about
   2430 s (game 5) and between 4831 and 4934 s (game 9). Seen from handedness, shoes and knee

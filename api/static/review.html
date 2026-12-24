@@ -60,7 +60,8 @@
   #bar .r.cur { outline: 2px solid var(--ink); outline-offset: 1px; z-index: 1; }
   #bar .d { position: absolute; bottom: 0; transform: translateX(-50%); font-size: 9px; line-height: 11px; }
   #ph { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); }
-  #cardtitle { font-size: 16px; font-weight: 700; margin: 12px 0 4px; }
+  #cardtitle { font-size: 16px; font-weight: 700; }
+  .doubt button { display: block; margin-top: 4px; }
   #winners .sel:first-child { background: #e3f4f2; border-color: var(--near); box-shadow: none; }
   #winners .sel:last-child { background: #f3e8fd; border-color: var(--far); box-shadow: none; }
   .doubt { background: #fff1d6; border-left: 4px solid #e0a100; border-radius: 4px; padding: 5px 9px;
@@ -70,13 +71,16 @@
                     overflow-wrap: anywhere; }
   #winners button:last-child { border-top-color: var(--far); }
   #winners .who { display: block; font-size: 17px; font-weight: 700; }
-  #winners .auto { font-size: 12px; font-weight: 400; background: #fff; border: 1px solid var(--line);
-                   border-radius: 9px; padding: 0 7px; margin-left: 6px; }
   #mainrow { display: grid; grid-template-columns: auto auto 1fr; gap: 8px; margin: 14px 0 8px; }
-  #correct { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
-             font-size: 17px; }
+  #next { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700;
+          font-size: 19px; min-height: 48px; }
   #msg { font-weight: 600; color: var(--warn); }
   summary { cursor: pointer; font-weight: 600; padding: 8px 0; }
+  #more > summary { list-style: none; text-align: center; font-weight: 400; color: var(--muted);
+                    text-decoration: underline; }
+  #more > summary::-webkit-details-marker { display: none; }
+  #more details > summary { border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px;
+                            margin-top: 6px; }
   textarea { font: inherit; width: 100%; min-height: 56px; border: 1px solid var(--line);
              border-radius: 6px; padding: 6px 8px; resize: vertical; }
   #list { position: relative; max-height: 50vh; overflow: auto; font-size: 14px; }
@@ -95,20 +99,18 @@
     header { padding: 8px 12px; }
     main { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 10px; }
     .card { padding: 10px; }
-    /* the winner buttons have to fit on the first screen: the legend goes last */
-    #play { display: flex; flex-direction: column; }
-    #legend { order: 1; }
     #play .row { margin: 4px 0; }
     #play h2 { margin: 8px 0 4px; }
-    #cardtitle { margin-top: 6px; }
     #state { margin-bottom: 4px; line-height: 1.3; }
     .doubt { line-height: 1.3; }
     #tags span { font-size: 10px; line-height: 13px; padding: 0 3px; }
     button, summary { min-height: 44px; }
     summary { display: list-item; line-height: 28px; }
+    #more > summary { display: block; }
     #score { font-size: 24px; }
-    #mainrow { position: sticky; bottom: 0; z-index: 2; background: var(--card); padding: 8px 0;
-               margin: 6px 0 0; }
+    #dock { position: sticky; bottom: 0; z-index: 2; background: var(--card); padding: 8px 0;
+            margin-top: 6px; }
+    #mainrow { margin: 0; }
     #mainrow button { padding: 6px 8px; }
   }
   @media (hover: none) { kbd, .keys { display: none; } }
@@ -127,67 +129,74 @@
 <p id="fail" class="card" style="margin:16px" hidden></p>
 <main id="main" hidden>
   <section class="card" id="play">
-    <div id="done" data-t="allDone" hidden></div>
+    <div id="done" hidden></div>
     <div id="scoreline"></div>
     <div id="state" class="muted"></div>
     <div id="stage">
       <video id="v" preload="auto" muted playsinline controls></video>
       <div id="tags"></div>
     </div>
-    <div id="bar"></div>
-    <div class="muted" id="legend" data-t="legend"></div>
+    <div id="bar" role="group"></div>
     <div class="row">
-      <span class="muted" data-t="speed"></span>
-      <span id="speeds"></span>
+      <span id="cardtitle"></span>
       <span class="grow"></span>
-      <label><input type="checkbox" id="shownames" checked> <span data-t="showNames"></span></label>
+      <button id="speed"></button>
     </div>
-
-    <div id="cardtitle"></div>
     <div id="doubts"></div>
-    <button id="break" hidden></button>
 
     <h2 data-t="whoWon"></h2>
     <div id="winners" class="two"></div>
 
-    <h2 data-t="lastShot"></h2>
-    <div id="players" class="two"></div>
-    <div id="hows" class="two" style="margin-top:8px"></div>
-    <div id="lasthint" class="muted" style="margin-top:4px"></div>
-
-    <div id="mainrow">
-      <button id="back" data-key="P"><kbd>P</kbd><span data-t="back"></span></button>
-      <button id="replay" data-key="R"><kbd>R</kbd><span data-t="replay"></span></button>
-      <button id="correct" class="act"><kbd>Enter</kbd><span data-t="correct"></span></button>
+    <div id="dock">
+      <div id="mainrow">
+        <button id="back" data-key="P"><kbd>P</kbd><span data-t="back"></span></button>
+        <button id="remove" class="act"><kbd>X</kbd><span data-t="notPoint"></span></button>
+        <button id="next" class="act"><kbd>Enter</kbd><span data-t="next"></span></button>
+      </div>
+      <div id="savedbar" class="row" hidden>
+        <span data-t="saved"></span>
+        <button id="undo" data-t="undo"></button>
+      </div>
+      <div id="msg" role="status"></div>
     </div>
-    <div class="row">
-      <button id="remove" class="act"><kbd>X</kbd><span data-t="notPoint"></span></button>
-      <span class="grow"></span>
-      <button id="doubtful"><kbd>G</kbd><span data-t="nextDoubt"></span></button>
-      <button id="undo" class="act"><kbd>Z</kbd><span data-t="undo"></span></button>
-    </div>
-    <div id="msg" role="status"></div>
 
     <details id="more">
       <summary data-t="more"></summary>
-      <div class="row">
-        <button id="starts" class="act" data-t="startsHere"></button>
-        <button id="ends" class="act" data-t="endsHere"></button>
-      </div>
-      <div class="row">
-        <button id="add" class="act"></button>
-        <button id="addcancel" data-t="cancel" hidden></button>
-      </div>
-      <div id="swaps" class="row"></div>
-      <div id="swaphint" class="muted" data-t="swapHint"></div>
-      <h2 data-t="noteRally"></h2>
-      <textarea id="note" maxlength="500"></textarea>
-      <button id="sendnote" class="act" data-t="send"></button>
-      <h2 data-t="noteGame"></h2>
-      <textarea id="gamenote" maxlength="500"></textarea>
-      <button id="sendgamenote" class="act" data-t="send"></button>
+      <details name="fix">
+        <summary data-t="fixTimes"></summary>
+        <div class="row">
+          <button id="starts" class="act" data-t="startsHere"></button>
+          <button id="ends" class="act" data-t="endsHere"></button>
+        </div>
+      </details>
+      <details name="fix">
+        <summary data-t="fixMissing"></summary>
+        <div class="row">
+          <button id="add" class="act"></button>
+          <button id="addcancel" data-t="cancel" hidden></button>
+        </div>
+      </details>
+      <details name="fix">
+        <summary data-t="fixNames"></summary>
+        <div id="swaps" class="row"></div>
+        <div id="swaphint" class="muted" data-t="swapHint"></div>
+      </details>
+      <details name="fix">
+        <summary data-t="fixShot"></summary>
+        <div id="players" class="two" style="margin-top:8px"></div>
+        <div id="hows" class="two" style="margin-top:8px"></div>
+        <div id="lasthint" class="muted" style="margin-top:4px"></div>
+      </details>
+      <details name="fix">
+        <summary data-t="fixNote"></summary>
+        <h2 data-t="noteRally"></h2>
+        <textarea id="note" maxlength="500"></textarea>
+        <button id="sendnote" class="act" data-t="send"></button>
+        <h2 data-t="noteGame"></h2>
+        <textarea id="gamenote" maxlength="500"></textarea>
+        <button id="sendgamenote" class="act" data-t="send"></button>
+      </details>
     </details>
-    <p class="muted keys" data-t="keys"></p>
   </section>
   <aside>
     <section class="card">
@@ -196,52 +205,60 @@
       <div id="removed"></div>
     </section>
     <section class="card" id="stats"></section>
+    <details class="card keys">
+      <summary data-t="shortcuts"></summary>
+      <p class="muted" data-t="keys"></p>
+    </details>
   </aside>
 </main>
 <script>
 const T = {
   en: {
     pageTitle: "Check the rallies",
-    progress: "{checked} of {total} checked, {doubtful} to look at",
+    progress: "{checked} of {total} watched",
     refused: {},
-    saving: "Saving…", saved: "Saved", notSaved: "NOT saved: {reason}",
+    saving: "Saving…", saved: "Saved.", notSaved: "NOT saved: {reason}",
     backLink: "Back to the match",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
-    finished: "The game is finished.",
     notFinished: "Not finished yet: a rally may be missing or have the wrong winner.",
     overEarly: "With these winners the game would have ended at rally {n}: some rallies may not be points.",
-    allDone: "All rallies are checked. Thank you!",
-    legend: "Green: near side won. Purple: far side won. Tall: checked. Short: not checked. ▲: look at it.",
-    speed: "Speed", showNames: "Show names",
-    card: "Rally {n} of {total}, {s} s", cardServes: "Rally {n} of {total}, {s} s, {who} serves",
-    cardServe: "Rally {n} of {total}, {s} s, {who} serve",
+    allDone: "Done, thank you! Score: {near}–{far}.",
+    legend: "Green: near side won. Purple: far side won. Tall: watched. Short: not watched. ▲: look at it.",
+    speed: "Speed",
+    card: "Rally {n} of {total}, {s} s",
     noRallies: "No rallies.",
     d_short: "Very short: maybe not a rally. If so, tap “Not a point”.",
     d_winner: "The winner is a guess: the next serve was hard to read. Please check who won.",
     d_winner_unknown: "The winner is not known. Tap who won.",
     d_gap_after: "A long break follows: a rally may be missing. Watch the break.",
     watchBreak: "Watch the break ({s} s)",
-    whoWon: "Who won the point?", automatic: "automatic",
-    lastShot: "Last shot (optional)", shotWinner: "Winner", shotError: "Mistake",
+    whoWon: "Who won?",
+    shotWinner: "Winner", shotError: "Mistake",
     lastHint: "Tap a player, then how it ended. This decides who won.",
     wonByWinner: "{player} hit a winner, so {side} won.",
     wonByError: "{player} made a mistake, so {side} won.",
-    back: "Back", replay: "Play again", correct: "Correct, next", nextDoubt: "Next doubtful", undo: "Undo",
-    more: "More fixes", notPoint: "Not a point",
-    startsHere: "This rally starts here", endsHere: "This rally ends here",
+    back: "Back", next: "Next", undo: "Undo",
+    more: "Something else is wrong", notPoint: "Not a point",
+    fixTimes: "Start or end time is wrong", fixMissing: "A rally is missing",
+    fixNames: "Player names are swapped", fixShot: "Add who played the last shot",
+    fixNote: "Write a comment",
+    startsHere: "Starts here", endsHere: "Ends here",
     addStart: "Add a missed rally: it starts here", addEnd: "The missed rally ends here (from {t})",
     cancel: "Cancel", added: "Added as rally {n}.",
     endBeforeStart: "The end has to be after the start ({t}).",
     swap: "Names are swapped: {a} ↔ {b}", swapHint: "A name swap applies from this rally on.",
     noteRally: "Comment on this rally", noteGame: "Comment on the whole game", send: "Send",
-    keys: "Space play or pause · N next without checking · A near side won · D far side won · " +
-      "1-4 last shot’s player · W winner · M mistake · [ ] speed · arrows one frame · Shift+arrows 2 s",
-    rallies: "Rallies", checked: "checked", doubtful: "to look at",
+    shortcuts: "Keyboard shortcuts",
+    keys: "Space play or pause · Enter or N next · P back · R play again · A near side won · " +
+      "D far side won · X not a point · G next doubtful · Z undo · 1-4 last shot’s player · " +
+      "W winner · M mistake · [ ] speed · arrows one frame · Shift+arrows 2 s",
+    rallies: "Rallies", checked: "watched", doubtful: "to look at",
     notPoints: "Not points ({n})", putBack: "Put back",
     statistics: "Statistics", score: "Score (near – far)", count: "Rallies", average: "Average rally",
     longest: "Longest rally", seconds: "{s} s", player: "Player", winners: "Winners", errors: "Mistakes",
     counted: "Counted in {k} of {n} rallies: tag the last shot to fill this in.",
-    first: "This is the first rally.", last: "This is the last rally.",
+    first: "This is the first rally.",
+    unwatched: "Not watched yet: {n}. Press Next to go to the first one.",
     noDoubt: "No more doubtful rallies.",
     videoError: "The video cannot be played. Reload the page to try again.",
     notReady: "This game is not ready to review yet.",
@@ -250,49 +267,53 @@ const T = {
   },
   vi: {
     pageTitle: "Kiểm tra các pha cầu",
-    progress: "Đã kiểm tra {checked}/{total}, còn {doubtful} pha cần xem lại",
+    progress: "{checked}/{total} pha đã xem",
     refused: {"this overlaps another rally": "trùng với một pha cầu khác",
       "a rally ends after it starts": "lúc kết thúc phải sau lúc bắt đầu",
       "there is already a rally at that time": "đã có một pha cầu ở thời điểm đó"},
-    saving: "Đang lưu…", saved: "Đã lưu", notSaved: "CHƯA lưu được: {reason}",
+    saving: "Đang lưu…", saved: "Đã lưu.", notSaved: "CHƯA lưu được: {reason}",
     backLink: "Về trang trận đấu",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
-    finished: "Ván đã kết thúc.",
     notFinished: "Ván chưa kết thúc: có thể thiếu một pha cầu, hoặc có pha ghi sai bên thắng.",
     overEarly: "Theo kết quả này thì ván đã kết thúc ở pha {n}: có thể một số pha không tính điểm.",
-    allDone: "Đã kiểm tra hết các pha cầu. Cảm ơn bạn!",
-    legend: "Xanh lá: bên gần thắng. Tím: bên xa thắng. Cột cao: đã kiểm tra. Cột thấp: chưa kiểm tra. ▲: cần xem lại.",
-    speed: "Tốc độ", showNames: "Hiện tên",
-    card: "Pha {n}/{total}, {s} giây", cardServes: "Pha {n}/{total}, {s} giây, {who} giao cầu",
-    cardServe: "Pha {n}/{total}, {s} giây, {who} giao cầu",
+    allDone: "Xong rồi, cảm ơn bạn! Tỉ số: {near}–{far}.",
+    legend: "Xanh lá: bên gần thắng. Tím: bên xa thắng. Cột cao: đã xem. Cột thấp: chưa xem. ▲: cần xem lại.",
+    speed: "Tốc độ",
+    card: "Pha {n}/{total}, {s} giây",
     noRallies: "Chưa có pha cầu nào.",
     d_short: "Pha rất ngắn: có thể không phải một pha cầu. Nếu vậy, bấm “Không tính điểm”.",
     d_winner: "Bên thắng chỉ là đoán: khó nhận ra ai giao cầu ở pha sau. Bạn kiểm tra lại giúp nhé.",
     d_winner_unknown: "Chưa biết ai thắng. Bạn chọn bên thắng điểm.",
     d_gap_after: "Sau pha này nghỉ lâu: có thể thiếu một pha cầu. Bạn xem đoạn nghỉ nhé.",
     watchBreak: "Xem đoạn nghỉ ({s} giây)",
-    whoWon: "Ai thắng điểm này?", automatic: "tự động",
-    lastShot: "Cú đánh cuối (không bắt buộc)", shotWinner: "Cú ăn điểm", shotError: "Đánh hỏng",
+    whoWon: "Ai thắng?",
+    shotWinner: "Cú ăn điểm", shotError: "Đánh hỏng",
     lastHint: "Chọn người đánh, rồi chọn kết quả. Phần này quyết định ai thắng điểm.",
     wonByWinner: "{player} có cú ăn điểm, nên {side} thắng.",
     wonByError: "{player} đánh hỏng, nên {side} thắng.",
-    back: "Pha trước", replay: "Xem lại", correct: "Đúng, xem tiếp",
-    nextDoubt: "Pha cần xem lại tiếp theo", undo: "Hoàn tác",
-    more: "Sửa thêm", notPoint: "Không tính điểm",
-    startsHere: "Pha này bắt đầu từ đây", endsHere: "Pha này kết thúc ở đây",
+    back: "Lùi lại", next: "Tiếp", undo: "Hoàn tác",
+    more: "Có lỗi khác", notPoint: "Không tính điểm",
+    fixTimes: "Sai lúc bắt đầu hoặc kết thúc", fixMissing: "Thiếu một pha cầu",
+    fixNames: "Bị nhầm tên người chơi", fixShot: "Ghi người đánh cú cuối",
+    fixNote: "Viết góp ý",
+    startsHere: "Bắt đầu từ đây", endsHere: "Kết thúc ở đây",
     addStart: "Thêm pha bị thiếu: bắt đầu từ đây", addEnd: "Pha bị thiếu kết thúc ở đây (từ {t})",
     cancel: "Huỷ", added: "Đã thêm, là pha số {n}.",
     endBeforeStart: "Lúc kết thúc phải sau lúc bắt đầu ({t}).",
     swap: "Bị nhầm tên: {a} ↔ {b}", swapHint: "Đổi tên sẽ áp dụng từ pha này trở đi.",
     noteRally: "Góp ý cho pha này", noteGame: "Góp ý cho cả ván", send: "Gửi",
-    keys: "Space phát hoặc dừng · N pha sau (không đánh dấu) · A bên gần thắng · D bên xa thắng · " +
-      "1-4 người đánh cú cuối · W cú ăn điểm · M đánh hỏng · [ ] tốc độ · mũi tên: một khung hình · Shift+mũi tên: 2 giây",
-    rallies: "Các pha cầu", checked: "đã kiểm tra", doubtful: "cần xem lại",
+    shortcuts: "Phím tắt",
+    keys: "Space phát hoặc dừng · Enter hoặc N tiếp · P lùi lại · R xem lại · A bên gần thắng · " +
+      "D bên xa thắng · X không tính điểm · G pha cần xem lại tiếp theo · Z hoàn tác · " +
+      "1-4 người đánh cú cuối · W cú ăn điểm · M đánh hỏng · [ ] tốc độ · mũi tên: một khung hình · " +
+      "Shift+mũi tên: 2 giây",
+    rallies: "Các pha cầu", checked: "đã xem", doubtful: "cần xem lại",
     notPoints: "Không tính điểm ({n})", putBack: "Tính lại",
     statistics: "Thống kê", score: "Tỉ số (gần – xa)", count: "Số pha cầu", average: "Trung bình một pha",
     longest: "Pha dài nhất", seconds: "{s} giây", player: "Người chơi", winners: "Cú ăn điểm", errors: "Đánh hỏng",
     counted: "Mới tính trên {k}/{n} pha: chọn cú đánh cuối để có đủ số liệu.",
-    first: "Đây là pha đầu tiên.", last: "Đây là pha cuối cùng.",
+    first: "Đây là pha đầu tiên.",
+    unwatched: "Còn {n} pha chưa xem. Bấm Tiếp để tới pha chưa xem đầu tiên.",
     noDoubt: "Không còn pha nào cần xem lại.",
     videoError: "Không phát được video. Tải lại trang để thử lại.",
     notReady: "Ván này chưa sẵn sàng để xem lại.",
@@ -323,6 +344,7 @@ let saveState = null;  // null | "saving" | "saved" | {reason}
 let note = null;       // [text key, values] shown under the buttons
 let failure = null;    // [text key, values]: the page cannot be used
 let addFrom = null;    // start of the missed rally being added
+let offerUndo = false; // the last action saved a change: show "Saved. Undo"
 const drafts = {};     // comments typed and not sent yet, by rally key ("" = whole game)
 
 const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
@@ -361,14 +383,19 @@ const playRally = (r) => playSpan(r.start_t - LEAD_S, r.end_t + TAIL_S);
 function go(key) {
   const r = view.rallies.find((x) => x.key === key);
   if (!r) return;
-  cur = key; note = null;
+  if (key !== cur) closeFix();
+  cur = key; note = null; offerUndo = false;
   render();
   playRally(r);
 }
-function move(dir) {
-  const r = view.rallies[index() + dir];
+function closeFix() {
+  if (addFrom !== null) return;  // the second half of adding a rally is still to come
+  for (const d of [$("more"), ...$("more").querySelectorAll("details")]) d.open = false;
+}
+function back() {
+  const r = view.rallies[index() - 1];
   if (r) go(r.key);
-  else { note = [dir < 0 ? "first" : "last"]; render(); }
+  else { note = ["first"]; render(); }
 }
 function nextDoubtful() {
   const k = index(), rs = [...view.rallies.slice(k + 1), ...view.rallies.slice(0, Math.max(0, k))];
@@ -381,13 +408,12 @@ function step(dt) { v.pause(); v.currentTime = Math.max(0, Math.min(v.duration |
 function setRate(r) {
   v.defaultPlaybackRate = v.playbackRate = r;
   store.set("rate", r);
-  renderSpeeds();
+  renderSpeed();
 }
-function renderSpeeds() {
-  $("speeds").replaceChildren(...SPEEDS.map((r) => button(null, {
-    className: v.playbackRate === r ? "sel" : "", textContent: `${num(r, r % 1 ? 1 : 0)}x`,
-    onclick: () => setRate(r),
-  })));
+function renderSpeed() {
+  const r = v.playbackRate, text = `${num(r, r % 1 ? 1 : 0)}x`;
+  $("speed").textContent = text;
+  $("speed").title = $("speed").ariaLabel = `${t_("speed")} ${text}`;
 }
 function stopCheck() {
   if (stopAt !== null && !v.paused && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
@@ -408,7 +434,7 @@ function where(samples, t) {
 const tagEls = {};
 function drawTags(t) {
   const box = $("tags");
-  box.hidden = !$("shownames").checked || !v.videoWidth;
+  box.hidden = !v.videoWidth;
   if (box.hidden) return;
   // the picture inside the video element (letterboxed when the element is wider or taller)
   const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
@@ -438,7 +464,9 @@ function frame() {
   // running on past the stop into a later rally: the card follows what is on screen
   const next = view.rallies[index() + 1];
   if (!v.paused && !v.seeking && stopAt === null && next &&
-      prevT < next.start_t && t >= next.start_t && t - prevT < 1) { cur = next.key; render(); }
+      prevT < next.start_t && t >= next.start_t && t - prevT < 1) {
+    cur = next.key; offerUndo = false; closeFix(); render();
+  }
   prevT = t;
   const ph = $("ph");
   if (ph) ph.style.left = `${pct(t)}%`;
@@ -457,7 +485,7 @@ async function detail(r) {
 // One request at a time. The view changes only when the server has answered.
 async function post(url, body, after) {
   if (busy) return;
-  busy = true; saveState = "saving"; note = null; render();
+  busy = true; saveState = "saving"; note = null; offerUndo = false; render();
   const was = rally();
   try {
     const r = await fetch(url, {method: "POST", signal: AbortSignal.timeout(20000),
@@ -477,14 +505,29 @@ async function post(url, body, after) {
   } else if (!cur && view.rallies.length) cur = view.rallies[0].key;
   render();
   if (after) after(was);
+  // a plain Next and Undo itself offer nothing to undo
+  offerUndo = !!body && body.kind !== "rally_checked";
+  // the last shot takes two taps: stay open until it has both
+  if (!(body?.kind === "last_shot" && (body.by === null || body.how === null))) closeFix();
+  render();
 }
 const send = (event, after) => post(`${api}/review`, event, after);
 
-function correct() {
+// The user agrees with what is shown: save that, then go on.
+function next() {
   const r = rally();
   if (!r || busy) return;
+  const told = note?.[0] === "unwatched";
   // move on only if the user has not gone elsewhere while it was saving
-  const on = () => { if (cur === r.key) move(1); };
+  const on = () => {
+    if (cur !== r.key) return;
+    const after = view.rallies[index() + 1];
+    if (after) { go(after.key); return; }
+    const left = view.rallies.filter((x) => !x.checked);  // none: the "all done" banner says so
+    if (!left.length) return;
+    if (told) go(left[0].key);
+    else { note = ["unwatched", {n: left.length}]; render(); }
+  };
   if (r.checked && r.winner_from === "user") on();
   else send({kind: "rally_checked", rally: r.key, checked: true, winner: r.winner}, on);
 }
@@ -563,8 +606,11 @@ function renderScore(r, k) {
   $("scoreline").replaceChildren(pair("near"),
     h("div", {id: "score", textContent: `${before.near} – ${before.far}`}), pair("far"));
   const over = view.rallies.find((x) => x.key === view.over_at);
-  $("state").textContent = view.score_state === "finished" ? t_("finished")
-    : view.score_state === "over_early" && over ? t_("overEarly", {n: over.n}) : t_("notFinished");
+  // only once every rally is watched can the user act on it
+  const p = view.progress;
+  $("state").hidden = !(p.total && p.checked === p.total && view.score_state !== "finished");
+  $("state").textContent = view.score_state === "over_early" && over
+    ? t_("overEarly", {n: over.n}) : t_("notFinished");
 }
 
 function renderCard(r) {
@@ -572,27 +618,20 @@ function renderCard(r) {
   if (!r) {
     $("cardtitle").textContent = t_("noRallies");
     for (const x of ["doubts", "winners", "players", "hows", "lasthint", "swaps"]) $(x).replaceChildren();
-    $("break").hidden = true;
     return;
   }
-  const serving = r.server ? playersOf(r.server) : [];
-  $("cardtitle").textContent = t_(!serving.length ? "card" : serving.length > 1 ? "cardServe" : "cardServes",
-    {n: r.n, total, s: num(r.end_t - r.start_t), who: r.server && sideLabel(r.server)});
+  $("cardtitle").textContent = t_("card", {n: r.n, total, s: num(r.end_t - r.start_t)});
+  const after = view.rallies[index() + 1];
   $("doubts").replaceChildren(...r.doubts.map((d) =>
-    h("div", {className: "doubt", textContent: `⚠ ${t_(`d_${d}`)}`})));
-  const gap = r.doubts.includes("gap_after") && view.rallies[index() + 1];
-  $("break").hidden = !gap;
-  if (gap) {
-    $("break").textContent = t_("watchBreak", {s: Math.round(r.break_after_s)});
-    $("break").onclick = () => playSpan(r.end_t, gap.start_t);
-  }
+    h("div", {className: "doubt"}, `⚠ ${t_(`d_${d}`)}`, d === "gap_after" && after
+      ? button(null, {textContent: t_("watchBreak", {s: Math.round(r.break_after_s)}),
+          onclick: () => playSpan(r.end_t, after.start_t)})
+      : null)));
   $("winners").replaceChildren(...["near", "far"].map((side) => {
     const on = r.winner === side;
     const b = button(side === "near" ? "A" : "D", {
       className: `act${on ? " sel" : ""}`, onclick: () => winner(side), ariaPressed: String(on),
-    }, h("span", {className: "muted", textContent: sideKind(side)}),
-       on && r.winner_from !== "user" ? h("span", {className: "auto", textContent: t_("automatic")}) : null,
-       h("span", {className: "who", textContent: `${on ? "✓ " : ""}${sideLabel(side)}`}));
+    }, h("span", {className: "who", textContent: `${on ? "✓ " : ""}${sideLabel(side) || sideKind(side)}`}));
     return b;
   }));
   $("players").replaceChildren(...ordered().map((p, k) => button(String(k + 1), {
@@ -664,6 +703,7 @@ function renderStats() {
   const row = (name, value) => h("tr", {}, h("td", {textContent: name}), h("td", {}, value));
   const longest = s.longest ? h("a", {className: "jump", href: "#", textContent: t_("seconds", {s: num(s.longest.s)}),
     onclick: (e) => { e.preventDefault(); go(s.longest.key); }}) : "–";
+  const tagged = Object.values(s.players).some((p) => p.winners || p.errors);
   $("stats").replaceChildren(
     h("h2", {textContent: t_("statistics"), style: "margin-top:0"}),
     h("table", {},
@@ -671,23 +711,27 @@ function renderStats() {
       row(t_("count"), String(s.rallies)),
       row(t_("average"), s.average_s == null ? "–" : t_("seconds", {s: num(s.average_s)})),
       row(t_("longest"), longest)),
-    h("table", {style: "margin-top:10px"},
+    ...(tagged ? [h("table", {style: "margin-top:10px"},
       h("tr", {}, ...["player", "winners", "errors"].map((k) => h("th", {textContent: t_(k)}))),
       ...ordered().map((p) => h("tr", {}, h("td", {}, dot(p), label(p)),
         h("td", {textContent: (s.players[p.id] || {}).winners || 0}),
         h("td", {textContent: (s.players[p.id] || {}).errors || 0})))),
-    s.last_shots < s.rallies
-      ? h("p", {className: "muted", textContent: t_("counted", {k: s.last_shots, n: s.rallies})}) : "");
+      s.last_shots < s.rallies
+        ? h("p", {className: "muted", textContent: t_("counted", {k: s.last_shots, n: s.rallies})}) : ""]
+      : []));
 }
 
 function render() {
   renderTop();
-  renderSpeeds();
+  renderSpeed();
   if (!view) return;
   $("main").hidden = false;
   const r = rally(), p = view.progress;
   $("progress").textContent = t_("progress", p);
   $("done").hidden = !(p.total && p.checked === p.total);
+  $("done").textContent = t_("allDone", view.score);
+  $("bar").title = $("bar").ariaLabel = t_("legend");
+  $("savedbar").hidden = !(offerUndo && view.can_undo);
   renderScore(r, index());
   renderCard(r);
   renderBar();
@@ -702,16 +746,14 @@ function render() {
     if ($(box).value !== value) $(box).value = value;
   }
   for (const b of document.querySelectorAll("button.act"))
-    b.disabled = busy || (!r && !["add", "undo", "sendgamenote"].includes(b.id) && !b.closest("#removed"));
-  $("undo").disabled = busy || !view.can_undo;
+    b.disabled = busy || (!r && !["add", "sendgamenote"].includes(b.id) && !b.closest("#removed"));
 }
 
 // ---------------------------------------------------------------- input
 
-$("correct").onclick = correct;
-$("back").onclick = () => move(-1);
-$("replay").onclick = () => { const r = rally(); if (r) playRally(r); };
-$("doubtful").onclick = nextDoubtful;
+$("next").onclick = next;
+$("back").onclick = back;
+$("speed").onclick = () => setRate(SPEEDS[(SPEEDS.indexOf(v.playbackRate) + 1) % SPEEDS.length]);
 $("undo").onclick = undo;
 $("remove").onclick = remove;
 $("starts").onclick = () => retime("start_t");
@@ -723,8 +765,6 @@ $("sendgamenote").onclick = () => sendNote("", "gamenote");
 for (const box of ["note", "gamenote"]) $(box).oninput = (e) => { drafts[e.target.dataset.key] = e.target.value; };
 for (const b of $("lang").children)
   b.onclick = () => { lang = b.dataset.lang; store.set("lang", lang); render(); };
-$("shownames").checked = store.get("names") !== "0";
-$("shownames").onchange = () => store.set("names", $("shownames").checked ? "1" : "0");
 $("bar").onclick = (e) => {
   const box = $("bar").getBoundingClientRect(), x = e.clientX - box.left;
   const px = (t) => pct(t) / 100 * box.width;
@@ -739,8 +779,8 @@ $("bar").onclick = (e) => {
 document.addEventListener("click", (e) => { if (e.detail) e.target.closest("button, summary")?.blur(); });
 
 const KEYS = {
-  "enter": correct, " ": toggle, "p": () => move(-1), "n": () => move(1),
-  "r": () => $("replay").click(), "a": () => winner("near"), "d": () => winner("far"),
+  "enter": next, " ": toggle, "p": back, "n": next,
+  "r": () => { const r = rally(); if (r) playRally(r); }, "a": () => winner("near"), "d": () => winner("far"),
   "w": () => lastShot({how: "winner"}), "m": () => lastShot({how: "error"}),
   "x": remove, "g": nextDoubtful, "z": undo,
   "[": () => setRate(SPEEDS[Math.max(0, SPEEDS.indexOf(v.playbackRate) - 1)]),
