@@ -803,6 +803,10 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Tips use positions only. "Receive closer" fires from 3.5 m: our own judgement, not a sourced
     number (at 3.3 m it went to 21 of match 8's 36 player-games, at 3.5 m to 10). "Stays at the
     back" is a question: at least 50% of play there, the partner at most 30%.
+  - The YouTube video is embedded and plays one rally at a time (Back, Next, and Watch by the
+    longest rally, the best run and the chart). Its times match the local file's.
+  - The longest rally shows only if that rally is checked: in game 3 the automatic one (1315 s,
+    30 s long) is two rallies with the pause between them. Unchecked rallies carry a warning.
   - Votes on tips and comments go to `report_feedback.json`; nothing reads them yet.
   - Winning and losing shots stay hidden until somebody tags last shots on the review page.
   - Only game 1's rallies were checked by a person; the other games' reports rest on the

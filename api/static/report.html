@@ -51,7 +51,11 @@
   #chart svg { display: block; width: 100%; touch-action: pan-y; cursor: crosshair; }
   #chart text { font-size: 12px; fill: var(--muted); font-variant-numeric: tabular-nums; }
   #chart text.end { fill: var(--ink); font-weight: 600; }
-  #readout { min-height: 20px; margin: 0; }
+  #readout { min-height: 44px; display: flex; align-items: center; margin: 0; }
+  #stage { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; border-radius: 6px; overflow: hidden; }
+  #stage iframe { display: block; width: 100%; height: 100%; border: 0; }
+  #now { flex: 1; min-width: 0; text-align: center; margin: 0; }
+  button.link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0 6px; }
   .bin { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; }
   .stack { display: flex; gap: 2px; height: 22px; }
   .stack span { min-width: 20px; color: #fff; font-size: 12px; font-weight: 700; line-height: 22px;
@@ -93,6 +97,14 @@
     <h2 data-t="result"></h2>
     <div id="scoreline"></div>
     <div id="warnings"></div>
+  </section>
+  <section class="card" id="watchcard" hidden>
+    <h2 data-t="watchTitle"></h2>
+    <div id="stage"><div id="yt"></div></div>
+    <div class="row"><button type="button" id="prev"></button><p id="now" role="status"></p>
+      <button type="button" id="next"></button></div>
+    <p id="unsure" class="warn" data-t="unsure" hidden></p>
+    <a class="tap muted" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube"></a>
   </section>
   <section class="card">
     <h2 data-t="how"></h2>
@@ -141,6 +153,8 @@ const T = {
     bestRun: "Best run: {side} won {points} points in a row, rallies {from}–{to}.",
     serving: "{side} won {won} of {served} points when serving.",
     lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
+    watchTitle: "Watch the rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}, {s} s. Score after: {near}–{far}",
+    unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
     won: "{side} won", unknown: "Winner not known",
     players: "Players", toTry: "One thing to try",
@@ -188,6 +202,8 @@ const T = {
     serving: "{side} thắng {won}/{served} điểm khi giao cầu.",
     lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
     watch: "Xem",
+    watchTitle: "Xem lại các pha cầu", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}, {s} giây. Tỉ số sau pha này: {near}–{far}",
+    unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
     won: "{side} thắng", unknown: "Chưa rõ bên thắng",
     players: "Người chơi", toTry: "Một điều nên thử",
@@ -282,6 +298,48 @@ function renderResult() {
   ].filter(Boolean));
 }
 
+// ---- the game's YouTube video, one rally at a time
+const LEAD_S = 1, TAIL_S = 2;  // as on the review page
+let yt = null, rallyNow = 0;   // yt: YouTube's player, once it is ready
+let asked = false;             // a rally was asked for before that
+
+const span = (r) => ({videoId: data.youtube, startSeconds: Math.max(0, r.start_t - LEAD_S), endSeconds: r.end_t + TAIL_S});
+function renderWatch() {
+  const rs = data.rallies, r = rs[rallyNow];
+  $("watchcard").hidden = !data.youtube || !r;
+  if ($("watchcard").hidden) return;
+  $("prev").textContent = `◀ ${t_("prev")}`; $("prev").disabled = rallyNow === 0;
+  $("next").textContent = `${t_("next")} ▶`; $("next").disabled = rallyNow === rs.length - 1;
+  $("now").textContent = t_("now", {n: r.n, total: rs.length, s: num(r.s), ...r.score});
+  $("unsure").hidden = r.checked;
+  $("ytlink").href = `https://youtu.be/${data.youtube}?t=${Math.floor(span(r).startSeconds)}`;
+}
+function watch(i) {
+  rallyNow = i;
+  renderWatch();
+  if (yt) yt.loadVideoById(span(data.rallies[i]));
+  else asked = true;
+  $("watchcard").scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+const watchButton = (n) => {
+  const i = data.rallies.findIndex((r) => r.n === n);
+  return data.youtube && i >= 0
+    ? h("button", {type: "button", className: "link", textContent: `▶ ${t_("watch")}`, onclick: () => watch(i)}) : null;
+};
+function startPlayer() {
+  if ($("watchcard").hidden) return;
+  $("prev").onclick = () => watch(rallyNow - 1);
+  $("next").onclick = () => watch(rallyNow + 1);
+  window.onYouTubeIframeAPIReady = () => {
+    const first = span(data.rallies[0]);
+    const player = new YT.Player("yt", {videoId: first.videoId,
+      playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(first.startSeconds), end: Math.ceil(first.endSeconds)},
+      events: {onReady: () => { yt = player; if (asked) watch(rallyNow); }}});
+  };
+  document.head.append(h("script", {src: "https://www.youtube.com/iframe_api",
+    onerror: () => { $("stage").hidden = true; }}));  // the link to YouTube stays
+}
+
 // Score of both sides after each rally; a finger or the mouse reads one rally.
 function renderChart() {
   const rs = data.rallies, box = $("chart"), sides = ["near", "far"];
@@ -343,7 +401,7 @@ function renderChart() {
   const show = (i) => {
     picked = i;
     cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    $("readout").textContent = t_("at", {n: rs[i].n, ...rs[i].score});
+    $("readout").replaceChildren(t_("at", {n: rs[i].n, ...rs[i].score}), watchButton(rs[i].n) || "");
   };
   const at = (e) => {
     const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * width;
@@ -355,21 +413,19 @@ function renderChart() {
 
 function renderFacts() {
   const facts = [], run = data.best_run;
-  if (run) facts.push(t_("bestRun", {side: sideLabel(run.side), points: run.points, from: run.from_n, to: run.to_n}));
+  if (run) facts.push([t_("bestRun", {side: sideLabel(run.side), points: run.points, from: run.from_n, to: run.to_n}),
+    watchButton(run.from_n)]);
   for (const side of ["near", "far"]) {
     const v = data.serving[side];
-    if (v.served) facts.push(t_("serving", {side: sideLabel(side), ...v}));
+    if (v.served) facts.push([t_("serving", {side: sideLabel(side), ...v})]);
   }
-  $("facts").replaceChildren(...facts.map((text) => h("p", {textContent: text})));
+  $("facts").replaceChildren(...facts.map((parts) => h("p", {}, ...parts.filter(Boolean))));
 }
 
 function renderLengths() {
   const l = data.lengths;
   if (!l.count) { $("lengths").replaceChildren(h("p", {className: "muted", textContent: t_("noRallies")})); return; }
-  const longest = l.longest && h("p", {}, t_("longest", {s: num(l.longest.s)}), " ",
-    data.youtube ? h("a", {className: "tap", target: "_blank", rel: "noopener", textContent: `▶ ${t_("watch")}`,
-      href: `https://youtu.be/${encodeURIComponent(data.youtube)}?t=${Math.max(0, Math.floor(l.longest.start_t) - 1)}`})
-    : null);
+  const longest = l.longest && h("p", {}, t_("longest", {s: num(l.longest.s)}), watchButton(l.longest.n));
   const total = (b) => b.near + b.far + b.unknown;
   const most = Math.max(1, ...l.bins.map(total));
   const bins = l.bins.map((b, i) => {
@@ -523,6 +579,7 @@ function render() {
   if (failure) $("fail").textContent = t_(...failure);
   if (!data) return;
   renderResult();
+  renderWatch();
   renderChart();
   renderFacts();
   renderLengths();
@@ -569,6 +626,7 @@ for (const b of $("lang").children)
     img.style.borderColor = p.color;
   }
   render();
+  startPlayer();
   let width = innerWidth;  // the chart is drawn to the width it has
   addEventListener("resize", () => { if (innerWidth !== width) { width = innerWidth; renderChart(); } });
 })();

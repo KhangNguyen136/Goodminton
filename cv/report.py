@@ -69,7 +69,9 @@ def _lengths(rallies: list[dict]) -> dict:
     if rallies:
         i = max(range(len(secs)), key=secs.__getitem__)
         r = rallies[i]
-        longest = {"key": r["key"], "n": r["n"], "s": round(secs[i], 1), "start_t": r["start_t"]}
+        # unchecked, the longest one is often two rallies with the pause between them
+        if r["checked"]:
+            longest = {"key": r["key"], "n": r["n"], "s": round(secs[i], 1), "start_t": r["start_t"]}
     return {"count": len(rallies), "play_s": round(sum(secs), 1),
             "average_s": round(sum(secs) / len(secs), 1) if secs else 0.0,
             "median_s": round(median(secs), 1) if secs else 0.0,
@@ -201,7 +203,8 @@ def report(view: dict, positions: dict) -> dict:
         "score_state": view["score_state"], "progress": view["progress"],
         "rallies": [{"n": r["n"], "key": r["key"], "start_t": r["start_t"], "end_t": r["end_t"],
                      "s": round(r["end_t"] - r["start_t"], 1), "winner": r["winner"],
-                     "server": r["server"], "score": r["score"]} for r in rallies],
+                     "server": r["server"], "score": r["score"],
+                     "checked": r["checked"]} for r in rallies],
         "lengths": _lengths(rallies),
         "serving": {s: {"served": sum(r["server"] == s for r in served),
                         "won": sum(r["server"] == s == r["winner"] for r in served)}

@@ -121,3 +121,11 @@ def test_a_last_shot_counts_once_it_has_both_player_and_ending():
     assert report.report(make_view(SPANS, events=[half]), still(**SPOTS))["last_shots"] == 0
     r = report.report(make_view(SPANS, events=[half, done]), still(**SPOTS))
     assert r["last_shots"] == 1 and r["stats"]["P1"]["winners"] == 1
+
+
+def test_the_longest_rally_is_shown_only_once_it_is_checked():
+    spans = [(10.0, 12.0), (30.0, 55.0)]
+    undo = {"kind": "rally_checked", "rally": "30.00", "checked": False, "winner": None}
+    r = report.report(make_view(spans, events=[undo]), still(**SPOTS))
+    assert r["lengths"]["longest"] is None
+    assert [x["checked"] for x in r["rallies"]] == [True, False]
