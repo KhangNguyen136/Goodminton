@@ -2,6 +2,8 @@
 
 import json
 
+import cv2
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -54,3 +56,27 @@ def test_refused_while_a_job_runs(client, tmp_path, monkeypatch):
     assert client.post(URL, json=event).status_code == 409
     assert client.post(URL + "/undo").status_code == 409
     assert client.get(URL).status_code == 200
+
+
+def test_youtube_only_when_the_times_match(client, tmp_path):
+    d = tmp_path / "abc123" / "games" / "1"
+    (d / "review_draft.json").write_text(json.dumps(DRAFT))
+    source = {"id": "abcdefghi-1", "url": "https://youtu.be/abcdefghi-1", "section": None}
+    for change, want in [({}, "abcdefghi-1"), ({"section": [10, 20]}, None),
+                         ({"id": "x' onload="}, None), ({"url": "https://example.com/v"}, None)]:
+        (d / "source.json").write_text(json.dumps({**source, **change}))
+        assert client.get(URL).json()["youtube"] == want
+    (d / "source.json").unlink()
+    assert client.get(URL).json()["youtube"] is None
+
+
+def test_player_picture(client, tmp_path):
+    d = tmp_path / "abc123" / "games" / "1"
+    url = f"/api/matches/{MID}/players/P1.jpg"
+    assert client.get(url).status_code == 404  # nobody tagged
+    cv2.imwrite(str(d / "roster.png"), np.zeros((100, 200, 3), np.uint8))
+    (d / "roster.json").write_text(json.dumps({"players": [{"id": "P1", "box": [-3.2, 10, 60, 90]}]}))
+    r = client.get(url)
+    img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+    assert r.headers["content-type"] == "image/jpeg" and img.shape[:2] == (72, 55)
+    assert client.get(url.replace("P1", "P9")).status_code == 404

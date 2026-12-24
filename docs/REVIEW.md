@@ -782,6 +782,9 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   hits are 2 of 20 right. Its counts of fixes per kind say what to improve next.
   - "Correct" stores the winner the user agreed to, so removing or adding another rally later
     does not change it.
+  - It plays the YouTube video itself (source.json, whole videos only), else the local file.
+    Nothing may be drawn on YouTube's player, so each player's picture (from roster.png) is by
+    the score, and a small map in "Player names are swapped" shows who the app thinks is where.
   - Known gaps: after a change of ends in a deciding game, the review names teams by their
     starting side but `cli stats` reads a corrected winner as the side on screen, so a stats
     rerun would flip those (none of match 8's games change ends). Winners of hand-marked
@@ -1272,6 +1275,29 @@ Each item says what was tried and what to try next.
   - Next: use the hits as anchors. Our shuttle must leave the hitter's racket and reach the receiver's. Or use pose keypoints for the racket.
 - **Per-player games won in a deciding game:** stats.py does not handle the change of ends at 11 in a deciding game. The near and far scores there mix both teams, so `winner_side`, and `games_won` in match_stats.json, can be wrong for that game. Fix: detect the change of ends (the players' sides swap between rallies) and split the score there.
 - **Phone video with a variable frame rate:** the overlay is written at the average rate, so the picture drifts against the sound inside a span. match-render stretches each span's audio to its video length, which keeps them in sync. Writing the overlay with the real frame times would remove the drift.
+
+## Improvement plan: video look (Dec 24, decoration, low priority)
+
+The user's call: this is decoration, so little work and little rendering time goes into it.
+The review page plays the original YouTube video, with nothing rendered. If a rendered video
+is ever wanted, what was tried on a 21 s sample of match 8 game 1:
+
+- **Main court highlight:** the floor polygon at x1.12 brightness and the rest at x0.7 is one
+  fixed mask per camera, almost free, and looks clean. The user asked for the court in 3D
+  (its space, not only the floor). A 3D box up to 2 m also lights the neighbouring courts
+  behind it. Floor + net + player outlines looks right (RF-DETR Seg Nano, Apache 2.0) but
+  costs about 0.35 s per frame on the CPU. Cheap middle: floor + net only (one fixed mask).
+- **Shuttle highlight:** a glow with a tail looked ugly; turning the shuttle pure white was
+  too bright and still easy to miss. Next to try: a milder brightness.
+- **Other courts' shuttles:** a size check tells them apart. The narrow side of the moving
+  blob (difference with the frames 4 before and after) against the smallest our shuttle can
+  look there (0.066 m at the far end of our court along that line of sight): ours 1.1 to 2.4,
+  theirs 0.3 to 0.75, cut at 0.85. 99 moments looked at by eye (game 1 twice, game 3 once):
+  none on another court. It lights the shuttle in 40-55% of rally frames, few of them near
+  the closest players on the right. Not tried for hits, which are frozen; it is the depth cue
+  shuttle_select.py says is missing.
+- **Labels on the shirt (P1-P4):** readable, but a swapped name then needs a new render and
+  upload.
 
 ## Compute review (Dec 4)
 

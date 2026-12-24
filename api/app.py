@@ -894,7 +894,17 @@ def _draft(d: Path) -> dict:
 def _review_view(d: Path, draft: dict) -> dict:
     meta = _read_json(d / "meta.json") or {}
     title = f"Game {meta['n']}" if meta.get("kind") == "game" else meta.get("filename", d.name)
-    return review.view(draft, edits.load(d), title)
+    return {**review.view(draft, edits.load(d), title), "youtube": _youtube_id(d)}
+
+
+def _youtube_id(d: Path) -> str | None:
+    """The YouTube video with the same times as this game's file. None for a file that was
+    recorded here, or that is only a part of the YouTube video (its times start at 0)."""
+    source = _read_json(d / "source.json") or {}
+    vid = source.get("id")
+    ok = (isinstance(vid, str) and re.fullmatch(r"[\w-]{11}", vid) and not source.get("section")
+          and _cv_download.is_youtube(source.get("url") or ""))
+    return vid if ok else None
 
 
 @app.get("/review", response_class=HTMLResponse)
@@ -939,6 +949,24 @@ def review_tracks(match_id: str) -> FileResponse:
     if not p.exists():
         raise HTTPException(404, "no review data for this game yet")
     return FileResponse(p)
+
+
+@app.get("/api/matches/{match_id}/players/{pid}.jpg")
+def player_picture(match_id: str, pid: str) -> Response:
+    """One tagged player, cut out of roster.png (the frame they were tagged on)."""
+    d = folder(match_id)
+    players = (_read_json(d / "roster.json") or {}).get("players", [])
+    box = next((p["box"] for p in players if p["id"] == pid and p.get("box")), None)
+    img = cv2.imread(str(d / "roster.png")) if box else None
+    if img is None:
+        raise HTTPException(404, "no picture of this player")
+    # 4 px in: roster.png has a line drawn on the box
+    x0, y0, x1, y1 = (max(0, round(v)) for v in (box[0] + 4, box[1] + 4, box[2] - 4, box[3] - 4))
+    crop = img[y0:y1, x0:x1]
+    if not crop.size:
+        raise HTTPException(404, "no picture of this player")
+    return Response(cv2.imencode(".jpg", crop)[1].tobytes(), media_type="image/jpeg",
+                    headers={"Cache-Control": "no-cache"})
 
 
 class CalibrationIn(BaseModel):

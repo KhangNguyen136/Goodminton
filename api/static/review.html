@@ -43,12 +43,20 @@
   #score { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .pair { overflow-wrap: anywhere; }
   .pair > span { white-space: nowrap; display: inline-block; margin: 0 6px; font-weight: 600; }
+  .pair figure { display: inline-block; margin: 0 6px; font-weight: 600; vertical-align: top; }
+  .pair img { display: block; width: 52px; height: 78px; margin: 2px auto; object-fit: cover;
+              object-position: top; border-radius: 6px; border: 2px solid; }
   #state { text-align: center; margin: 0 0 8px; }
   #done { background: #e8f2ec; color: var(--accent); font-weight: 700; text-align: center;
           padding: 8px; border-radius: 6px; margin-bottom: 8px; }
   #stage { position: relative; }
   video { width: 100%; max-height: max(300px, 48vh); display: block; background: #000; border-radius: 6px; }
+  #stage iframe { width: 100%; height: auto; aspect-ratio: 16 / 9; min-height: 200px; max-height: max(300px, 48vh); display: block;
+                  border: 0; border-radius: 6px; background: #000; }
   #tags { position: absolute; pointer-events: none; overflow: hidden; }
+  /* YouTube allows nothing on top of its player: the name tags go on a small map instead */
+  #tags.map { position: relative; width: min(100%, 320px); aspect-ratio: 16 / 9; margin: 8px 0;
+              background: #2f6f57; border-radius: 6px; }
   #tags span { position: absolute; transform: translate(-50%, -100%); color: #fff; font-size: 12px;
                font-weight: 700; line-height: 16px; padding: 0 5px; border-radius: 4px; white-space: nowrap;
                text-shadow: 0 0 3px #000, 0 0 2px #000; border: 1px solid #fff; }
@@ -178,6 +186,7 @@
       </details>
       <details name="fix">
         <summary data-t="fixNames"></summary>
+        <div id="maphint" class="muted" data-t="mapHint" hidden></div>
         <div id="swaps" class="row"></div>
         <div id="swaphint" class="muted" data-t="swapHint"></div>
       </details>
@@ -247,6 +256,7 @@ const T = {
     cancel: "Cancel", added: "Added as rally {n}.",
     endBeforeStart: "The end has to be after the start ({t}).",
     swap: "Names are swapped: {a} ↔ {b}", swapHint: "A name swap applies from this rally on.",
+    mapHint: "Where the app sees each player. Compare it with the video and the pictures at the top.",
     noteRally: "Comment on this rally", noteGame: "Comment on the whole game", send: "Send",
     shortcuts: "Keyboard shortcuts",
     keys: "Space play or pause · Enter or N next · P back · R play again · A near side won · " +
@@ -301,6 +311,7 @@ const T = {
     cancel: "Huỷ", added: "Đã thêm, là pha số {n}.",
     endBeforeStart: "Lúc kết thúc phải sau lúc bắt đầu ({t}).",
     swap: "Bị nhầm tên: {a} ↔ {b}", swapHint: "Đổi tên sẽ áp dụng từ pha này trở đi.",
+    mapHint: "Vị trí từng người chơi theo ứng dụng. Bạn so với video và ảnh ở trên cùng nhé.",
     noteRally: "Góp ý cho pha này", noteGame: "Góp ý cho cả ván", send: "Gửi",
     shortcuts: "Phím tắt",
     keys: "Space phát hoặc dừng · Enter hoặc N tiếp · P lùi lại · R xem lại · A bên gần thắng · " +
@@ -329,7 +340,7 @@ const store = {  // localStorage can be blocked (private windows)
 };
 const id = new URLSearchParams(location.search).get("match");
 const api = `/api/matches/${encodeURIComponent(id)}`;
-const v = $("v");
+let v = $("v");        // the video element, or a YouTube player that acts like one
 const SPEEDS = [1, 1.5, 2];
 const LEAD_S = 1, TAIL_S = 2;
 
@@ -345,6 +356,7 @@ let note = null;       // [text key, values] shown under the buttons
 let failure = null;    // [text key, values]: the page cannot be used
 let addFrom = null;    // start of the missed rally being added
 let offerUndo = false; // the last action saved a change: show "Saved. Undo"
+const photos = {};     // player id -> picture, once it has loaded
 const drafts = {};     // comments typed and not sent yet, by rally key ("" = whole game)
 
 const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
@@ -369,6 +381,68 @@ const sideKind = (side) => t_(side + (playersOf(side).length > 1 ? "Pair" : "One
 const index = () => view.rallies.findIndex((r) => r.key === cur);
 const rally = () => view.rallies[index()] || null;
 const dot = (p) => { const d = h("span", {className: "dot"}); d.style.background = p.color; return d; };
+
+// ---------------------------------------------------------------- YouTube
+
+// The parts of a <video> this page uses, on top of YouTube's player.
+class YouTube extends EventTarget {
+  #p; #state = -1; #rate = 1; #ready = false; #target = null; #was = 0; #asked = 0; #last = 0;
+  constructor(videoId, start) {
+    super();
+    const tell = (name) => this.dispatchEvent(new Event(name));
+    this.#p = new YT.Player($("stage").insertBefore(h("div"), $("v")), {
+      videoId, playerVars: {start: Math.floor(start), mute: 1, playsinline: 1, rel: 0, disablekb: 1},
+      events: {
+        onReady: () => { this.#ready = true; tell("loadedmetadata"); },
+        onStateChange: (e) => { this.#state = e.data; },
+        onPlaybackRateChange: (e) => { this.#rate = e.data; renderSpeed(); },
+        onError: () => tell("error"),
+      },
+    });
+    setInterval(() => {
+      if (!this.#ready) return;
+      const t = this.currentTime;
+      if (t - this.#last > 3) tell("seeking");  // moved with YouTube's own bar
+      this.#last = t;
+      tell("timeupdate");
+    }, 100);
+  }
+  get readyState() { return this.#ready ? 1 : 0; }
+  get duration() { return this.#ready ? this.#p.getDuration() : 0; }
+  get paused() { return ![1, 3].includes(this.#state); }  // 1 playing, 3 loading
+  get playbackRate() { return this.#rate; }
+  set playbackRate(r) { this.#rate = r; if (this.#ready) this.#p.setPlaybackRate(r); }
+  // YouTube reports the old time for a moment after a jump: say the new one until it catches up
+  get currentTime() {
+    if (!this.#ready) return 0;
+    const t = this.#p.getCurrentTime();
+    if (this.#target === null) return t;
+    if (!(t !== this.#was && Math.abs(t - this.#target) < 1.5) &&
+        performance.now() - this.#asked < 4000) return this.#target;
+    this.#target = null;
+    return t;
+  }
+  set currentTime(t) {
+    this.#was = this.#p.getCurrentTime(); this.#asked = performance.now();
+    this.#target = this.#last = t;
+    this.#p.seekTo(t, true);
+  }
+  play() { this.#p.playVideo(); return Promise.resolve(); }
+  pause() { this.#state = 2; this.#p.pauseVideo(); }
+  remove() { this.#ready = false; this.#p.destroy(); }
+}
+
+function loadYouTube() {
+  return new Promise((ok, fail) => {
+    window.onYouTubeIframeAPIReady = ok;
+    setTimeout(fail, 10000);
+    document.head.append(h("script", {src: "https://www.youtube.com/iframe_api", onerror: fail}));
+  });
+}
+// a click on YouTube's player takes the keyboard: give it back to the page's shortcuts
+window.addEventListener("blur", () => setTimeout(() => {
+  if (document.activeElement?.tagName === "IFRAME") { document.activeElement.blur(); window.focus(); }
+}));
 
 // ---------------------------------------------------------------- playback
 
@@ -434,13 +508,15 @@ function where(samples, t) {
 const tagEls = {};
 function drawTags(t) {
   const box = $("tags");
-  box.hidden = !v.videoWidth;
-  if (box.hidden) return;
-  // the picture inside the video element (letterboxed when the element is wider or taller)
-  const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
-  const w = v.videoWidth * scale, ht = v.videoHeight * scale;
-  Object.assign(box.style, {width: `${w}px`, height: `${ht}px`,
-    left: `${(v.clientWidth - w) / 2}px`, top: `${(v.clientHeight - ht) / 2}px`});
+  if (!box.classList.contains("map")) {
+    box.hidden = !v.videoWidth;
+    if (box.hidden) return;
+    // the picture inside the video element (letterboxed when the element is wider or taller)
+    const scale = Math.min(v.clientWidth / v.videoWidth, v.clientHeight / v.videoHeight);
+    const w = v.videoWidth * scale, ht = v.videoHeight * scale;
+    Object.assign(box.style, {width: `${w}px`, height: `${ht}px`,
+      left: `${(v.clientWidth - w) / 2}px`, top: `${(v.clientHeight - ht) / 2}px`});
+  }
   const at = view.rallies.findLast((r) => r.start_t <= t);
   for (const p of view.players) {
     const el = tagEls[p.id] || (tagEls[p.id] = box.appendChild(h("span")));
@@ -460,7 +536,7 @@ function frame() {
   requestAnimationFrame(frame);
   if (!view) return;
   const t = v.currentTime;
-  stopCheck();
+  if (v === $("v")) stopCheck();  // YouTube: only after its own check for a jump, see there
   // running on past the stop into a later rally: the card follows what is on screen
   const next = view.rallies[index() + 1];
   if (!v.paused && !v.seeking && stopAt === null && next &&
@@ -602,7 +678,8 @@ function renderScore(r, k) {
   const before = k > 0 ? view.rallies[k - 1].score : {near: 0, far: 0};
   const pair = (side) => h("div", {className: "pair"},
     h("div", {className: "muted", textContent: sideKind(side)}),
-    ...playersOf(side).map((p) => h("span", {}, dot(p), label(p))));
+    ...playersOf(side).map((p) => photos[p.id] ? h("figure", {}, photos[p.id], label(p))
+      : h("span", {}, dot(p), label(p))));
   $("scoreline").replaceChildren(pair("near"),
     h("div", {id: "score", textContent: `${before.near} – ${before.far}`}), pair("far"));
   const over = view.rallies.find((x) => x.key === view.over_at);
@@ -805,14 +882,37 @@ document.addEventListener("keydown", (e) => {
 
 // ---------------------------------------------------------------- start
 
-v.addEventListener("loadedmetadata", () => {
-  v.playbackRate = v.defaultPlaybackRate;
-  if (pending) { const [from, to] = pending; pending = null; playSpan(from, to); }
-  if (view) render();
-});
-v.addEventListener("timeupdate", stopCheck);  // hidden tabs get no animation frames
-v.addEventListener("seeking", () => { if (stopAt !== null && v.currentTime >= stopAt) stopAt = null; });
-v.addEventListener("error", () => { note = ["videoError"]; render(); });
+function listen() {
+  v.addEventListener("loadedmetadata", () => {
+    v.playbackRate = v.defaultPlaybackRate;
+    if (pending) { const [from, to] = pending; pending = null; playSpan(from, to); }
+    if (view) render();
+  });
+  v.addEventListener("timeupdate", stopCheck);  // hidden tabs get no animation frames
+  v.addEventListener("seeking", () => { if (stopAt !== null && v.currentTime >= stopAt) stopAt = null; });
+  v.addEventListener("error", () => {
+    if (v instanceof YouTube) useFile(); else { note = ["videoError"]; render(); }
+  });
+}
+function setPlayer(player, rate) {
+  v = player;
+  v.defaultPlaybackRate = v.playbackRate = rate;
+  const yt = v instanceof YouTube, tags = $("tags");
+  $("v").hidden = yt;
+  $("maphint").hidden = !yt;
+  tags.classList.toggle("map", yt);
+  tags.removeAttribute("style"); tags.hidden = false;
+  if (yt) $("maphint").after(tags); else $("v").after(tags);
+  listen();
+}
+// the file on this computer: for a video that is not on YouTube, or that YouTube cannot play
+function useFile() {
+  const rate = v.playbackRate, old = v;
+  if (old instanceof YouTube) old.remove();
+  setPlayer($("v"), rate);
+  v.src = `${api}/video`;
+  if (old !== v && rally()) playRally(rally());
+}
 
 (async () => {
   if (id) $("backlink").href = `/#/${/\.g\d+$/.test(id) ? "g" : "old"}/${id}`;
@@ -834,9 +934,17 @@ v.addEventListener("error", () => { note = ["videoError"]; render(); });
   get(`${api}/review/tracks`).then((x) => { tracks = x; }).catch(() => {});
   get(api).then((m) => { fps = m.video?.fps_measured || fps; }).catch(() => {});
   const rate = Number(store.get("rate"));
-  v.defaultPlaybackRate = v.playbackRate = SPEEDS.includes(rate) ? rate : 1;
-  v.src = `${api}/video`;
+  v.playbackRate = SPEEDS.includes(rate) ? rate : 1;
+  for (const p of view.players) {
+    const img = h("img", {alt: "", src: `${api}/players/${p.id}.jpg`, onload: () => { photos[p.id] = img; render(); }});
+    img.style.borderColor = p.color;
+  }
   const first = view.rallies.find((r) => !r.checked) || view.rallies[0];
+  try {
+    if (!view.youtube) throw null;
+    await loadYouTube();
+    setPlayer(new YouTube(view.youtube, first ? first.start_t : view.window[0]), v.playbackRate);
+  } catch { useFile(); }
   if (first) go(first.key); else render();
   requestAnimationFrame(frame);
 })();
