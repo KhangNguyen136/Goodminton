@@ -936,11 +936,15 @@ def review_event(match_id: str, body: dict) -> dict:
 
 
 @app.post("/api/matches/{match_id}/review/undo")
-def review_undo(match_id: str) -> dict:
+def review_undo(match_id: str, body: dict) -> dict:
+    """Takes back the last correction, if it is still the one the page knows (`events`, their
+    number): never another member's."""
     d = folder(match_id)
     _lock_game(match_id)
     draft = _draft(d)
     with _REVIEW_LOCK:
+        if body.get("events") != len(edits.load(d)):
+            raise HTTPException(409, "someone else has corrected this game since")
         undone = edits.undo(d)
         return {**_review_view(d, draft), "undone": (undone or {}).get("rally")}
 

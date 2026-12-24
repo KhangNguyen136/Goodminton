@@ -789,6 +789,12 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     starting side but `cli stats` reads a corrected winner as the side on screen, so a stats
     rerun would flip those (none of match 8's games change ends). Winners of hand-marked
     rallies are keyed by the hand-marked start, which a stats rerun usually does not match.
+  - Fixed after a bug review (Dec 24): Undo takes back only what was saved on the same page and
+    only if nobody saved after it; an added rally becomes the one on screen and still asks who
+    won; Next does not tick a rally without a winner; the card follows the video also over short
+    gaps; times outside the game's window are refused; a last shot taken back takes its winner back.
+  - Left open: correcting times or names ticks a rally although its winner may still be a guess;
+    a typed comment is lost if the page is closed before Send.
 - **First whole game reviewed (Dec 24): match 8 game 1, 21-16.** The user says it is done. Of the 12
   automatic rallies after 6:39: 3 were not points, 1 had its times changed, and 2 winners were
   set by hand; once the 3 were removed, the automatic winners were the same as those 2. So false
@@ -801,8 +807,12 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   shapes, and what it cannot tell. `cv/report.py` works it out from the review (so a correction
   shows at once) and `review_positions.json` (written by `cli review-draft`). No hit detection.
   - Tips use positions only. "Receive closer" fires from 3.5 m: our own judgement, not a sourced
-    number (at 3.3 m it went to 21 of match 8's 36 player-games, at 3.5 m to 10). "Stays at the
-    back" is a question: at least 50% of play there, the partner at most 30%.
+    number (5 of match 8's 36 player-games). The far side reads 0.2 m too deep against the feet
+    clicked in games 1 and 3 (near side under 0.1 m); that distance is corrected, the heat map and
+    zones are not. "Stays at the back" is a question: at least 50% of play there, the partner at
+    most 30%.
+  - Game 1's numbers were recomputed from players.parquet without this code (Dec 24): the same.
+  - The score beside the video is the live one: a rally's point counts once the rally has ended.
   - The YouTube video is embedded and plays one rally at a time (Back, Next, and Watch by the
     longest rally, the best run and the chart). Its times match the local file's.
     The rally and score follow YouTube's own bar and its 10 s buttons too, also on the review

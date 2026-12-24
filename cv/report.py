@@ -21,9 +21,11 @@ HEAT_ROWS, HEAT_COLS, HEAT_ROW_M = 14, 12, 0.5  # row 0 at the net, column 0 own
 SERVE_S = (0.8, 0.1)  # serve places: the positions from 0.8 to 0.1 s before the rally
 FORMATION_RATIO = 1.5  # as formation_of in stages/movement.py
 MIN_RECEIVE, MIN_BACK = 4, 5  # fewer serves than this: no number
-# Professionals receive about 2.6 m from the net; the far side can read up to 0.3 m too deep.
-# No source gives a fixed distance, so the tip only says try (BADMINTON_KNOWLEDGE.md SR2). At
-# 3.3 it went to 21 of the 36 players of match 8, at 3.5 to 10.
+# Against the clicked feet of match 8 (games 1 and 3, players 2.5 to 4.5 m from the net) the far
+# side reads this much too deep, the near side under 0.1 m.
+FAR_TOO_DEEP_M = 0.2
+# Professionals receive about 2.6 m from the net. No source gives a fixed distance, so the tip
+# only says try (BADMINTON_KNOWLEDGE.md SR2). It goes to 5 of the 36 players of match 8.
 RECEIVE_CLOSER_M = 3.5
 # Our judgement: the sources say near the centre line and give no number (SR1, SR2).
 PARTNER_CENTRE_M = 1.0
@@ -111,7 +113,7 @@ def _serve_places(view: dict, positions: dict, sides: dict) -> tuple[dict, dict]
                 continue
             (depth, _, front), (_, off, rear) = sorted(places, key=lambda p: p[0])
             if side != r["server"]:
-                receive[front].append(depth)
+                receive[front].append(depth - (FAR_TOO_DEEP_M if side == "far" else 0))
             back[rear].append(off)
     return receive, back
 
@@ -175,7 +177,8 @@ def report(view: dict, positions: dict) -> dict:
         pairs[side] = None
         if found:
             pairs[side] = {k: round(sum(f == k for f, _ in found) / len(found), 2)
-                           for k in ("front_back", "side_by_side", "mixed")}
+                           for k in ("front_back", "side_by_side")}
+            pairs[side]["mixed"] = round(1 - sum(pairs[side].values()), 2)  # they add up to 100%
             pairs[side]["gap_m"] = round(median(g for _, g in found), 1)
 
     receive, back = _serve_places(view, positions, sides)

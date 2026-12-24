@@ -33,7 +33,7 @@ def test_round_trip_undo_and_refusals(client, tmp_path):
     (d / "review_tracks.json").write_text('{"P1": [[1.0, 0.5, 0.5]]}')
     assert client.get(URL + "/tracks").json() == {"P1": [[1.0, 0.5, 0.5]]}
     v = client.get(URL).json()
-    assert v["title"] == "Game 1" and v["rallies"][0]["winner"] is None and not v["can_undo"]
+    assert v["title"] == "Game 1" and v["rallies"][0]["winner"] is None and v["events"] == 0
     r = client.post(URL, json={"kind": "last_shot", "rally": "5.00", "by": "P1",
                                "how": "winner"})
     assert r.status_code == 200 and r.json()["score"] == {"near": 1, "far": 0}
@@ -43,9 +43,12 @@ def test_round_trip_undo_and_refusals(client, tmp_path):
     r = client.post(URL, json={"kind": "rally_winner", "rally": "7.00", "winner": "near"})
     assert r.status_code == 400 and r.json() == {"detail": "no such rally"}
     assert (d / "edits.json").read_bytes() == before
-    v = client.post(URL + "/undo").json()
+    # another member saved something since: their correction is not taken back
+    assert client.post(URL + "/undo", json={"events": 0}).status_code == 409
+    assert (d / "edits.json").read_bytes() == before
+    v = client.post(URL + "/undo", json={"events": 1}).json()
     assert v["undone"] == "5.00" and v["score"] == {"near": 0, "far": 0}
-    assert client.post(URL + "/undo").json()["undone"] is None
+    assert client.post(URL + "/undo", json={"events": 0}).json()["undone"] is None
     assert client.get("/api/matches/nothing/review").status_code == 404
 
 
@@ -54,7 +57,7 @@ def test_refused_while_a_job_runs(client, tmp_path, monkeypatch):
     monkeypatch.setattr(api, "_recording_busy", lambda d: True)
     event = {"kind": "rally_checked", "rally": "5.00", "checked": True, "winner": None}
     assert client.post(URL, json=event).status_code == 409
-    assert client.post(URL + "/undo").status_code == 409
+    assert client.post(URL + "/undo", json={"events": 0}).status_code == 409
     assert client.get(URL).status_code == 200
 
 

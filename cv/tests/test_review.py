@@ -43,7 +43,7 @@ def test_next_serve_names_winner_and_server():
     assert c["score"] == v["score"] == {"near": 1, "far": 1}
     assert [r["doubts"] for r in v["rallies"]] == [[], ["short", "gap_after"], ["winner_unknown"]]
     assert [r["break_after_s"] for r in v["rallies"]] == [5.0, 19.0, None]
-    assert v["score_state"] == "not_finished" and v["can_undo"] is False
+    assert v["score_state"] == "not_finished" and v["events"] == 0
     low = run(draft([(10, 15), (20, 25)], {20: "n"}, margin=0.3))
     assert low["rallies"][0]["doubts"] == ["winner"] and low["progress"]["doubtful"] == 2
 
@@ -75,6 +75,27 @@ def test_winner_last_shot_and_contradiction():
     assert v["rallies"][0]["winner_from"] == "next_serve" and v["rallies"][0]["checked"]
 
 
+def test_a_last_shot_taken_back_takes_its_winner_back():
+    shot = [ev("last_shot", "10.00", by="P1", how=None),
+            ev("last_shot", "10.00", by="P1", how="error"),
+            ev("last_shot", "10.00", by="P1", how=None)]
+    wrong, back = run(THREE, *shot[:2]), run(THREE, *shot)
+    assert wrong["rallies"][0]["winner"] == "far" and wrong["stats"]["last_shots"] == 1
+    a = back["rallies"][0]
+    assert (a["winner"], a["winner_from"]) == ("near", "next_serve")
+    assert back["stats"]["last_shots"] == 0  # half a tag counts for nobody
+    said = run(THREE, ev("rally_winner", "10.00", winner="near"), *shot)["rallies"][0]
+    assert (said["winner"], said["winner_from"]) == ("near", "user")
+
+
+def test_times_in_another_game_of_the_video_are_refused():
+    late = THREE["window"][1] + 100
+    for e in (ev("rally_add", start_t=late, end_t=late + 5),
+              ev("rally_times", "40.00", start_t=late, end_t=late + 5)):
+        with pytest.raises(ValueError, match="not this game"):
+            run(THREE, e)
+
+
 def test_times_add_remove_note_checked():
     v = run(THREE, ev("rally_times", "10.00", start_t=11, end_t=16.00049),
             ev("rally_add", start_t=30, end_t=33), ev("rally_remove", "20.00", removed=True),
@@ -84,7 +105,8 @@ def test_times_add_remove_note_checked():
         ("10.00", 1, 11.0, 16.0), ("30.00", 2, 30.0, 33.0), ("40.00", 3, 40.0, 45.0)]
     assert v["removed"] == [{"key": "20.00", "start_t": 20.0, "end_t": 21.0}]
     assert v["note"] == "windy" and v["rallies"][2]["note"] == "let?"
-    assert v["progress"]["checked"] == 2
+    # the added one still needs its winner looked at
+    assert [r["checked"] for r in v["rallies"]] == [True, False, False]
     assert v["fixes"] == {"confirmed": 0, "winner": 0, "times": 1, "added": 1, "removed": 1,
                           "swapped": 0}
     gone = run(THREE, ev("rally_add", start_t=30, end_t=33),
@@ -119,7 +141,7 @@ def test_stale_key_is_ignored():
     stale = [{"kind": "rally_winner", "rally": "99.00", "winner": "near"},
              {"kind": "players_swapped", "rally": "99.00", "side": "near", "swapped": True}]
     v = review.view(THREE, stale, "Game 1")
-    assert v["rallies"] == review.view(THREE, [], "Game 1")["rallies"] and v["can_undo"]
+    assert v["rallies"] == review.view(THREE, [], "Game 1")["rallies"] and v["events"] == 2
 
 
 @pytest.mark.parametrize("event", [

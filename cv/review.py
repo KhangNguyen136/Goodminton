@@ -13,6 +13,7 @@ SIDES = ("near", "far")
 HOWS = ("winner", "error")
 MAX_RALLY_S = 300.0
 MAX_NOTE = 500
+WINDOW_SLACK_S = 30.0  # a rally may lie this far outside the game's window
 FIELDS = {  # kind -> the fields the page sends
     "rally_winner": ("rally", "winner"),
     "last_shot": ("rally", "by", "how"),
@@ -32,8 +33,9 @@ def _other(side: str) -> str:
 def _new(r: dict, added: bool = False) -> dict:
     return {"key": r["key"], "start_t": r["start_t"], "end_t": r["end_t"], "source": r["source"],
             "draft_t": (r["start_t"], r["end_t"]), "added": added, "removed": False,
-            "user": None, "agreed": None, "by": None, "how": None, "implied": None, "note": "",
-            "checked": r["source"] == "hand", "swap": {}}
+            "user": None, "agreed": None, "by": None, "how": None, "implied": None,
+            "before_shot": None, "note": "", "checked": r["source"] == "hand" and not added,
+            "swap": {}}
 
 
 def _state(draft: dict, events: list[dict]) -> tuple[dict[str, dict], str]:
@@ -55,6 +57,10 @@ def _state(draft: dict, events: list[dict]) -> tuple[dict[str, dict], str]:
             if e["winner"] and r["implied"] and e["winner"] != r["implied"]:
                 r.update(by=None, how=None, implied=None)
         elif kind == "last_shot":
+            if r["implied"] is None:
+                r["before_shot"] = r["user"]
+            elif r["user"] == r["implied"]:  # taken back or changed: so is the winner it gave
+                r["user"] = r["before_shot"]
             r.update(by=e["by"], how=e["how"], implied=e["winner"])
             r["user"] = e["winner"] or r["user"]
         elif kind == "rally_times":
@@ -67,7 +73,7 @@ def _state(draft: dict, events: list[dict]) -> tuple[dict[str, dict], str]:
             r["note"] = e["text"]
         elif kind == "rally_checked":  # agreed: later fixes to other rallies must not change it
             r.update(checked=e["checked"], agreed=e["winner"] if e["checked"] else None)
-        else:
+        elif kind != "rally_add":  # an added one still needs its winner looked at
             r["checked"] = True
     return rallies, game_note
 
@@ -108,6 +114,10 @@ def check(event: dict, draft: dict, events: list[dict]) -> dict:
     rallies, _ = _state(draft, events)
     if "start_t" in fields:
         out["start_t"], out["end_t"] = _times(event)
+        first, last = draft["window"]  # the video may hold other games too
+        if (out["start_t"] < (first or 0) - WINDOW_SLACK_S
+                or last is not None and out["end_t"] > last + WINDOW_SLACK_S):
+            raise ValueError("this part of the video is not this game")
     if kind == "rally_add":
         key = edits.rally_key(out["start_t"])
         if key in rallies:
@@ -237,6 +247,6 @@ def view(draft: dict, events: list[dict], title: str) -> dict:
             "rallies": len(out), "play_s": round(sum(lengths.values()), 1),
             "average_s": round(sum(lengths.values()) / len(out), 1) if out else 0.0,
             "longest": {"key": longest, "s": round(lengths[longest], 1)} if out else None,
-            "last_shots": sum(r["by"] is not None for r in out), "players": players},
-        "fixes": fixes, "can_undo": bool(events),
+            "last_shots": sum(bool(r["by"] and r["how"]) for r in out), "players": players},
+        "fixes": fixes, "events": len(events),
     }

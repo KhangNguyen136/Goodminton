@@ -79,8 +79,9 @@ def test_swapped_rally_uses_the_partners_track():
 
 
 def test_receive_and_back_medians_and_tips():
-    # near serves: far's front player (P3, 3.5 m) receives; P2 and P4 stand at the back
-    positions = still(P1=[3.0, 5.0], P2=[1.8, 2.0], P3=[3.0, 10.2], P4=[3.05, 12.0])
+    # near serves: far's front player (P3) receives, read at 3.7 m, which is 3.5 m (the far side
+    # reads 0.2 m too deep); P2 and P4 stand at the back
+    positions = still(P1=[3.0, 5.0], P2=[1.8, 2.0], P3=[3.0, 10.4], P4=[3.05, 12.0])
     r = report.report(make_view(SPANS), positions)
     s = r["stats"]
     assert s["P3"]["receive"] == {"n": 6, "depth_m": 3.5} and s["P1"]["receive"] is None

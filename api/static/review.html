@@ -225,7 +225,7 @@ const T = {
   en: {
     pageTitle: "Check the rallies",
     progress: "{checked} of {total} watched",
-    refused: {},
+    refused: {"someone else has corrected this game since": "someone else has corrected this game since. Reload the page"},
     saving: "Saving…", saved: "Saved.", notSaved: "NOT saved: {reason}",
     backLink: "Back to the match",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
@@ -253,7 +253,7 @@ const T = {
     fixNote: "Write a comment",
     startsHere: "Starts here", endsHere: "Ends here",
     addStart: "Add a missed rally: it starts here", addEnd: "The missed rally ends here (from {t})",
-    cancel: "Cancel", added: "Added as rally {n}.",
+    cancel: "Cancel", added: "Added as rally {n}. Now check who won it.", outside: "This part of the video is not this game.",
     endBeforeStart: "The end has to be after the start ({t}).",
     swap: "Names are swapped: {a} ↔ {b}", swapHint: "A name swap applies from this rally on.",
     mapHint: "Where the app sees each player. Compare it with the video and the pictures at the top.",
@@ -280,7 +280,10 @@ const T = {
     progress: "{checked}/{total} pha đã xem",
     refused: {"this overlaps another rally": "trùng với một pha cầu khác",
       "a rally ends after it starts": "lúc kết thúc phải sau lúc bắt đầu",
-      "there is already a rally at that time": "đã có một pha cầu ở thời điểm đó"},
+      "there is already a rally at that time": "đã có một pha cầu ở thời điểm đó",
+      "this part of the video is not this game": "đoạn video này không thuộc ván này",
+      "a rally is at most 300 s long": "một pha cầu dài tối đa 300 giây",
+      "someone else has corrected this game since": "có người khác vừa sửa ván này. Bạn tải lại trang nhé"},
     saving: "Đang lưu…", saved: "Đã lưu.", notSaved: "CHƯA lưu được: {reason}",
     backLink: "Về trang trận đấu",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
@@ -308,7 +311,7 @@ const T = {
     fixNote: "Viết góp ý",
     startsHere: "Bắt đầu từ đây", endsHere: "Kết thúc ở đây",
     addStart: "Thêm pha bị thiếu: bắt đầu từ đây", addEnd: "Pha bị thiếu kết thúc ở đây (từ {t})",
-    cancel: "Huỷ", added: "Đã thêm, là pha số {n}.",
+    cancel: "Huỷ", added: "Đã thêm, là pha số {n}. Bạn kiểm tra ai thắng pha này nhé.", outside: "Đoạn video này không thuộc ván này.",
     endBeforeStart: "Lúc kết thúc phải sau lúc bắt đầu ({t}).",
     swap: "Bị nhầm tên: {a} ↔ {b}", swapHint: "Đổi tên sẽ áp dụng từ pha này trở đi.",
     mapHint: "Vị trí từng người chơi theo ứng dụng. Bạn so với video và ảnh ở trên cùng nhé.",
@@ -349,12 +352,13 @@ let view = null, tracks = {}, fps = 30;
 let cur = null;        // key of the rally on screen
 let stopAt = null;     // playback pauses here; null = runs until the user stops it
 let pending = null;    // [from, to] asked for before the video was ready
-let prevT = 0;
 let busy = false;
 let saveState = null;  // null | "saving" | "saved" | {reason}
 let note = null;       // [text key, values] shown under the buttons
 let failure = null;    // [text key, values]: the page cannot be used
 let addFrom = null;    // start of the missed rally being added
+const saves = [];      // number of saved corrections after each one made on this page
+let rallyOver = false; // the video is past the end of the rally on screen
 let offerUndo = false; // the last action saved a change: show "Saved. Undo"
 const photos = {};     // player id -> picture, once it has loaded
 const drafts = {};     // comments typed and not sent yet, by rally key ("" = whole game)
@@ -403,7 +407,7 @@ class YouTube extends EventTarget {
       if (!this.#ready) return;
       if (this.#state === 3) return;  // loading: the time is not settled
       const t = this.currentTime;
-      if (t - this.#last > 3 || t - this.#last < -1.5) tell("jumped");  // moved with YouTube's own bar
+      if ([1, 2].includes(this.#state) && (t - this.#last > 3 || t - this.#last < -1.5)) tell("jumped");  // moved with YouTube's own bar
       this.#last = t;
       tell("timeupdate");
     }, 100);
@@ -450,7 +454,7 @@ window.addEventListener("blur", () => setTimeout(() => {
 function playSpan(from, to) {
   stopAt = to;
   if (v.readyState < 1) { pending = [from, to]; return; }
-  v.currentTime = prevT = Math.max(0, from);
+  v.currentTime = Math.max(0, from);
   v.play().catch(() => {});  // refused without a tap: the user presses play
 }
 const playRally = (r) => playSpan(r.start_t - LEAD_S, r.end_t + TAIL_S);
@@ -495,7 +499,10 @@ function renderSpeed() {
 function jumped() {
   const t = v.currentTime;
   if (stopAt !== null && t >= stopAt) stopAt = null;
-  const r = view?.rallies.findLast((x) => t >= x.start_t - LEAD_S) ?? view?.rallies[0];
+  const rs = view?.rallies ?? [];
+  if (rs.length && (t < rs[0].start_t - 30 || t > rs.at(-1).end_t + 30)) { note = ["outside"]; render(); return; }
+  if (note?.[0] === "outside") { note = null; render(); }
+  const r = rs.findLast((x) => t >= x.start_t - LEAD_S) ?? rs[0];
   if (!r || r.key === cur || $("more").open || addFrom !== null) return;
   cur = r.key; note = null; offerUndo = false;
   stopAt = t < r.end_t + TAIL_S ? r.end_t + TAIL_S : null;
@@ -550,12 +557,12 @@ function frame() {
   const t = v.currentTime;
   if (v === $("v")) stopCheck();  // YouTube: only after its own check for a jump, see there
   // running on past the stop into a later rally: the card follows what is on screen
-  const next = view.rallies[index() + 1];
-  if (!v.paused && !v.seeking && stopAt === null && next &&
-      prevT < next.start_t && t >= next.start_t && t - prevT < 1) {
-    cur = next.key; offerUndo = false; closeFix(); render();
+  if (!v.paused && !v.seeking && stopAt === null && !$("more").open && addFrom === null) {
+    const r = view.rallies.find((x) => t >= x.start_t && t < x.end_t);
+    if (r && r.key !== cur) { cur = r.key; note = null; offerUndo = false; render(); }
   }
-  prevT = t;
+  const r = rally(), ended = !!r && t >= r.end_t;
+  if (ended !== rallyOver) { rallyOver = ended; renderScore(r, index()); }
   const ph = $("ph");
   if (ph) ph.style.left = `${pct(t)}%`;
   drawTags(t);
@@ -576,15 +583,17 @@ async function post(url, body, after) {
   busy = true; saveState = "saving"; note = null; offerUndo = false; render();
   const was = rally();
   try {
-    const r = await fetch(url, {method: "POST", signal: AbortSignal.timeout(20000),
-      headers: {"Content-Type": "application/json"}, body: body && JSON.stringify(body)});
+    const r = await fetch(url, {method: "POST", signal: AbortSignal.timeout?.(20000),
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     if (!r.ok) throw new Error(await detail(r));
     view = await r.json();
   } catch (e) {
     busy = false; saveState = {reason: T[lang].refused[e.message] || e.message}; render();
+    if (!body.kind) saves.length = 0;  // somebody else's correction came after: leave it alone
     return;
   }
   busy = false; saveState = "saved";
+  if (body.kind) saves.push(view.events);
   // the rally on screen was removed: go to the next one
   if (was && !view.rallies.some((x) => x.key === cur)) {
     const r = view.rallies.find((x) => x.start_t > was.start_t) || view.rallies.at(-1);
@@ -594,9 +603,9 @@ async function post(url, body, after) {
   render();
   if (after) after(was);
   // a plain Next and Undo itself offer nothing to undo
-  offerUndo = !!body && body.kind !== "rally_checked";
+  offerUndo = !!body.kind && body.kind !== "rally_checked";
   // the last shot takes two taps: stay open until it has both
-  if (!(body?.kind === "last_shot" && (body.by === null || body.how === null))) closeFix();
+  if (!(body.kind === "last_shot" && (body.by === null || body.how === null))) closeFix();
   render();
 }
 const send = (event, after) => post(`${api}/review`, event, after);
@@ -616,7 +625,8 @@ function next() {
     if (told) go(left[0].key);
     else { note = ["unwatched", {n: left.length}]; render(); }
   };
-  if (r.checked && r.winner_from === "user") on();
+  // without a winner it is not done: go on, and come back to it at the end
+  if (!r.winner || r.checked && r.winner_from === "user") on();
   else send({kind: "rally_checked", rally: r.key, checked: true, winner: r.winner}, on);
 }
 function winner(side) {
@@ -647,19 +657,25 @@ function addRally() {
   send({kind: "rally_add", rally: key, start_t, end_t}, () => {
     addFrom = null;
     const r = view.rallies.find((x) => x.key === key);
-    if (r) note = ["added", {n: r.n}];
+    if (r) { cur = key; note = ["added", {n: r.n}]; }
     render();
   });
 }
+// only what was saved on this page, and only while nothing came after it
+const canUndo = () => saves.length > 0 && saves.at(-1) === view.events;
 function undo() {
-  if (!view.can_undo) return;
-  post(`${api}/review/undo`, null, () => {
+  if (!canUndo()) return;
+  post(`${api}/review/undo`, {events: view.events}, () => {
+    saves.pop();
     if (view.undone && view.undone !== cur) go(view.undone);
   });
 }
 function sendNote(key, box) {
   const text = $(box).value.trim();
-  send({kind: "rally_note", rally: key || null, text}, () => { delete drafts[key]; render(); });
+  send({kind: "rally_note", rally: key || null, text}, () => {
+    if ((drafts[key] ?? text).trim() === text) delete drafts[key];
+    render();
+  });
 }
 
 // ---------------------------------------------------------------- drawing
@@ -687,13 +703,14 @@ function renderTop() {
 }
 
 function renderScore(r, k) {
-  const before = k > 0 ? view.rallies[k - 1].score : {near: 0, far: 0};
+  // the point counts once the rally on screen has ended
+  const score = r && rallyOver ? r.score : k > 0 ? view.rallies[k - 1].score : {near: 0, far: 0};
   const pair = (side) => h("div", {className: "pair"},
     h("div", {className: "muted", textContent: sideKind(side)}),
     ...playersOf(side).map((p) => photos[p.id] ? h("figure", {}, photos[p.id], label(p))
       : h("span", {}, dot(p), label(p))));
   $("scoreline").replaceChildren(pair("near"),
-    h("div", {id: "score", textContent: `${before.near} – ${before.far}`}), pair("far"));
+    h("div", {id: "score", textContent: `${score.near} – ${score.far}`}), pair("far"));
   const over = view.rallies.find((x) => x.key === view.over_at);
   // only once every rally is watched can the user act on it
   const p = view.progress;
@@ -821,7 +838,7 @@ function render() {
   $("done").replaceChildren(`${t_("allDone", view.score)} `,
     h("a", {href: `/report?match=${encodeURIComponent(id)}`, textContent: t_("seeReport")}));
   $("bar").title = $("bar").ariaLabel = t_("legend");
-  $("savedbar").hidden = !(offerUndo && view.can_undo);
+  $("savedbar").hidden = !(offerUndo && canUndo());
   renderScore(r, index());
   renderCard(r);
   renderBar();
@@ -863,7 +880,7 @@ $("bar").onclick = (e) => {
   if (best && off(best) <= 6) { go(best.key); return; }
   const [a, b] = view.window;  // between rallies: just look there
   stopAt = null; v.pause();
-  v.currentTime = prevT = a + x / box.width * ((b || v.duration) - a);
+  v.currentTime = a + x / box.width * ((b || v.duration) - a);
 };
 // a clicked button must not keep the focus, or Space and Enter would press it again
 document.addEventListener("click", (e) => { if (e.detail) e.target.closest("button, summary")?.blur(); });

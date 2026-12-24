@@ -55,6 +55,7 @@
   #stage { width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; border-radius: 6px; overflow: hidden; }
   #stage iframe { display: block; width: 100%; height: 100%; border: 0; }
   #now { flex: 1; min-width: 0; text-align: center; margin: 0; }
+  #now b { display: block; font-size: 24px; line-height: 1.2; font-variant-numeric: tabular-nums; }
   button.link { border: 0; background: none; color: var(--accent); text-decoration: underline; padding: 0 6px; }
   .bin { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; margin: 6px 0; }
   .stack { display: flex; gap: 2px; height: 22px; }
@@ -153,7 +154,7 @@ const T = {
     bestRun: "Best run: {side} won {points} points in a row, rallies {from}–{to}.",
     serving: "{side} won {won} of {served} points when serving.",
     lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
-    watchTitle: "Watch the rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}, {s} s. Score after: {near}–{far}",
+    watchTitle: "Watch the rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
     unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube", outside: "This part of the video is not this game.",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
     won: "{side} won", unknown: "Winner not known",
@@ -202,7 +203,7 @@ const T = {
     serving: "{side} thắng {won}/{served} điểm khi giao cầu.",
     lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
     watch: "Xem",
-    watchTitle: "Xem lại các pha cầu", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}, {s} giây. Tỉ số sau pha này: {near}–{far}",
+    watchTitle: "Xem lại các pha cầu", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
     unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube", outside: "Đoạn video này không thuộc ván này.",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
     won: "{side} thắng", unknown: "Chưa rõ bên thắng",
@@ -303,38 +304,50 @@ const LEAD_S = 1, TAIL_S = 2;  // as on the review page
 let yt = null, rallyNow = 0;   // yt: YouTube's player, once it is ready
 let asked = false;             // a rally was asked for before that
 let jumpBy = 0;                // our own jump may take until then: YouTube still tells the old time
+let stopAt = null;             // the end of a rally asked for: pause there, so Play goes on from it
 let outside = false;           // the video is at a part that is not this game
+let over = false;              // the rally on screen has ended: its point counts in the score
 
-const span = (r) => ({videoId: data.youtube, startSeconds: Math.max(0, r.start_t - LEAD_S), endSeconds: r.end_t + TAIL_S});
+const from = (r) => Math.max(0, r.start_t - LEAD_S), to = (r) => r.end_t + TAIL_S;
 function renderWatch() {
   const rs = data.rallies, r = rs[rallyNow];
   $("watchcard").hidden = !data.youtube || !r;
   if ($("watchcard").hidden) return;
   $("prev").textContent = `◀ ${t_("prev")}`; $("prev").disabled = rallyNow === 0;
   $("next").textContent = `${t_("next")} ▶`; $("next").disabled = rallyNow === rs.length - 1;
-  $("now").textContent = outside ? t_("outside") : t_("now", {n: r.n, total: rs.length, s: num(r.s), ...r.score});
+  const score = over ? r.score : rs[rallyNow - 1]?.score ?? {near: 0, far: 0};
+  $("now").replaceChildren(...(outside ? [t_("outside")]
+    : [h("b", {textContent: `${score.near} – ${score.far}`}), t_("now", {n: r.n, total: rs.length})]));
   $("unsure").hidden = r.checked || outside;
-  $("ytlink").href = `https://youtu.be/${data.youtube}?t=${Math.floor(span(r).startSeconds)}`;
+  $("ytlink").href = `https://youtu.be/${data.youtube}?t=${Math.floor(from(r))}`;
 }
 // The rally on screen follows the video when it is moved with YouTube's own bar. Between two
 // rallies it is the one before.
 function follow() {
   if (![1, 2].includes(yt.getPlayerState())) return;  // 1 playing, 2 paused
   const rs = data.rallies, t = yt.getCurrentTime();
-  const inside = (r) => t >= r.start_t - LEAD_S - 1 && t <= r.end_t + TAIL_S + 1;
-  if (inside(rs[rallyNow])) jumpBy = 0;
-  else if (performance.now() < jumpBy) return;
-  const i = inside(rs[rallyNow]) ? rallyNow : Math.max(0, rs.findLastIndex((r) => t >= r.start_t - LEAD_S));
+  const inside = t >= from(rs[rallyNow]) - 1 && t <= to(rs[rallyNow]) + 1;
+  if (performance.now() < jumpBy) {
+    if (!inside || t >= stopAt) return;
+    jumpBy = 0;
+  }
+  if (stopAt !== null && t >= stopAt) {
+    if (t < stopAt + 2) yt.pauseVideo();  // later than that, the video was moved
+    stopAt = null;
+  }
+  let i = rallyNow;
+  if (!inside) { i = rs.length - 1; while (i > 0 && t < from(rs[i])) i--; }
   const out = t < rs[0].start_t - 30 || t > rs.at(-1).end_t + 30;
-  if (i === rallyNow && out === outside) return;
-  rallyNow = i; outside = out;
+  const ended = t >= rs[i].end_t;
+  if (i === rallyNow && out === outside && ended === over) return;
+  if (i !== rallyNow) stopAt = null;
+  rallyNow = i; outside = out; over = ended;
   renderWatch();
 }
 function watch(i) {
-  rallyNow = i; outside = false; jumpBy = performance.now() + 5000;
+  rallyNow = i; outside = over = false; jumpBy = performance.now() + 5000; stopAt = to(data.rallies[i]);
   renderWatch();
-  if (yt) yt.loadVideoById(span(data.rallies[i]));
-  else asked = true;
+  if (yt) { yt.seekTo(from(data.rallies[i]), true); yt.playVideo(); } else asked = true;
   $("watchcard").scrollIntoView({block: "nearest", behavior: "smooth"});
 }
 const watchButton = (n) => {
@@ -347,9 +360,9 @@ function startPlayer() {
   $("prev").onclick = () => watch(rallyNow - 1);
   $("next").onclick = () => watch(rallyNow + 1);
   window.onYouTubeIframeAPIReady = () => {
-    const first = span(data.rallies[0]);
-    const player = new YT.Player("yt", {videoId: first.videoId,
-      playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(first.startSeconds), end: Math.ceil(first.endSeconds)},
+    stopAt ??= to(data.rallies[0]);
+    const player = new YT.Player("yt", {videoId: data.youtube,
+      playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(from(data.rallies[0]))},
       events: {onReady: () => { yt = player; if (asked) watch(rallyNow); setInterval(follow, 250); }}});
   };
   document.head.append(h("script", {src: "https://www.youtube.com/iframe_api",
@@ -513,9 +526,9 @@ function renderPlayers() {
     const card = h("div", {className: "card"},
       h("div", {className: "who"}, picture(p), h("div", {},
         h("h3", {}, dot(p), label(p)), h("div", {className: "muted", textContent: sideKind(p.side)}))),
-      renderTip(p, x.tip));
+      x.heat && playersOf(p.side).length > 1 ? renderTip(p, x.tip) : null);  // tips are for pairs
     if (!x.heat || !x.zones) {
-      card.append(h("p", {className: "muted", textContent: t_("unseen")}));
+      if (data.rallies.length) card.append(h("p", {className: "muted", textContent: t_("unseen")}));
     } else {
       const stat = (value, text) => h("div", {}, h("b", {textContent: value}),
         h("span", {className: "muted", textContent: text}));
@@ -563,7 +576,7 @@ const statusText = (state) => h("span", {role: "status", className: state.reason
 async function feedback(body, tell) {
   tell({saving: true});
   try {
-    const r = await fetch(`${api}/report/feedback`, {method: "POST", signal: AbortSignal.timeout(20000),
+    const r = await fetch(`${api}/report/feedback`, {method: "POST", signal: AbortSignal.timeout?.(20000),
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     if (!r.ok) throw new Error(await detail(r));
   } catch (e) { tell({reason: e.message}); return; }
@@ -632,7 +645,7 @@ for (const b of $("lang").children)
     const text = $("comment").value.trim();
     feedback({about: "report", tip: null, vote: null, text}, (now) => {
       sent = now;
-      if (now.saved) $("comment").value = "";
+      if (now.saved && $("comment").value.trim() === text) $("comment").value = "";
       renderSent();
     });
   };
