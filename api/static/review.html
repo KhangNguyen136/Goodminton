@@ -401,8 +401,9 @@ class YouTube extends EventTarget {
     });
     setInterval(() => {
       if (!this.#ready) return;
+      if (this.#state === 3) return;  // loading: the time is not settled
       const t = this.currentTime;
-      if (t - this.#last > 3) tell("seeking");  // moved with YouTube's own bar
+      if (t - this.#last > 3 || t - this.#last < -1.5) tell("jumped");  // moved with YouTube's own bar
       this.#last = t;
       tell("timeupdate");
     }, 100);
@@ -488,6 +489,17 @@ function renderSpeed() {
   const r = v.playbackRate, text = `${num(r, r % 1 ? 1 : 0)}x`;
   $("speed").textContent = text;
   $("speed").title = $("speed").ariaLabel = `${t_("speed")} ${text}`;
+}
+// The video was moved with YouTube's own bar: the card goes to the rally there (between two, the
+// one before). Not while a rally is being corrected: its times are set by moving the video.
+function jumped() {
+  const t = v.currentTime;
+  if (stopAt !== null && t >= stopAt) stopAt = null;
+  const r = view?.rallies.findLast((x) => t >= x.start_t - LEAD_S) ?? view?.rallies[0];
+  if (!r || r.key === cur || $("more").open || addFrom !== null) return;
+  cur = r.key; note = null; offerUndo = false;
+  stopAt = t < r.end_t + TAIL_S ? r.end_t + TAIL_S : null;
+  render();
 }
 function stopCheck() {
   if (stopAt !== null && !v.paused && v.currentTime >= stopAt) { v.pause(); stopAt = null; }
@@ -891,6 +903,7 @@ function listen() {
   });
   v.addEventListener("timeupdate", stopCheck);  // hidden tabs get no animation frames
   v.addEventListener("seeking", () => { if (stopAt !== null && v.currentTime >= stopAt) stopAt = null; });
+  v.addEventListener("jumped", jumped);
   v.addEventListener("error", () => {
     if (v instanceof YouTube) useFile(); else { note = ["videoError"]; render(); }
   });

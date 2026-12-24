@@ -154,7 +154,7 @@ const T = {
     serving: "{side} won {won} of {served} points when serving.",
     lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
     watchTitle: "Watch the rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}, {s} s. Score after: {near}–{far}",
-    unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube",
+    unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube", outside: "This part of the video is not this game.",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
     won: "{side} won", unknown: "Winner not known",
     players: "Players", toTry: "One thing to try",
@@ -203,7 +203,7 @@ const T = {
     lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
     watch: "Xem",
     watchTitle: "Xem lại các pha cầu", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}, {s} giây. Tỉ số sau pha này: {near}–{far}",
-    unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube",
+    unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube", outside: "Đoạn video này không thuộc ván này.",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
     won: "{side} thắng", unknown: "Chưa rõ bên thắng",
     players: "Người chơi", toTry: "Một điều nên thử",
@@ -302,6 +302,8 @@ function renderResult() {
 const LEAD_S = 1, TAIL_S = 2;  // as on the review page
 let yt = null, rallyNow = 0;   // yt: YouTube's player, once it is ready
 let asked = false;             // a rally was asked for before that
+let jumpBy = 0;                // our own jump may take until then: YouTube still tells the old time
+let outside = false;           // the video is at a part that is not this game
 
 const span = (r) => ({videoId: data.youtube, startSeconds: Math.max(0, r.start_t - LEAD_S), endSeconds: r.end_t + TAIL_S});
 function renderWatch() {
@@ -310,12 +312,26 @@ function renderWatch() {
   if ($("watchcard").hidden) return;
   $("prev").textContent = `◀ ${t_("prev")}`; $("prev").disabled = rallyNow === 0;
   $("next").textContent = `${t_("next")} ▶`; $("next").disabled = rallyNow === rs.length - 1;
-  $("now").textContent = t_("now", {n: r.n, total: rs.length, s: num(r.s), ...r.score});
-  $("unsure").hidden = r.checked;
+  $("now").textContent = outside ? t_("outside") : t_("now", {n: r.n, total: rs.length, s: num(r.s), ...r.score});
+  $("unsure").hidden = r.checked || outside;
   $("ytlink").href = `https://youtu.be/${data.youtube}?t=${Math.floor(span(r).startSeconds)}`;
 }
+// The rally on screen follows the video when it is moved with YouTube's own bar. Between two
+// rallies it is the one before.
+function follow() {
+  if (![1, 2].includes(yt.getPlayerState())) return;  // 1 playing, 2 paused
+  const rs = data.rallies, t = yt.getCurrentTime();
+  const inside = (r) => t >= r.start_t - LEAD_S - 1 && t <= r.end_t + TAIL_S + 1;
+  if (inside(rs[rallyNow])) jumpBy = 0;
+  else if (performance.now() < jumpBy) return;
+  const i = inside(rs[rallyNow]) ? rallyNow : Math.max(0, rs.findLastIndex((r) => t >= r.start_t - LEAD_S));
+  const out = t < rs[0].start_t - 30 || t > rs.at(-1).end_t + 30;
+  if (i === rallyNow && out === outside) return;
+  rallyNow = i; outside = out;
+  renderWatch();
+}
 function watch(i) {
-  rallyNow = i;
+  rallyNow = i; outside = false; jumpBy = performance.now() + 5000;
   renderWatch();
   if (yt) yt.loadVideoById(span(data.rallies[i]));
   else asked = true;
@@ -334,7 +350,7 @@ function startPlayer() {
     const first = span(data.rallies[0]);
     const player = new YT.Player("yt", {videoId: first.videoId,
       playerVars: {mute: 1, playsinline: 1, rel: 0, start: Math.floor(first.startSeconds), end: Math.ceil(first.endSeconds)},
-      events: {onReady: () => { yt = player; if (asked) watch(rallyNow); }}});
+      events: {onReady: () => { yt = player; if (asked) watch(rallyNow); setInterval(follow, 250); }}});
   };
   document.head.append(h("script", {src: "https://www.youtube.com/iframe_api",
     onerror: () => { $("stage").hidden = true; }}));  // the link to YouTube stays

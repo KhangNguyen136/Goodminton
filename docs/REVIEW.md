@@ -805,6 +805,8 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     back" is a question: at least 50% of play there, the partner at most 30%.
   - The YouTube video is embedded and plays one rally at a time (Back, Next, and Watch by the
     longest rally, the best run and the chart). Its times match the local file's.
+    The rally and score follow YouTube's own bar and its 10 s buttons too, also on the review
+    page, except there while a correction is open (its times are set by moving the video).
   - The longest rally shows only if that rally is checked: in game 3 the automatic one (1315 s,
     30 s long) is two rallies with the pause between them. Unchecked rallies carry a warning.
   - Votes on tips and comments go to `report_feedback.json`; nothing reads them yet.
