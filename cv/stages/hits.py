@@ -11,7 +11,7 @@ never spans a cut). Touches include the serve. A missed serve is put back when t
 shuttle visibly flies into the first detected hit (see rallies_from_hits); the server is
 the player of the first shot.
 
-All in image pixels plus the player tracks; the shuttle is not yet in 3D (see REVIEW.md).
+All in image pixels plus the player tracks; the shuttle is not yet in 3D (see docs/history/REVIEW.md).
 
 Outputs:
     hits.json     hits (t, segment, player near/far, shuttle px, kick) and rallies
@@ -556,7 +556,7 @@ def detect(shuttle: dict, players: dict, segments: list, width: int, p: HitParam
                                     replace(p, reach_side=p.other_side_reach), low_camera)
             # No direction check on the new side here: tried (Dec 2), it lost ShuttleSet 44 at
             # 94.33 s (v_out right after a fast smash is noise: touch error 14 -> 15, right
-            # player 161 -> 160) and fixed nothing. See REVIEW.md, improvement plan.
+            # player 161 -> 160) and fixed nothing. See docs/history/REVIEW.md, improvement plan.
             turns.append((k, float(t[i]), kick, {side_of(s) for s in reach}, wide))
             for who in reach:
                 # Speeds in the image shrink with distance: the far player is about half the

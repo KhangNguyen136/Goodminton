@@ -3,7 +3,7 @@
 What coaches say, tied to what this project can measure. It sets which direction is "better",
 supplies the criteria for technique checks, and gives the advice text its reasons and drills.
 How it is used: [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md). How to extend it:
-[prompts/badminton-knowledge.md](prompts/badminton-knowledge.md).
+[prompts/badminton-knowledge.md](history/prompts/badminton-knowledge.md).
 
 **Status (Dec 23, 2026).** Covered: smash technique, doubles rotation, doubles defence, doubles serve,
 return and third shot. Partly: recovery, taking it early, split step. Not yet: first step, lunge.
@@ -194,7 +194,7 @@ and the words do not say it.
 ### S5 Arm not fully straight at contact
 - Principle: hit just before the arm straightens, not with a locked elbow.
 - Checkable from a corner camera: not now. The measured elbow angle changes by a median 48
-  degrees within 0.05 s of contact ([REVIEW.md](REVIEW.md), stroke check), and a 2D angle depends
+  degrees within 0.05 s of contact ([REVIEW.md](history/REVIEW.md), stroke check), and a 2D angle depends
   on the view.
 - Sources: BI 04:50 and 07:00. Do not write advice telling players to straighten the arm.
 
@@ -538,7 +538,7 @@ just played and is never a habit. Many rallies need none.
 The third shot is the serving side's first shot after the return. **This topic fits positions best:** before a
 serve all four players stand still, and `stages/setups.py` finds that moment (32 of 33 rallies on match 8
 game 3). Three limits apply to every entry here:
-- **Who served is not solved** ([REVIEW.md](REVIEW.md)). Where a measure needs it, use games with hand serve
+- **Who served is not solved** ([REVIEW.md](history/REVIEW.md)). Where a measure needs it, use games with hand serve
   labels (match 8 games 1 and 3) until it is. In level doubles both pairs should stand almost the same way, so
   much of SR1 and SR2 can be read without knowing.
 - The still moment is not the serve itself. It can end just before or just after it, so "after the serve" from

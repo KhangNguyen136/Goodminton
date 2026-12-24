@@ -1,5 +1,5 @@
 """User corrections, kept as edits on top of the pipeline's output (edits.json in the run
-folder), never overwriting it (PLAN.md, Output and corrections).
+folder), never overwriting it (docs/history/PLAN.md, Output and corrections).
 
 Events: rally winners (cli confirm) and the review screen's (review.py). An event names a
 rally by its start time (stable across re-runs of the stats); the latest winner for a rally

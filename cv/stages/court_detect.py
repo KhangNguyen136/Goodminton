@@ -13,7 +13,7 @@
 3. The best guess is snapped onto the lines (refine_homography). Several frames are
    tried, since players hide lines; the best fit wins.
 
-Assumes the camera is behind a baseline with the whole court in view (PLAN.md, setup);
+Assumes the camera is behind a baseline with the whole court in view (docs/history/PLAN.md, setup);
 otherwise the user places the corners by hand. Output: court_guess.json (corners
 normalized to the frame, the frame time, the fit).
 """

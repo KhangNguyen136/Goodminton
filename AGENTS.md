@@ -1,27 +1,23 @@
 # shuttle-stats
 
-Badminton match video in, same video with a statistics overlay out. Read
-[docs/PLAN.md](docs/PLAN.md) before starting any work: it holds the goal, the v1
-rules for rallies and scoring, the pipeline stages, the tech stack and the risks.
-For player analysis work, also read [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md).
-
-Note: the architecture and milestone diagrams in PLAN.md were embedded content
-and did not survive the Markdown export (they show as `[embedded content ...]`).
-What is known about milestone 1 from the text: court model, click-to-calibrate
-tool, reprojection check and camera-cut detection, run from the CLI on one
-sample clip of a BWF tour match.
+Badminton match video in; score, rallies and player statistics out, on web pages for the club. Before
+starting any work, read [docs/PLAN.md](docs/PLAN.md) (goals, current state, next step, decisions in force)
+and [docs/BACKLOG.md](docs/BACKLOG.md) (known problems, ideas, what was tried and failed). For player
+analysis work, also read [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md).
 
 ## Layout
 
 ```
-docs/PLAN.md      the build plan
+docs/PLAN.md      goals, current state, next step, decisions in force
+docs/BACKLOG.md   known problems, waiting decisions, ideas, what failed
 docs/PLAYER_ANALYSIS.md  the player analysis plan (movement measures, advice, A1-A4)
+docs/history/     old plan, all experiments, how each stage was built (not updated)
 cv/               Python pipeline (uv project, run commands from inside cv/)
   court_model.py  court dimensions and named keypoints in meters
   cli.py          Typer CLI: run one stage or the whole pipeline
   stages/         one module per stage: calibrate, track_players, track_shuttle, ...
   tests/          pytest
-api/              MVP backend (FastAPI, thread worker) + one web page
+api/              MVP backend (FastAPI, thread worker) + plain web pages (review, report, ...)
 worker/           GPU worker wrapping cv/ (later)
 web/              Next.js review app (later)
 mobile/           React Native (Expo) recording app: capture-settings spike so far
@@ -31,11 +27,11 @@ samples/          short test clips + expected outputs (git LFS)
 
 Build order: the CV pipeline from the CLI first, then the backend, then the
 phone app. The CLI pipeline MVP (milestones 1 to 6) is done; `api/` now holds an MVP
-backend plus a plain web page (see api/README.md). `worker/` and `web/` (Next.js) are
+backend plus plain web pages (see api/README.md). `worker/` and `web/` (Next.js) are
 not started: the MVP worker is a thread in api/, the MVP web app is
-api/static/index.html. `mobile/` (milestone 8) has started with a camera spike.
+the pages in api/static/. `mobile/` (milestone 8) has started with a camera spike.
 
-App stack (decided Dec 1, 2026, reasons in PLAN.md): Expo / React Native for iOS and
+App stack (decided Dec 1, 2026, reasons in docs/history/PLAN.md): Expo / React Native for iOS and
 Android, Next.js for the web, one npm workspace at the repo root (`packages/*`,
 `mobile`; `web` joins later). `packages/shared` is the TypeScript twin of
 `cv/court_model.py` and the app-side parts of `cv/geometry.py`: change both together
@@ -107,106 +103,23 @@ cd mobile && npx expo run:ios --device
 change native settings through app.json and config plugins, never by hand. Gradle needs
 JDK 17-21 (Android Studio's bundled JBR on the Mac); the system Java 24 is too new.
 
-## Status
+## Status (Dec 24, 2026)
 
-Milestone 1 (court model, click-to-calibrate, reprojection check, cut detection)
-is built, tested on synthetic clips, and run on the first BWF clip
-(`samples/bwf/dJsE8rE8cbo.mp4`, 80 s of a highlights video, git-ignored): court fit
-0.99, 0 camera cuts, 6 jump cuts matching the 6 scoreboard changes exactly.
-The click window has been tried by hand and works (guide banner, loupe, right-click/
-Backspace/Ctrl+Z undo).
+The CLI pipeline (court to overlay), the review page and the club report work on this Mac. Next is putting
+the report and review pages online: [docs/PLAN.md](docs/PLAN.md).
 
-3D camera and net check: calibration also recovers the 3D camera (focal length and
-pose from the floor homography, square pixels, principal point at the center; see
-`geometry.Camera`). The floor pins the focal length to about 1%. The net (1.55 m at
-the posts) is the independent check of heights: `check` measures the net's height
-through the camera and passes within 10 cm. First clip: net measured 1.60 m (+5 cm,
-the same in all 7 segments), camera 6.8 m high, 21 m behind the near baseline. This
-is the camera that shuttle heights and speeds will use.
+**Scope.** Hits, rallies and the automatic score are frozen since Dec 10: work on them restarts only for a
+genuinely new approach, and only when the user asks. Members correct the result on the review page instead.
+Before proposing an approach, read "Tried, do not repeat" in [docs/BACKLOG.md](docs/BACKLOG.md). Player
+analysis (doubles first, every tip from a measured number, a comparison and clips) is planned in
+[docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md).
 
-Milestone 2 (player detection and tracking) is done: `cli players VIDEO`
-detects people with RF-DETR (Nano by default, `--detector rfdetr-small` available;
-`detectors.py`, Apache 2.0, device picked at run time), keeps feet within the court plus 1.5 m, and tracks one player per half of the
-court (`stages/players.py`; our own matching, ByteTrack left supervision in 0.32).
-Outputs `players.parquet`, `players.json` (coverage, tracks, distance moved) and
-`players_debug.mp4` (boxes plus minimap). Ground truth: `cli label-feet VIDEO` (20
-frames: 10 evenly spread, 10 where the raw foot point jumps most, inside rallies when
-hits.json exists (Dec 10); click each player's feet in any order, the side of the net
-decides which player), then
-`cli players-eval VIDEO` for the error in cm, typical and hard frames reported apart.
-Doubles (Dec 9-10): 60 frames inside rallies (`--n`, `--crossings`: 15 spread, 15 where
-tracking jumps most, 30 where partners cross), taken from hits.json. Keys 1-4 pick the
-tagged player you click; S skips one who is hidden or in the air (not scored); clicks are
-blind, with no tracker points or ids on screen. The evaluation matches clicks to tracks per
-side (Hungarian, 2.5 m gate) and reports identity: right / wrong among frames with a tracked
-id, crossing frames apart. The per-game steps are in docs/PLAYER_ANALYSIS.md, Labelling
-process.
-Rally-end landings are clicked on the labelling page (api/static/label.html): `L` on a
-"point over" mark, click = in, Shift+click = out, `X` = unseen; saved by time in
-labels.json and scored against stats.json landings by `stages/landing_labels.py`. Both
-show up in `eval-examples` (ident, landSd+, landIO+, landM).
-On the dev CPU, RF-DETR Small costs about 0.3 to 0.45 s per frame, so 15 fps is
-about 5 to 7 s of compute per video second; Nano is about twice as fast.
+**Labelled games:** A = match 8 game 1 (feet, identity; rallies checked by the user), B = match 8 game 3.
+Identity is 99% and 96% right there.
 
-First clip (80 s, 7 segments, 1202 frames at 15 fps, 9 min on CPU): near player found
-in 100% of frames, far player in 98%, one track per segment each, officials and crowd
-always rejected; each player moved ~120 m (1.5 m/s).
-
-Foot point: box bottom center, lifted by 4% of box height (the bottom edge is the front
-of the shoes). Jumps are frequent in badminton and push the foot point away from the
-camera (a 40 cm jump reads as ~1.7 m in this view): a short bump of the box bottom
-above the take-off-to-landing line is marked airborne and bridged with a straight line
-from take-off to landing. Then a constant-velocity Kalman filter with backward (RTS)
-smoothing per track piece, each point weighted by the camera's resolution there
-(`kalman_track`; hidden, airborne and plain filled rows are bridged). All of this
-reruns from the saved boxes with `cli players VIDEO --resmooth` (seconds, no detection).
-
-Hidden players (cheap handling, by choice): a foot point inside a closer player's box
-on a box shorter than 85% of that player's usual height is a cut-off box and not
-trusted; gaps up to 1.5 s (missed or hidden) are filled with a straight line from the
-last position seen to the next (`filled` column). First clip: far player 25 frames
-hidden, 45 filled.
-
-Against 28 hand-clicked frames (`label-feet`, `players-eval`), Nano, Nov 29: near
-player 28/28 found, median 20 cm, 90% under 34 cm; far player 28/28 found, median 27 cm,
-90% under 50 cm, filled or hidden frames 31 cm. (With Small at first: far 34 cm; jump
-frames 36 cm, were 116 cm raw.) The 4% lift and
-the jump thresholds were chosen on these same clicks, so confirm them on another clip.
-
-Known issues, to improve later:
-- Hidden players: a straight-line fill is off by tens of cm mid-gap, and gaps over
-  1.5 s stay empty. The hidden-box rule fixes visibly cut-off boxes but showed no
-  measurable gain on the 28 clicks. Better: pose keypoints (hips, knees) or appearance
-  matching. Matters more for doubles.
-- A jump that maps more than 1.5 m behind the baseline is followed by box overlap
-  (40%+, at most 0.9 s outside the court): the box is kept for hits, the foot point is
-  filled across. Very high jumps (box changes too much at 15 fps) are still lost.
-- Distance moved is sensitive to smoothing; treat it as an estimate.
-
-Milestones 3 to 6 (MVP) are built: shuttle tracking (TrackNetV3, no-overlap mode by
-default: ~6 s of CPU per video second), hits and rallies, score (winner from where the last shot landed, else the next serve),
-stats, and the overlay video. On clip 2 against ShuttleSet: hits recall 0.89, precision
-0.86; rally winners 6 right, 1 wrong, last one unknown. Rallies across a highlight
-edit and the last rally need score confirmation. Status and next steps: the end of
-docs/PLAN.md; open choices and shortcuts: docs/REVIEW.md.
-
-Other footage (Nov 28-29): the court can be calibrated from any 4+ named court points
-(partial views); the page draws the whole virtual court to check. Tried on one amateur
-club video (`api/data/b3afc6790287`, YouTube oXOCcyjmTP8, 0-39 s, camera 0.9 m high
-behind a corner): works end to end; far-court depth is coarse there (distance moved
-too high), touches not yet checked by hand. The cut stage only re-snaps the court a
-little when the view is unchanged (it drifted metres on that video).
-
-Doubles and side views (Dec 1): `cli start --doubles` (or the page) tracks two players
-per half; hit rules use the court geometry, so cameras beside the net work; players can
-be tagged once, automatically (`tag-players --auto`) or by clicking them (`roster.py`:
-colours of shirt and shorts), which ignores spectators and keeps each player's identity;
-stats per tagged player. Partners never share an id, and each half's players match only
-to that half's team (stages/players.py, `assign_ids`). Partners who look alike (same kit)
-are told apart by track pieces, cut where they come within 1 m, rather than by
-per-frame colours (`_partner_pieces`, Dec 10; `players.json` `identity` says which
-method each half used). Saved
-examples with their accuracy: `samples/examples/` and the end of docs/PLAN.md.
+How each stage was built, its accuracy and its known limits:
+[docs/history/PIPELINE_STATUS.md](docs/history/PIPELINE_STATUS.md). All experiments:
+[docs/history/REVIEW.md](docs/history/REVIEW.md).
 
 Samples: clip 1 `dJsE8rE8cbo` (80 s highlights; hand-clicked feet), clip 2
 `j7_cjmJDYNU` (ShuttleSet match 44, match window from 60 s, `cv/runs/j7_cjmJDYNU`) and
@@ -248,27 +161,15 @@ camera's resolution), `score_rules.py` (BWF serve and game rules, best-path scor
 search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/games.py`
 (games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video),
 `stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4),
-`stages/active_play.py` (play or dead time without hits; failed its hand check Dec 23, see REVIEW.md),
+`stages/active_play.py` (play or dead time without hits; failed its hand check Dec 23, see docs/history/REVIEW.md),
 `stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand),
 `stages/review_draft.py` (review screen: rallies, serve reads from the front players'
 positions, label tracks), `review.py` (review screen: event rules and the view),
 `report.py` (club report of a game, from the review and the positions).
-Player anchors at hits live in `stages/players.py` (`anchor_at_hits`). Game tracking is
-wrapped up (Dec 9). Since Dec 10, hits, rallies and the score are frozen: work on them
-restarts only for a genuinely new approach. The candidates and the ideas ruled out are in
-the Status section at the top of docs/REVIEW.md. Current scope: the players, both
-tracking and analysis, planned in its own file,
-[docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md): doubles first, for players and
-coaches, every tip from a measured number, a comparison and clips. Milestone A1 (the
-movement report from existing positions) comes first. Its labelled games: A = match 8
-game 1 (feet and identity labelled Dec 10), B = game 3. Game 1 identity is 99% right after
-the track-pieces fix (it was 72%; the near pair, both in black, was at 50%). Game 3, not
-tuned on, scores 96% (its look-alike pair 89%, was 46%).
-Alongside it: AI review of uncertain decisions (PLAN.md, that section): Claude checks the
-court proposal, game boundaries and serves only where the code is unsure (R0-R3).
+Player anchors at hits live in `stages/players.py` (`anchor_at_hits`).
 
-Decisions waiting for the user and MVP shortcuts are listed in
-[docs/REVIEW.md](docs/REVIEW.md); add to it rather than blocking on a choice.
+Decisions waiting for the user, known problems and shortcuts are listed in
+[docs/BACKLOG.md](docs/BACKLOG.md); add to it rather than blocking on a choice.
 
 ## Conventions
 

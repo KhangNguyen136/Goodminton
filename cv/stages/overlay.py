@@ -9,7 +9,7 @@ shuttle while it is seen. Text is Roboto (Apache 2.0, assets/fonts) drawn with P
 small cached patches that are alpha-blended into the frame: no full-frame layer. Labels
 fade in and out over 0.2 s. The video itself has no fades: hard cuts between rallies and
 games (fades were tried, Dec 2, and dropped on request). The web player will draw the same
-overlays live over the original video later (PLAN.md); this is the share version.
+overlays live over the original video later (docs/history/PLAN.md); this is the share version.
 
 Output: overlay.mp4, overlay_times.json (which source times the overlay's frames come
 from, so a page can jump to a source time) and smashes.mp4 (the overlay around each
@@ -487,7 +487,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, reel_before: float = 2.0
     n_written, last_t = 0, None
     # every source frame is written, so play at the source's rate (was fixed at 30: a
     # 60 fps video played at half speed). A variable-frame-rate phone video is written at
-    # its average rate: small timing drift, see REVIEW.md.
+    # its average rate: small timing drift, see docs/history/REVIEW.md.
     vj = out_dir / "video.json"
     fps = json.loads(vj.read_text()).get("fps_measured") if vj.exists() else None
     fps = float(fps) if fps else (video_io.probe(video).avg_fps or 30.0)
@@ -579,7 +579,7 @@ def run(video: Path, out_dir: Path, calib: Calibration, reel_before: float = 2.0
 
 def to_h264(path: Path) -> bool:
     """Re-encode to H.264 so browsers can play it (OpenCV writes MPEG-4 Part 2), if ffmpeg
-    is installed. ffmpeg runs as a separate program; see REVIEW.md for its license."""
+    is installed. ffmpeg runs as a separate program; see docs/history/REVIEW.md for its license."""
     import shutil
     import subprocess
 

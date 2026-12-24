@@ -1,6 +1,6 @@
 # api
 
-MVP backend and web page for the cv/ pipeline (docs/PLAN.md, Backend and web app).
+MVP backend and web page for the cv/ pipeline (docs/history/PLAN.md, Backend and web app).
 
 ```
 cd api
@@ -26,7 +26,7 @@ Jobs run the cv CLI (`download`, `ingest`, `start` + `detect-court`, `calibrate`
 `check`, `run`, `confirm`, `undo`)
 one at a time in a background thread.
 
-MVP shortcuts (docs/REVIEW.md): local folders instead of S3 and PostgreSQL, a thread
+MVP shortcuts (docs/BACKLOG.md): local folders instead of S3 and PostgreSQL, a thread
 instead of Celery/RQ, jobs lost on restart, no accounts, plain HTML instead of Next.js,
 the overlay is a burned-in video (no live overlay player yet).
 

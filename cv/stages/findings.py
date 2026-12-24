@@ -72,7 +72,7 @@ class FindingsParams:
     n_null: int = 20  # shuffles in the chance check
     null_n_boot: int = 200  # bootstrap repetitions per finding inside a shuffle
     # Hitter and contact checked by hand on this kind of footage? Not yet: of 48 near "side"
-    # hits of match 8, 21 were false or the partner's (judged by Claude, docs/REVIEW.md)
+    # hits of match 8, 21 were false or the partner's (judged by Claude, docs/history/REVIEW.md)
     hits_verified: bool = False
 
 
@@ -86,7 +86,7 @@ _METRICS = {
 _ZONE_PAIRS = (("rear_left", "rear_right"), ("mid_left", "mid_right"),
                ("front_left", "front_right"))
 # The few comparisons, chosen in advance, that can become advice (near side only). Testing all
-# ~74 a game gave as many medium tips on shuffled data as on real data (docs/REVIEW.md).
+# ~74 a game gave as many medium tips on shuffled data as on real data (docs/history/REVIEW.md).
 _HEADLINE = {("recovery_m", "won_vs_lost"), ("recovery_m", "partner"),
              ("overhead_share", "won_vs_lost"), ("D1_front_back_attack", "won_vs_lost"),
              ("D1_side_by_side_defend", "won_vs_lost"), ("D2_spacing", "won_vs_lost")}

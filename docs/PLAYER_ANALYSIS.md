@@ -1,6 +1,12 @@
 # Player Analysis: Plan
 
-Dec 9, 2026 · @Khang · split out of docs/PLAN.md on Dec 9; the pipeline it builds on, the
+**Where it stands, Dec 24, 2026.** Serves goal 2 of [PLAN.md](PLAN.md). A1 (movement measures from
+positions) works and feeds the club report: heat map, zones, distance, speed, formation, one receive tip.
+Everything that needs to know who hit the shuttle is on hold, because near hits on match 8 name the right
+player in 2 of 20. Pooling games is parked. The way back in is pose at the hit, smash first:
+[BACKLOG.md](BACKLOG.md), Individual analysis.
+
+Dec 9, 2026 · @Khang · split out of docs/history/PLAN.md on Dec 9; the pipeline it builds on, the
 AI review track that runs alongside it, and the risks shared with the app stay there.
 
 Goal: from a recorded match, tell each player which strengths to use, which weaknesses
@@ -165,7 +171,7 @@ the licence rule first.
 
 Thresholds are chosen on one labelled doubles game from a corner camera (game A) and
 scored on a second (game B), never on the game they were tuned on. Earlier stages were
-often tuned and scored on the same labels (docs/REVIEW.md). Game A is match 8 game 1
+often tuned and scored on the same labels (docs/history/REVIEW.md). Game A is match 8 game 1
 (labelled first, Dec 10) and game B is match 8 game 3. A recording from another hall
 comes next. The roles were swapped on Dec 10: game 3 was chosen as A for its serve
 labels, and those no longer matter while the score is frozen.
@@ -175,7 +181,7 @@ labels, and those no longer matter while the score is frozen.
 | Feet of all 4 players | 60 frames inside rallies: 15 evenly spread over rally time, 15 where the tracked feet jump most, 30 where partners cross (under 1.2 m apart) | `label-feet` on doubles; keys 1-4 pick the tagged player, S skips one who is hidden or in the air (built Dec 9-10) | position error near and far; D1, D2, P1 |
 | Identity of the near pair | the same 60 frames | the same tool; clicks are blind (no tracker points or ids on screen) | swap rate; identity after swap edits |
 | Hits with hitter, side and height | 12 rallies (about 100 hits) | the existing hit labelling page, with side and height added | P2, P4, N4, phase |
-| Rally ends | every rally | `L` on the labelling page: click the landing point on the video frame, in or out, or unseen (built Dec 9) | D2, points per zone; the landing rule's margins (REVIEW.md) |
+| Rally ends | every rally | `L` on the labelling page: click the landing point on the video frame, in or out, or unseen (built Dec 9) | D2, points per zone; the landing rule's margins (docs/history/REVIEW.md) |
 | Rotations | 20 transitions | mark the time | D3 |
 | Keypoints of the near pair | 40 frames: ankles, knees, hips, wrists | a click tool like `label-feet` | choosing the pose model, size limit (A2) |
 | Split steps and first steps | about 100 opponent hits per near player | 60 fps frame stepper | N1, N2 (A3) |
@@ -293,7 +299,7 @@ Build, in order:
    - Both near partners wear black shirts and black shorts, the only colours the ids
      used.
    - Fixed the same day by track pieces (step 2): game 1 identity 192/194 (99%), near
-     106/106. Details in docs/REVIEW.md, Player identity.
+     106/106. Details in docs/history/REVIEW.md, Player identity.
 2. **Identity and roster:**
    - Identity of partners in the same kit. Status Dec 10: built.
      - How: tracks are cut where the partners come within 1 m; pieces seen together
@@ -305,7 +311,7 @@ Build, in order:
        89% (it was 46%). Most misses are partners under 0.5 m apart, below what position
        can tell.
      - A direction cue at crossings (motion before and after) was tried Dec 11 and not
-       kept: no gain on either game (REVIEW.md, Player identity).
+       kept: no gain on either game (docs/history/REVIEW.md, Player identity).
      - Not needed so far: finer colour regions, standing height (it did not separate
        game 1's pair: 1.66 against 1.67 m), a re-ID model.
      - The swap edit stays as the safety net, for the cases this misses.
@@ -337,7 +343,7 @@ Build, in order:
      2x the error gave as many tips on shuffled outcomes as on the real ones (3-4 a game).
      At 3x (the default), chance gives about 0.4 a game and no real finding passes.
      One game is not enough evidence for won-vs-lost tips. Pooling games (step 5) is
-     parked since Dec 15, so per game these stay descriptive. See docs/REVIEW.md, Findings.
+     parked since Dec 15, so per game these stay descriptive. See docs/history/REVIEW.md, Findings.
    - Like with like (Dec 12):
      - Recovery is compared within bins of the time available. Partner comparisons are
        made within the same role at the hit.

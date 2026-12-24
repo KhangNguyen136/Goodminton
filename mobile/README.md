@@ -1,6 +1,6 @@
 # mobile
 
-Phone recording app for shuttle-stats (Expo dev build, React Native). Right now it is one screen: a **capture spike**. It applies the capture settings the CV pipeline depends on, records a clip, and reports what the phone actually did. See docs/PLAN.md, "Mobile recording app".
+Phone recording app for shuttle-stats (Expo dev build, React Native). Right now it is one screen: a **capture spike**. It applies the capture settings the CV pipeline depends on, records a clip, and reports what the phone actually did. See docs/history/PLAN.md, "Mobile recording app".
 
 ## What the spike checks
 

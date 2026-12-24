@@ -1,5 +1,5 @@
 /**
- * DRAFT v1 of the JSON sidecar the phone uploads with a recording (docs/PLAN.md, "Mobile
+ * DRAFT v1 of the JSON sidecar the phone uploads with a recording (docs/history/PLAN.md, "Mobile
  * recording app", Upload). This schema is a DRAFT until the backend reads it: expect changes,
  * and bump `version` when they happen.
  */

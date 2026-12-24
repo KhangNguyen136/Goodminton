@@ -1,14 +1,15 @@
 # shuttle-stats
 
-Record a badminton match on a phone and get back the same video with a
-statistics overlay: score, touches per rally, distance moved, estimated shot
-speed, a shuttle trail and a top-down court minimap.
+Badminton match videos in; score, rallies and player statistics out. A long recording is split into games,
+each game gets a report the players can watch and correct on a web page.
 
-- Plan: [docs/PLAN.md](docs/PLAN.md)
+- Plan and current state: [docs/PLAN.md](docs/PLAN.md)
+- Known problems, open decisions and ideas: [docs/BACKLOG.md](docs/BACKLOG.md)
+- Player analysis: [docs/PLAYER_ANALYSIS.md](docs/PLAYER_ANALYSIS.md)
+- How it got here: [docs/history/](docs/history/README.md)
 - Conventions for contributors and coding agents: [AGENTS.md](AGENTS.md) (CLAUDE.md imports it)
 - Computer-vision pipeline: [cv/](cv/) (built first, from the command line)
-- MVP backend and web page: [api/](api/README.md)
-- Open decisions and MVP shortcuts: [docs/REVIEW.md](docs/REVIEW.md)
+- Backend and web pages: [api/](api/README.md)
 - Working on a Mac or a cloud GPU (Colab, Kaggle): [docs/SETUP.md](docs/SETUP.md)
 
 ## Quick start (pipeline)
@@ -37,4 +38,5 @@ uv run uvicorn app:app --port 8000
 ```
 
 Then open http://localhost:8000: upload a video, click the 4 court corners, set when the
-match starts and ends, press Process, and confirm rally winners when it is done.
+match starts and ends, press Process, and confirm rally winners when it is done. The checked result is at
+`/report?match=<id>` (club report) and `/review?match=<id>` (fix a game rally by rally).

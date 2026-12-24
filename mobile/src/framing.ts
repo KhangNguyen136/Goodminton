@@ -30,7 +30,7 @@ export const GHOST_CORNERS_BEHIND: readonly Point[] = [
 
 /**
  * Camera beside the court on the right_doubles side (x > 6.10), level with the net: near
- * baseline on the left of the picture, the net vertical in the middle (see docs/REVIEW.md
+ * baseline on the left of the picture, the net vertical in the middle (see docs/history/REVIEW.md
  * decision 6). Camera 2.5 m high, 8 m from the near sideline, looking at (3.05, 6.7, 0),
  * f 990 px (0.67x on a Pixel 6): the whole court only fits from about that far away.
  */

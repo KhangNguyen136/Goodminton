@@ -1,0 +1,103 @@
+# Backlog
+
+Updated Dec 24, 2026. Open problems, decisions that wait, and ideas for later. When something is done,
+delete it here. Add new shortcuts and open choices here instead of stopping work for them. "History" is
+[history/REVIEW.md](history/REVIEW.md), which has the numbers and what was tried.
+
+What must be done before deploying is in [PLAN.md](PLAN.md).
+
+## Waiting for you
+
+- **Games 2 to 9 of match 8:** somebody has to check their rallies; until then their score and statistics
+  are automatic guesses.
+- **Does the reviewed score replace the automatic one everywhere?** Today the report uses the review and
+  `stats.json` keeps its own, so the two can differ.
+- **Real names** for P1 to P4.
+- **AI review of unsure decisions** (court, game boundaries, serves; Claude sees a few frames): planned
+  Dec 9, not started. Decided: only our own recordings whose players agreed. Plan in
+  [history/PLAN.md](history/PLAN.md).
+
+## Known problems
+
+**Report and review page**
+- Correcting a rally's times or player names marks it as checked, although its winner may still be a guess.
+- A typed comment is lost if the page is closed before Send.
+- Some error messages are still in English on the Vietnamese page.
+- Nothing reads the votes and comments yet (`report_feedback.json`).
+- Far side: positions read about 0.2 m too deep. The receive tip corrects this, the heat map and zones do not.
+- The "stand closer" tip starts at 3.5 m, our own judgement, not a sourced number.
+- Deciding game with a change of ends: the review names teams by their starting side, `cli stats` by the
+  side on screen, so a rerun of `cli stats` would flip corrected winners. No game of match 8 has this.
+- Rerunning `cli stats` usually loses the winners of rallies whose start was set by hand.
+
+**Rallies, hits and score** (frozen; members correct them)
+- Near hits on match 8 are not usable: 2 of 20 name the right player. Nothing built on who hit may be shown:
+  recovery, time to the shuttle, overhead share, attack or defence.
+- Automatic rallies include dead time, about 30% in a hand check of 60 moments. Some rallies are two joined,
+  some are only the shuttle being handed back.
+- Other courts' shuttles are still chosen at times.
+- Games 5 and 9 have too many rallies (56-57): perhaps two games in one, or a warm-up left in.
+
+**Players**
+- Partners in the same kit can swap names mid-game: found in games 5 and 9, near pair. Their per-player
+  numbers are wrong. Games 1 and 3 were checked: 99% and 96% right.
+- Far players from a low corner camera are less exact, and their distance reads too high.
+- Hidden players: gaps up to 1.5 s are filled with a straight line, longer ones mostly stay empty.
+
+**Video and courts**
+- The automatic court finder needs the whole court in view. On corner views the points are clicked by hand.
+- The game split was tuned on one recording.
+- Overlay of a video with a variable frame rate drifts slightly against its sound.
+- On videos rotated by 180 degrees, court and landing clicks land in the wrong corner.
+- Smash speeds have never been compared with a real measurement.
+
+**App**
+- Folders instead of a database, one worker thread, jobs lost on restart, no accounts.
+- ffmpeg here uses x264 (GPL): see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) before a public release.
+
+## Improve later
+
+Most useful first within each group.
+
+**Club pages**
+- A page to read members' votes and comments, and the counts of corrections per kind.
+- Real names, and a player's results across games.
+- Winning and losing shots in the report.
+
+**Player identity**
+- More looks than shirt and shorts: racket hand, shoes, knee braces; or ask the user at unsure moments.
+  First label games 5 and 9 (`cli label-feet`).
+
+**Individual analysis** ([PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md))
+- Count a near hit only if pose shows that player swinging. This would open up recovery, rotation, attack
+  and defence. Overhead strokes: 92 of 100 right so far, on labels made by Claude.
+- Smash: the free arm and the hand's height can be measured; the racket elbow and the elbow angle cannot yet.
+- First step, split step and lunge from pose.
+- Coaching topics still missing: the end of [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md).
+
+**Score, only if work on it restarts**
+- Enter the final score by hand and make the search end there.
+- Which partner stands in front at the serve, as a further sign of who won.
+- A second shuttle pass on an enlarged picture of the far half.
+
+**Video look** (decoration, low priority: little work, little rendering)
+- Brighten our court and darken the rest: one fixed mask, almost free. Floor plus net is the cheap 3D look.
+- A mild highlight on the shuttle; a size check already tells ours from the other courts'.
+
+**Phone app and speed**
+- The recording app needs tests on a real phone ([mobile/README.md](../mobile/README.md)).
+- Processing on a cloud GPU instead of an hour per game on the Mac.
+
+## Tried, do not repeat without a new idea
+
+| Idea | Why not |
+| --- | --- |
+| Finding play from the players' movement and stance (`cli active-play`) | Kept only 48% of real play |
+| Rackets' sound to find hits | 21-28% of hits have a distinct sound; neighbouring courts drown them |
+| Newer shuttle models (TrackNetV4, V5) | Same training data, no released weights or licence |
+| Who hit, from the shuttle's 3D path | One camera is too loose in depth |
+| Linking players across games by clothing colour | Same person and different people look equally far apart |
+| Movement direction where partners cross, to keep their names | Hard links made it much worse, soft ones changed nothing |
+| Won-against-lost comparisons within one game | Too few points: shuffled data gives as many tips |
+| Shuttle tracking at 30 fps | Half the time, but far fewer hits found |
+| Glow, tail or pure white on the shuttle | Ugly, or still easy to miss |

@@ -58,7 +58,7 @@ export interface SetupQuality {
   suggestions: Suggestion[];
 }
 
-/** First estimates from the saved examples (docs/PLAN.md); tune on recorded footage. */
+/** First estimates from the saved examples (docs/history/PLAN.md); tune on recorded footage. */
 export const QUALITY_THRESHOLDS = {
   /** Play area: court grown by these margins (m). */
   playMarginBehindBaseline: 1.0,

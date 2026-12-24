@@ -1,5 +1,7 @@
 # For review
 
+> Archived Dec 24, 2026. Open points now live in [docs/BACKLOG.md](../BACKLOG.md).
+
 Decisions taken to keep moving, and MVP shortcuts worth revisiting. Newest at the
 bottom of each list. Nothing here blocks work; each item says what was chosen and why.
 

@@ -131,7 +131,7 @@ class PlayerParams:
     # Hit anchors (anchor_at_hits). A hit is a fact about a hidden hitter: at that moment the
     # feet stood within racket reach of the shuttle's ground track. anchor_reach_m is the
     # 95th percentile of that distance over hits whose hitter was seen (measured, see
-    # docs/REVIEW.md); anchor_z is the height band the shuttle can be at when hit (feet
+    # docs/history/REVIEW.md); anchor_z is the height band the shuttle can be at when hit (feet
     # to overhead smash); anchor_max_gap_s is the longest gap the anchors may fill, split
     # into pieces of at most fill_max_s. anchor_min_gap_s: shorter gaps keep the straight
     # line. Hide-and-recover on 994 seen hits (club doubles games 1/3/5, examples; Dec 4):

@@ -22,11 +22,11 @@ Things to settle before any public or commercial release. Not needed for develop
       break YouTube's Terms of Service, and most match videos are copyrighted: decide
       whether a public release keeps link input (e.g. only for the user's own uploads)
       or drops it for file upload only.
-- [ ] Re-check the license of every dependency, model and dataset (PLAN.md, Risks).
+- [ ] Re-check the license of every dependency, model and dataset (docs/history/PLAN.md, Risks).
 
 ## Data and privacy
 
 - [ ] BWF tour footage is copyrighted: never in the repo or any public place.
 - [ ] Consent from analysed players; retention and deletion rules for raw video; optional
       blurring outside the tracked court; check Vietnam's personal data rules
-      (PLAN.md, Risks).
+      (docs/history/PLAN.md, Risks).

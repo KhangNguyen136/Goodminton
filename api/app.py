@@ -3,7 +3,7 @@ pipeline as a background job, serve the results, and take rally-winner correctio
 
     cd api; uv run uvicorn app:app --port 8000     # then open http://localhost:8000
 
-MVP shortcuts (see docs/REVIEW.md): local folders instead of S3 and PostgreSQL; one
+MVP shortcuts (see docs/BACKLOG.md): local folders instead of S3 and PostgreSQL; one
 worker thread running the cv CLI as a subprocess instead of Celery/RQ; jobs are lost if
 the server restarts; no accounts. Each match lives in DATA/<id>/, which is also its cv
 run folder (calibration.json, segments.json, stats.json, overlay.mp4, ...).

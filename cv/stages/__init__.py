@@ -1,4 +1,4 @@
-"""Pipeline stages, one module each, in run order (see docs/PLAN.md):
+"""Pipeline stages, one module each, in run order (see docs/history/PLAN.md):
 
     ingest, calibrate, camera_motion, track_players, identify_players,
     track_shuttle, detect_hits, segment_rallies, score, stats, render

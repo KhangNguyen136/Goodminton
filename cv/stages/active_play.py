@@ -20,7 +20,7 @@ FAILED its hand check (stages/play_checks.py, Dec 23: 60 random moments of the o
 games, answered blind by the user): play kept 16 of 33 (48%), dead share 2 of 18 (11%).
 It misses play while the near players stand upright and nearly still, mostly round the
 serve and the first shots. So do not build measures on these spans: they lean towards the
-lively part of rallies. Details in docs/REVIEW.md.
+lively part of rallies. Details in docs/history/REVIEW.md.
 
 Outputs, in the run folder:
     active_play.json       {params, spans: [{segment, start_t, end_t}], play_s,

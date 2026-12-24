@@ -31,7 +31,7 @@ dev = [
 ]
 
 [tool.uv]
-# Not an installable package: modules live directly in cv/ as laid out in docs/PLAN.md.
+# Not an installable package: modules live directly in cv/ as laid out in docs/history/PLAN.md.
 # Run everything from inside cv/ (uv run python -m cli ..., uv run pytest).
 package = false
 
