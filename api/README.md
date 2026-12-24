@@ -85,7 +85,7 @@ Press S the moment the serve is struck and E when the point is over (the shuttle
 the net and drops, or the point is clearly over). Mark every rally with a serve, short ones
 and service faults too; not knocking the shuttle back between points.
 
-Keys: S / E start and end; Space play/pause; Left/Right one frame, with Shift 2 s; `[` `]`
+Keys: S / E start and end; P / N previous and next marked rally; Space play/pause; Left/Right one frame, with Shift 2 s; `[` `]`
 speed (0.5 to 2); Z undo; click a time in the list, then T moves it to now, Del deletes that
 rally, Esc clears the selection. Every change is saved by itself (`PUT
 /api/matches/<id>/rally-marks`) to `rally_marks.json` in the match folder: `source`, `saved`,

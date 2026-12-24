@@ -751,6 +751,7 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Receivers: far pair 3.7 m from the net (15 receives), near pair 2.8 m (11), no overlap.
     Two near receives are left out: the receiver was hidden behind the partner.
   - No clear difference in spacing or line-up between points won and lost (27 points).
+  - The report is for all members of the club (user, Dec 24).
   - A throwaway draft report is in the game folder (`report_draft.html`, git-ignored). Nothing
     is built into the pipeline until the user says the report is useful.
   - Proposed (Dec 23), not yet confirmed by the user: no more automatic rally detection unless asked for.

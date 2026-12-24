@@ -61,6 +61,8 @@
     <div class="row">
       <button id="s"><kbd>S</kbd> serve struck</button>
       <button id="e"><kbd>E</kbd> point over</button>
+      <button id="p"><kbd>P</kbd> back a rally</button>
+      <button id="n"><kbd>N</kbd> next rally</button>
       <span class="muted"><span id="now">0:00</span>, speed <span id="rate">1x</span></span>
       <span style="flex:1"></span>
       <button id="done">Finished: every rally of this game is marked</button>
@@ -75,7 +77,8 @@
     </div>
     <div class="muted" style="margin-top:8px">
       <kbd>Space</kbd> play/pause &nbsp; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp;
-      <kbd>Shift</kbd>+arrows 2 s &nbsp; <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
+      <kbd>Shift</kbd>+arrows 2 s &nbsp; <kbd>P</kbd><kbd>N</kbd> previous/next marked rally &nbsp;
+      <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp;
       <kbd>Z</kbd> undo &nbsp; <kbd>T</kbd> move the selected time to now &nbsp;
       <kbd>Del</kbd> delete the selected rally &nbsp; <kbd>Esc</kbd> clear the selection
     </div>
@@ -294,6 +297,18 @@ function draw() {
 }
 
 function seek(t) { v.currentTime = Math.max(win.start, Math.min(v.duration || 0, t)); }
+// Play a marked rally from just before its serve, with its start selected (T fixes it). Back
+// replays the current rally first when it is more than 2 s in, like a music player.
+const LEAD_S = 1;
+function jump(dir) {
+  if (!loaded) return;
+  const rs = all(), t = v.currentTime + 0.05;
+  const cur = rs.findLastIndex((r) => r.start_t - LEAD_S <= t);
+  const k = dir > 0 ? cur + 1 : cur >= 0 && t > rs[cur].start_t + 2 ? cur : cur - 1;
+  if (!rs[k]) { say(dir > 0 ? "No marked rally after this one." : "No marked rally before this one."); return; }
+  sel = {t: rs[k].start_t, key: "start_t"}; say("");
+  seek(rs[k].start_t - LEAD_S); render(); v.play().catch(() => {});
+}
 function step(dt) { v.pause(); seek(v.currentTime + dt); }
 function setRate(r) { v.defaultPlaybackRate = v.playbackRate = r; $("rate").textContent = `${r}x`; }
 
@@ -311,11 +326,14 @@ document.addEventListener("keydown", (e) => {
   else if (k === "s") start();
   else if (k === "e") end();
   else if (k === "z") back();
+  else if (k === "p") jump(-1);
+  else if (k === "n") jump(1);
   else if (k === "t") move();
   else if (k === "delete" || k === "backspace") remove();
   else if (k === "escape") { sel = null; render(); }
 });
-for (const [key, act] of [["s", start], ["e", end], ["done", finished]])
+for (const [key, act] of [["s", start], ["e", end], ["done", finished],
+                          ["p", () => jump(-1)], ["n", () => jump(1)]])
   $(key).onclick = () => { $(key).blur(); act(); };
 $("bar").onclick = (e) => {
   const r = $("bar").getBoundingClientRect();
