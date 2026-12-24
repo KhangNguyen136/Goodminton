@@ -5,7 +5,8 @@ Git carries the code. These stay out of git and travel in one zip instead:
 - model weights (cv/weights/: TrackNetV3 checkpoints),
 - run results (cv/runs/<video>/): the hand-made files that cannot be regenerated
   (calibration clicks, match window, feet and hit labels) plus the small stage outputs.
-  Debug videos and images are left out by default: any stage rewrites them.
+  Debug videos and images are left out by default: any stage rewrites them,
+- the web app's games (api/data/): results, corrections and pictures, not the videos.
 
     uv run python -m cli assets-pack            # -> shuttle-assets.zip next to the repo
     uv run python -m cli assets-unpack ZIP      # on the other machine, from cv/
@@ -24,6 +25,8 @@ GROUPS: dict[str, tuple[str, tuple[str, ...]]] = {
     "videos": ("samples/bwf", ("*",)),
     "weights": ("cv/weights", ("*",)),
     "runs": ("cv/runs", ("*.json", "*.parquet")),
+    # the web app's recordings and games, with players' pictures; without the videos
+    "games": ("api/data", ("*.json", "*.parquet", "*.png", "*.jpg")),
 }
 RUN_MEDIA = ("*.mp4", "*.png", "*.jpg")  # added to "runs" with media=True
 
@@ -48,7 +51,8 @@ def collect(groups: list[str], media: bool = False) -> list[Path]:
         if not base.is_dir():
             continue
         for pat in patterns:
-            files.update(p.relative_to(REPO) for p in base.rglob(pat) if p.is_file())
+            files.update(p.relative_to(REPO) for p in base.rglob(pat) if p.is_file()
+                         and not any(d.startswith("backup") for d in p.relative_to(base).parts))
     return sorted(files)
 
 

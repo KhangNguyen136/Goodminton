@@ -18,7 +18,7 @@ Advice is held to a stricter standard than statistics: a tip needs a measure we 
 
 | Step | State |
 | --- | --- |
-| Long video -> games -> score, rallies, positions | Works on this Mac, about an hour of CPU per game |
+| Long video -> games -> score, rallies, positions | Works; about an hour per game on an M1 Mac |
 | Review page: check a game rally by rally, fix it with one tap | Works |
 | Club report: score, rallies, heat map, one tip per player, Vietnamese and English | Works |
 | **Members can open it on their phones** | **Next: not deployed, it opens on this computer only** |
@@ -33,7 +33,7 @@ checked by a person (21-16); games 2 to 9 rest on the automatic result.
 Members open a link on their phone, watch rallies, read their report, and send corrections.
 
 **What goes online.** Only the club's site (`api/club_site.py`): the games, the report and the review page. The video stays on YouTube (unlisted) and is
-embedded. All heavy processing stays on this Mac, so the server needs no GPU and no video files.
+embedded. All heavy processing runs on the user's own PC, so the server needs no GPU and no video files.
 
 - Per game the pages read `review_draft.json`, `review_positions.json`, `review_tracks.json`,
   `roster.json`, `roster.png`, `source.json`, `meta.json` and `edits.json`, plus the recording's
@@ -41,19 +41,13 @@ embedded. All heavy processing stays on this Mac, so the server needs no GPU and
 - **Guests** (anyone with the link) read the reports, vote on tips and send comments, also about one
   rally. **Members** (one shared code) correct games and send YouTube links to be analysed.
 - A new video comes in as a YouTube link only: the pages play the video from YouTube, so a local file must
-  go there first anyway. The link waits in `requests.json` until somebody runs the analysis on the Mac.
+  go there first anyway. The link waits in `requests.json` until somebody runs the analysis on the PC.
 - Members' input is written to `edits.json` (corrections) and `report_feedback.json` (votes, comments).
 
-**Changed Dec 24: the Mac cannot be part of the system.** The user decided that everything runs on servers,
-the analysis too. What this section says about the Mac, and the deploy steps typed on it, hold only until
-that is built. Proposed, waiting for the user's go:
-
-- The club site on a small server that is always on, deployed from GitHub instead of from the Mac.
-- The analysis on a rented GPU, paid by the second (Modal; about 0.54 dollars an hour, prices to confirm on its
-  own page). On the Mac (M1) it took about 6.3 s per second of video. The time on a GPU is not measured yet.
-- The owner's pages (`app.py`: court, players, start and end) online behind an owner sign-in.
-- YouTube refuses many downloads from servers, so members probably have to upload the video file itself
-  for the analysis. Test this first.
+**Changed Dec 24: this Mac is not part of the system.** The analysis and the owner's pages run on the user's own
+PC, in Docker: [deploy/pc/README.md](../deploy/pc/README.md). The club's site runs on the small server. Where
+the backlog says "the Mac", read "the PC". YouTube refuses
+many downloads from servers; from a home connection it is less likely.
 
 **Must be true before the link is shared:**
 
@@ -61,7 +55,7 @@ that is built. Proposed, waiting for the user's go:
       Render, about 7. Steps, sync and backup: [deploy/README.md](../deploy/README.md).
 - [x] Guests cannot change a result, and the owner's tools (upload, process, delete) are not on the site:
       it is a separate app with its own short list of routes, checked by a test.
-- [ ] Corrections and feedback are backed up and come back to the Mac, and new games go up without
+- [ ] Corrections and feedback are backed up and come back to the PC, and new games go up without
       overwriting them: `deploy/sync.py` works against the built image on this Mac (push, use, restart, pull), not
       yet on a real host.
 - [ ] A game without a YouTube copy shows no broken video: the local file is not on the server.

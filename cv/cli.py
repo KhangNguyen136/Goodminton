@@ -1610,7 +1610,7 @@ def doctor() -> None:
 @app.command("assets-pack")
 def assets_pack(
     out: Annotated[Path, typer.Option(help="Zip to write")] = Path("../../shuttle-assets.zip"),
-    only: Annotated[list[str] | None, typer.Option(help="videos, weights, runs (default: all)")] = None,
+    only: Annotated[list[str] | None, typer.Option(help="videos, weights, runs, games (default: all)")] = None,
     media: Annotated[bool, typer.Option(help="Also pack debug videos and images from runs/")] = False,
 ) -> None:
     """Zip the git-ignored files (videos, weights, run results) to move to a Mac or the cloud."""

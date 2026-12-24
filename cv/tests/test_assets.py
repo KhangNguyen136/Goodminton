@@ -59,3 +59,13 @@ def test_unpack_rejects_paths_outside_repo(fake_repo, tmp_path_factory):
 def test_unknown_group(fake_repo):
     with pytest.raises(ValueError):
         assets.collect(["nope"])
+
+
+def test_games_travel_without_videos_and_old_copies(fake_repo):
+    for name in ("games/1/edits.json", "games/1/roster.png", "games/1/video.mp4",
+                 "games/1/backup_dec9/stats.json"):
+        p = fake_repo / "api/data/abc" / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"x")
+    assert [p.as_posix() for p in assets.collect(["games"])] == [
+        "api/data/abc/games/1/edits.json", "api/data/abc/games/1/roster.png"]

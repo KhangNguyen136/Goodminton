@@ -1,9 +1,9 @@
-"""Moves data between this Mac and the deployed site. Standard library and the fly CLI only.
+"""Moves data between your PC and the deployed site. Standard library and the fly CLI only.
 
     python3 deploy/sync.py push RECORDING_ID ... [--games 1 3] [--dry-run]
     python3 deploy/sync.py pull
 
-push sends the files the Mac makes. It never deletes, and never touches what members write on
+push sends the files the analysis makes. It never deletes, and never touches what members write on
 the site: corrections (edits.json, sent only if the site has none), feedback and requests.
 pull backs those up to deploy/backups/ and copies them into api/data.
 
@@ -116,7 +116,7 @@ def server_collect(data: Path, tar: Path) -> None:
     bundle([(p.relative_to(data).as_posix(), p) for p in found], tar)
 
 
-# -- on the Mac ---------------------------------------------------------------------------
+# -- on the PC  ---------------------------------------------------------------------------
 
 
 def missing_on_server(local: bytes, server: bytes) -> int:

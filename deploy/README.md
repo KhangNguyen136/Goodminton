@@ -1,30 +1,33 @@
 # The club site on Fly.io (Singapore)
 
-The public pages only (`api/club_site.py`). Videos stay on YouTube; analysis stays on this Mac.
-All commands run from the repo root.
+The public pages only (`api/club_site.py`). Videos stay on YouTube; the analysis runs on your own PC
+([pc/README.md](pc/README.md)). All commands run on that PC, from the repo root (Windows: PowerShell).
 
 ## Before the first time
 
 - Finish the checklist in docs/PLAN.md, "Next: deploy for the club" (players agreed, YouTube titles).
-- This is a work computer? Check that company rules allow the fly CLI and a personal project.
+- Use your own computer, not a work computer.
 
 ## First time
 
 1. Create an account at https://fly.io and add a card (without one, machines stop after 5 minutes).
-2. `brew install flyctl`, then `fly auth login`.
+2. Install the `fly` command (https://fly.io/docs/flyctl/install/) and Python 3, then `fly auth login`.
 3. In `deploy/fly.toml` set `app` to a unique name. Then, with the same name:
 
        fly apps create NAME
        fly volumes create club_data -a NAME --region sin --size 1 --snapshot-retention 14
 
    Fly warns that one volume is not redundant. That is expected: answer yes.
-4. Secrets. They go to Fly only, never into a file in the repo. Choose a member code of at
-   least 10 characters:
+4. Secrets. They go to Fly only, never into a file in the repo. First make a random secret:
 
-       read -s "CODE?Member code: "
-       printf 'SITE_MEMBER_CODE=%s\nSITE_SECRET=%s\n' "$CODE" "$(openssl rand -hex 32)" |
-         fly secrets import -c deploy/fly.toml
-       unset CODE
+       python3 -c "import secrets; print(secrets.token_hex(32))"
+
+   Then run the next command, type the two lines below it with your own values, and end with Ctrl+D (Windows:
+   Ctrl+Z, then Enter). The member code needs at least 10 characters.
+
+       fly secrets import -c deploy/fly.toml
+       SITE_MEMBER_CODE=your member code
+       SITE_SECRET=the random secret
 
 5. Deploy (one machine):
 
@@ -46,7 +49,8 @@ All commands run from the repo root.
 - New code: `fly deploy . -c deploy/fly.toml --ha=false`.
 - New or re-processed games: `pull` first, then `push RECORDING_ID`.
 - After the first push of a game, correct it **on the site**. `push` never changes the site's
-  corrections, so corrections made later on the Mac stay on the Mac.
+  corrections, so corrections made later on the PC stay on the PC.
+- On Windows the command is `python`, not `python3`.
 - New member code: repeat step 4. Everyone has to sign in again.
 - Logs: `fly logs -c deploy/fly.toml`.
 
@@ -56,7 +60,7 @@ All commands run from the repo root.
 
 It saves a dated copy in `deploy/backups/` (not in git), then updates `api/data`. If a local file
 has entries the site does not (for example after someone pressed Undo on a correction that came
-from the Mac), it keeps yours and saves the site's next to it as `*.server.json`. To accept the
+from the PC), it keeps yours and saves the site's next to it as `*.server.json`. To accept the
 site's: `mv edits.server.json edits.json` in that game folder.
 
 ## Backup

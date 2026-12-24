@@ -11,6 +11,8 @@ private zip:
 
 RF-DETR weights need no copying: they download on first use to `~/.roboflow/models`.
 
+The simplest way to run everything on a PC is Docker: [deploy/pc/README.md](../deploy/pc/README.md).
+
 ## Move the files
 
 On the machine that has them (from `cv/`):
@@ -18,6 +20,7 @@ On the machine that has them (from `cv/`):
 ```
 uv run python -m cli assets-pack                  # -> ../../shuttle-assets.zip (next to the repo)
 uv run python -m cli assets-pack --only runs      # just the results and labels (small)
+uv run python -m cli assets-pack --only weights --only games   # the web app's games, no videos (0.5 GB)
 uv run python -m cli assets-pack --media          # also debug videos and images from runs/
 ```
 

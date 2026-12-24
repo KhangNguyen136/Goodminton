@@ -10,3 +10,12 @@
 !cv/edits.py
 !cv/review.py
 !cv/report.py
+# For deploy/pc/Dockerfile (the analysis on your own PC): code only
+!cv/pyproject.toml
+!cv/uv.lock
+!cv/*.py
+!cv/stages/*.py
+!cv/third_party/*.py
+!cv/third_party/tracknetv3/*.py
+!cv/assets/fonts/*
+!cv/third_party/tracknetv3/LICENSE

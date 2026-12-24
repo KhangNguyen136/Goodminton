@@ -21,6 +21,7 @@ api/              MVP backend (FastAPI, thread worker) + plain web pages (review
   app.py          the owner's tool: no login, never reachable from outside
   club_site.py    the public site: an allow-list of routes, guests and members
 deploy/           the public site on a host: image, settings, sync.py (push games, pull corrections)
+  pc/             the analysis and app.py in Docker, on the user's own PC
 worker/           GPU worker wrapping cv/ (later)
 web/              Next.js review app (later)
 mobile/           React Native (Expo) recording app: capture-settings spike so far
