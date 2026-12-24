@@ -83,3 +83,17 @@ def test_player_picture(client, tmp_path):
     img = cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
     assert r.headers["content-type"] == "image/jpeg" and img.shape[:2] == (72, 55)
     assert client.get(url.replace("P1", "P9")).status_code == 404
+
+
+def test_the_games_of_the_recording_with_their_scores(client, tmp_path):
+    rd = tmp_path / "abc123"
+    for n in (1, 2, 3):  # game 3 is left out by the user, game 4 has no review data
+        (rd / "games" / str(n)).mkdir(exist_ok=True)
+        (rd / "games" / str(n) / "review_draft.json").write_text(json.dumps(DRAFT))
+    (rd / "games" / "1" / "meta.json").write_text(json.dumps({"kind": "game", "n": 1}))
+    (rd / "recording.json").write_text(json.dumps(
+        {"games": [{"n": n, "include": n != 3} for n in (2, 1, 3, 4)], "matches": []}))
+    v = client.post(URL, json={"kind": "rally_winner", "rally": "5.00", "winner": "far"}).json()
+    assert v["games"] == [
+        {"id": "abc123.g1", "n": 1, "score": {"near": 0, "far": 1}, "checked": True},
+        {"id": "abc123.g2", "n": 2, "score": {"near": 0, "far": 0}, "checked": False}]

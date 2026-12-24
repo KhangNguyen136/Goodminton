@@ -32,7 +32,7 @@ def test_404_before_data_then_round_trip(client, tmp_path):
     assert client.get(URL).json() == missing  # no positions yet
     (d / "review_positions.json").write_text(json.dumps(POSITIONS))
     v = client.get(URL).json()
-    assert v["title"] == "Game 1" and v["youtube"] is None
+    assert v["title"] == "Game 1" and v["youtube"] is None and v["games"] == []
     assert v["stats"]["P1"]["seen"] == 1.0 and v["lengths"]["count"] == 1
     client.post(URL.replace("report", "review"),
                 json={"kind": "rally_winner", "rally": "5.00", "winner": "near"})

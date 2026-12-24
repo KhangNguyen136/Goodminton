@@ -896,7 +896,22 @@ def _draft(d: Path) -> dict:
 def _review_view(d: Path, draft: dict) -> dict:
     meta = _read_json(d / "meta.json") or {}
     title = f"Game {meta['n']}" if meta.get("kind") == "game" else meta.get("filename", d.name)
-    return {**review.view(draft, edits.load(d), title), "youtube": _youtube_id(d)}
+    return {**review.view(draft, edits.load(d), title), "youtube": _youtube_id(d),
+            "games": _sibling_games(d) if meta.get("kind") == "game" else []}
+
+
+def _sibling_games(d: Path) -> list[dict]:
+    """The games of the same recording that can be opened, in order, with their score now."""
+    rid, out = d.parent.parent.name, []
+    for g in sorted(_rec(d.parent.parent)["games"], key=lambda g: g["n"]):
+        gd = d.parent / str(g["n"])
+        draft = _read_json(gd / "review_draft.json")
+        if draft is None or not g["include"] and gd != d:
+            continue
+        v = review.view(draft, edits.load(gd), "")
+        out.append({"id": f"{rid}.g{g['n']}", "n": g["n"], "score": v["score"],
+                    "checked": v["progress"]["checked"] == v["progress"]["total"]})
+    return out
 
 
 def _youtube_id(d: Path) -> str | None:
@@ -1003,7 +1018,7 @@ def report_view(match_id: str) -> dict:
     d = folder(match_id)
     draft, positions = _report_data(d)
     view = _review_view(d, draft)
-    return {**report.report(view, positions), "youtube": view["youtube"]}
+    return {**report.report(view, positions), "youtube": view["youtube"], "games": view["games"]}
 
 
 @app.post("/api/matches/{match_id}/report/feedback")

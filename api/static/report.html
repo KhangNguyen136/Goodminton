@@ -17,6 +17,12 @@
            display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
   .grow { flex: 1; }
+  #games { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; background: var(--card);
+           border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+  #games a { flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px;
+             text-align: center; text-decoration: none; color: var(--ink); font-size: 13px; line-height: 17px; }
+  #games a b { display: block; font-size: 14px; }
+  #games a[aria-current] { background: #e8f2ec; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   a { color: var(--accent); }
   header a, a.tap { display: inline-block; padding: 8px 0; }
   main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 10px;
@@ -68,7 +74,10 @@
   .shape { height: 16px; }
   .shape span { min-width: 0; }
   #players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-  @media (min-width: 700px) { #players { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  #who { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 10px; }
+  #who button { padding: 4px; font-weight: 600; }
+  @media (max-width: 699px) { #players .card:not(.shown) { display: none; } }  /* one player at a time */
+  @media (min-width: 700px) { #who, #whohint { display: none; } #players { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .who { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; }
   .who .pic { margin: 0; flex: none; }
   .tip { background: #e8f2ec; border-radius: 6px; padding: 10px; }
@@ -78,6 +87,7 @@
           margin-top: 8px; }
   .nums b { display: block; font-size: 17px; }
   .center { text-align: center; }
+  summary { cursor: pointer; min-height: 32px; line-height: 32px; color: var(--accent); }
   ul { margin: 6px 0; padding-left: 20px; }
   textarea { font: inherit; font-size: 16px; width: 100%; min-height: 80px; border: 1px solid var(--line);
              border-radius: 6px; padding: 6px 8px; resize: vertical; }
@@ -88,8 +98,8 @@
   <h1 id="title"></h1>
   <span class="grow"></span>
   <span id="lang"><button type="button" data-lang="en">EN</button><button type="button" data-lang="vi">VI</button></span>
-  <a id="checklink" data-t="checkLink" hidden></a>
 </header>
+<nav id="games" hidden></nav>
 <main>
   <p id="fail" class="card" hidden></p>
 </main>
@@ -104,8 +114,9 @@
     <div id="stage"><div id="yt"></div></div>
     <div class="row"><button type="button" id="prev"></button><p id="now" role="status"></p>
       <button type="button" id="next"></button></div>
-    <p id="unsure" class="warn" data-t="unsure" hidden></p>
-    <a class="tap muted" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube"></a>
+    <p id="unsure" class="muted" data-t="unsure" hidden></p>
+    <a class="tap" id="fixlink" data-t="fixRally"></a>
+    <a class="tap" id="ytlink" target="_blank" rel="noopener" data-t="onYouTube" hidden></a>
   </section>
   <section class="card">
     <h2 data-t="how"></h2>
@@ -117,9 +128,12 @@
   <section class="card">
     <h2 data-t="lengths"></h2>
     <div id="lengths"></div>
+    <details><summary data-t="moreLengths"></summary><div id="bins"></div></details>
   </section>
   <section>
     <h2 data-t="players"></h2>
+    <p id="whohint" class="muted" data-t="whoHint"></p>
+    <div id="who"></div>
     <div id="players"></div>
   </section>
   <section class="card" id="shapecard">
@@ -127,23 +141,22 @@
     <div id="shapes"></div>
     <p class="muted" data-t="shapeHint"></p>
   </section>
-  <section class="card">
-    <h2 data-t="cannot"></h2>
+  <details class="card">
+    <summary data-t="cannot"></summary>
     <ul><li data-t="cannotShots"></li><li data-t="cannotWhy"></li><li data-t="cannotHabit"></li></ul>
     <p data-t="estimates"></p>
-  </section>
+  </details>
   <section class="card">
     <h2 data-t="wrongTitle"></h2>
     <p data-t="wrongHint"></p>
     <textarea id="comment" maxlength="500"></textarea>
     <div class="row"><button type="button" id="send" data-t="send"></button><span id="sent" role="status"></span></div>
-    <a class="tap" id="checklink2" data-t="checkLink"></a>
   </section>
 </template>
 <script>
 const T = {
   en: {
-    pageTitle: "Game report", checkLink: "Check the rallies",
+    pageTitle: "Game report", checkLink: "Check the rallies", game: "Game {n}", gameUnchecked: "Not checked yet",
     result: "Result",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     unchecked: "Only {checked} of {total} rallies are checked, so these numbers can change.",
@@ -154,11 +167,11 @@ const T = {
     bestRun: "Best run: {side} won {points} points in a row, rallies {from}–{to}.",
     serving: "{side} won {won} of {served} points when serving.",
     lengths: "Rally lengths", average: "Average rally: {s} s", longest: "Longest rally: {s} s", watch: "Watch",
-    watchTitle: "Watch the rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
+    watchTitle: "Watch the rallies", fixRally: "Something wrong? Fix this rally", moreLengths: "Short and long rallies", prev: "Back", next: "Next", now: "Rally {n} of {total}",
     unsure: "Nobody has checked this rally yet: its times can be wrong.", onYouTube: "Open on YouTube", outside: "This part of the video is not this game.",
     bin0: "under 5 s", bin1: "5–10 s", bin2: "10–20 s", bin3: "over 20 s",
     won: "{side} won", unknown: "Winner not known",
-    players: "Players", toTry: "One thing to try",
+    players: "Players", whoHint: "Tap your photo.", toTry: "One thing to try",
     noTip: "Nothing clear to suggest from this game.",
     receive_closer: "When you receive serve, you wait about {m} m from the net. Try standing half a step closer. Move up little by little until high serves over your head start to trouble you, then stop there.",
     receive_closer_why: "Closer to the net, you meet low serves earlier and can hit down more often.",
@@ -183,7 +196,7 @@ const T = {
     cannotWhy: "Why points were won or lost.",
     cannotHabit: "Whether something is a habit (this is one game only).",
     estimates: "All numbers are estimates from the video.",
-    wrongTitle: "Is something wrong?", wrongHint: "Tell us here. You can also check the rallies and correct them.",
+    wrongTitle: "Is something wrong?", wrongHint: "Tell us here. To correct a rally, use the link under the video.",
     send: "Send",
     notReady: "This game has no report yet.",
     loadFail: "Cannot load this report: {reason}. Reload to try again.",
@@ -191,7 +204,7 @@ const T = {
     loading: "Loading…",
   },
   vi: {
-    pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu",
+    pageTitle: "Báo cáo ván đấu", checkLink: "Kiểm tra các pha cầu", game: "Ván {n}", gameUnchecked: "Chưa kiểm tra",
     result: "Kết quả",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     unchecked: "Mới kiểm tra {checked}/{total} pha cầu, nên các số liệu này còn có thể thay đổi.",
@@ -203,11 +216,11 @@ const T = {
     serving: "{side} thắng {won}/{served} điểm khi giao cầu.",
     lengths: "Độ dài các pha cầu", average: "Trung bình một pha: {s} giây", longest: "Pha dài nhất: {s} giây",
     watch: "Xem",
-    watchTitle: "Xem lại các pha cầu", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
+    watchTitle: "Xem lại các pha cầu", fixRally: "Có gì sai? Sửa pha này", moreLengths: "Pha ngắn và pha dài", prev: "Trước", next: "Tiếp", now: "Pha {n}/{total}",
     unsure: "Chưa ai kiểm tra pha cầu này, nên thời gian có thể sai.", onYouTube: "Mở trên YouTube", outside: "Đoạn video này không thuộc ván này.",
     bin0: "dưới 5 giây", bin1: "5–10 giây", bin2: "10–20 giây", bin3: "trên 20 giây",
     won: "{side} thắng", unknown: "Chưa rõ bên thắng",
-    players: "Người chơi", toTry: "Một điều nên thử",
+    players: "Người chơi", whoHint: "Bấm vào ảnh của bạn.", toTry: "Một điều nên thử",
     noTip: "Ván này chưa thấy điều gì rõ để góp ý.",
     receive_closer: "Khi đỡ giao cầu, bạn đứng cách lưới khoảng {m} m. Hãy thử đứng gần lưới hơn nửa bước. Tiến lên từng chút cho tới khi bắt đầu khó đỡ quả giao cao qua đầu thì dừng ở đó.",
     receive_closer_why: "Đứng gần lưới hơn, bạn chạm quả giao thấp sớm hơn và có nhiều cơ hội đánh cắm xuống hơn.",
@@ -232,7 +245,7 @@ const T = {
     cannotWhy: "Vì sao thắng hoặc thua điểm.",
     cannotHabit: "Điều gì đó có phải là thói quen hay không (đây mới chỉ là một ván).",
     estimates: "Mọi con số đều là ước tính từ video.",
-    wrongTitle: "Có gì chưa đúng?", wrongHint: "Bạn cho chúng mình biết ở đây. Bạn cũng có thể kiểm tra và sửa các pha cầu.",
+    wrongTitle: "Có gì chưa đúng?", wrongHint: "Bạn cho chúng mình biết ở đây. Muốn sửa một pha cầu, bấm dòng chữ ngay dưới video.",
     send: "Gửi",
     notReady: "Ván này chưa có báo cáo.",
     loadFail: "Không tải được báo cáo: {reason}. Tải lại trang để thử lại.",
@@ -248,10 +261,12 @@ const store = {  // localStorage can be blocked (private windows)
 };
 const id = new URLSearchParams(location.search).get("match");
 const api = `/api/matches/${encodeURIComponent(id)}`;
+const reviewUrl = `/review?match=${encodeURIComponent(id)}`;
 
 let lang = store.get("lang") || (navigator.language.toLowerCase().startsWith("vi") ? "vi" : "en");
 let data = null;
 let failure = ["loading"];  // [text key, values] shown instead of the report
+let chosen = null;          // the player whose card a phone shows
 let picked = null;          // rally index shown on the score chart
 const photos = {};          // player id -> picture, once it has loaded
 const votes = {};           // player id -> {saving} | {saved} | {reason}
@@ -284,6 +299,20 @@ const swatch = (cls, text) => h("span", {}, h("i", {className: cls}), text);
 
 // ---------------------------------------------------------------- sections
 
+// every game of the recording with its score; "?" while nobody has checked all its rallies
+function renderGames(games) {
+  const box = $("games"), x = box.scrollLeft, first = !box.children.length;
+  box.hidden = games.length < 2;
+  box.replaceChildren(...games.map((g) => {
+    const a = h("a", {href: `?match=${encodeURIComponent(g.id)}`, title: g.checked ? "" : t_("gameUnchecked")},
+      h("b", {textContent: t_("game", {n: g.n})}), `${g.score.near}–${g.score.far}${g.checked ? "" : " ?"}`);
+    if (g.id === id) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+  const on = box.querySelector("[aria-current]");
+  box.scrollLeft = first && on ? on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2 : x;
+}
+
 function renderResult() {
   const pair = (side) => h("div", {className: "pair"},
     h("div", {className: "muted", textContent: sideKind(side)}),
@@ -294,8 +323,8 @@ function renderResult() {
   const p = data.progress;
   $("warnings").replaceChildren(...[
     p.checked < p.total ? h("p", {className: "warn"}, `${t_("unchecked", p)} `,
-      h("a", {href: $("checklink").href, textContent: t_("checkLink")})) : null,
-    data.score_state !== "finished" ? h("p", {className: "warn", textContent: t_("notFinal")}) : null,
+      h("a", {href: reviewUrl, textContent: t_("checkLink")})) : null,
+    data.score_state !== "finished" && p.checked === p.total ? h("p", {className: "warn", textContent: t_("notFinal")}) : null,
   ].filter(Boolean));
 }
 
@@ -314,7 +343,10 @@ function renderWatch() {
   $("watchcard").hidden = !data.youtube || !r;
   if ($("watchcard").hidden) return;
   $("prev").textContent = `◀ ${t_("prev")}`; $("prev").disabled = rallyNow === 0;
-  $("next").textContent = `${t_("next")} ▶`; $("next").disabled = rallyNow === rs.length - 1;
+  const more = rallyNow < rs.length - 1 ? null : nextGame();  // after the last rally: the next game
+  $("next").textContent = `${more ? t_("game", {n: more.n}) : t_("next")} ▶`;
+  $("next").disabled = rallyNow === rs.length - 1 && !more;
+  $("fixlink").href = `${reviewUrl}&rally=${encodeURIComponent(r.key)}`;
   const score = over ? r.score : rs[rallyNow - 1]?.score ?? {near: 0, far: 0};
   $("now").replaceChildren(...(outside ? [t_("outside")]
     : [h("b", {textContent: `${score.near} – ${score.far}`}), t_("now", {n: r.n, total: rs.length})]));
@@ -344,6 +376,7 @@ function follow() {
   rallyNow = i; outside = out; over = ended;
   renderWatch();
 }
+const nextGame = () => data.games[data.games.findIndex((g) => g.id === id) + 1];
 function watch(i) {
   rallyNow = i; outside = over = false; jumpBy = performance.now() + 5000; stopAt = to(data.rallies[i]);
   renderWatch();
@@ -358,7 +391,10 @@ const watchButton = (n) => {
 function startPlayer() {
   if ($("watchcard").hidden) return;
   $("prev").onclick = () => watch(rallyNow - 1);
-  $("next").onclick = () => watch(rallyNow + 1);
+  $("next").onclick = () => {
+    if (rallyNow < data.rallies.length - 1) watch(rallyNow + 1);
+    else location.href = `?match=${encodeURIComponent(nextGame().id)}`;
+  };
   window.onYouTubeIframeAPIReady = () => {
     stopAt ??= to(data.rallies[0]);
     const player = new YT.Player("yt", {videoId: data.youtube,
@@ -366,7 +402,7 @@ function startPlayer() {
       events: {onReady: () => { yt = player; if (asked) watch(rallyNow); setInterval(follow, 250); }}});
   };
   document.head.append(h("script", {src: "https://www.youtube.com/iframe_api",
-    onerror: () => { $("stage").hidden = true; }}));  // the link to YouTube stays
+    onerror: () => { $("stage").hidden = true; $("ytlink").hidden = false; }}));  // the link to YouTube stays
 }
 
 // Score of both sides after each rally; a finger or the mouse reads one rally.
@@ -469,7 +505,8 @@ function renderLengths() {
       total(b) ? bar : h("span", {className: "muted", textContent: "0"}));
   });
   $("lengths").replaceChildren(
-    h("p", {textContent: t_("average", {s: num(l.average_s)})}), ...(longest ? [longest] : []), ...bins,
+    h("p", {textContent: t_("average", {s: num(l.average_s)})}), ...(longest ? [longest] : []));
+  $("bins").replaceChildren(...bins,
     h("div", {className: "legend"},
       ...["near", "far"].map((side) => swatch(side, t_("won", {side: sideLabel(side)}))),
       l.bins.some((b) => b.unknown) ? swatch("unknown", t_("unknown")) : ""));
@@ -521,9 +558,12 @@ function renderTip(p, tip) {
 function renderPlayers() {
   const max = Math.max(0.01, ...Object.values(data.stats).flatMap((x) => x.heat ? x.heat.flat() : []));
   const order = [...playersOf("near"), ...playersOf("far")];
+  chosen ??= order[0]?.id;
+  $("who").replaceChildren(...order.map((p) => h("button", {type: "button", className: p.id === chosen ? "sel" : "",
+    ariaPressed: String(p.id === chosen), onclick: () => { chosen = p.id; renderPlayers(); }}, picture(p), label(p))));
   $("players").replaceChildren(...order.map((p) => {
     const x = data.stats[p.id] || {};
-    const card = h("div", {className: "card"},
+    const card = h("div", {className: `card${p.id === chosen ? " shown" : ""}`},
       h("div", {className: "who"}, picture(p), h("div", {},
         h("h3", {}, dot(p), label(p)), h("div", {className: "muted", textContent: sideKind(p.side)}))),
       x.heat && playersOf(p.side).length > 1 ? renderTip(p, x.tip) : null);  // tips are for pairs
@@ -607,6 +647,7 @@ function render() {
   $("fail").hidden = !failure;
   if (failure) $("fail").textContent = t_(...failure);
   if (!data) return;
+  renderGames(data.games);
   renderResult();
   renderWatch();
   renderChart();
@@ -621,10 +662,6 @@ for (const b of $("lang").children)
   b.onclick = () => { lang = b.dataset.lang; store.set("lang", lang); render(); };
 
 (async () => {
-  if (id) {
-    $("checklink").href = `/review?match=${encodeURIComponent(id)}`;
-    $("checklink").hidden = false;
-  }
   if (!id) failure = ["noId"];
   render();
   if (!id) return;
@@ -639,7 +676,6 @@ for (const b of $("lang").children)
   }
   failure = null;
   document.querySelector("main").append($("report").content);
-  $("checklink2").href = $("checklink").href;
   $("comment").oninput = () => { sent = {}; renderSent(); };
   $("send").onclick = () => {
     const text = $("comment").value.trim();

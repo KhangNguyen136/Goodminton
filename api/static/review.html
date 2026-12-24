@@ -11,6 +11,12 @@
   [hidden] { display: none !important; }
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
          background: var(--bg); color: var(--ink); -webkit-text-size-adjust: 100%; }
+  #games { display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; background: var(--card);
+           border-bottom: 1px solid var(--line); scrollbar-width: thin; }
+  #games a { flex: none; min-height: 44px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 6px;
+             text-align: center; text-decoration: none; color: var(--ink); font-size: 13px; line-height: 17px; }
+  #games a b { display: block; font-size: 14px; }
+  #games a[aria-current] { background: #e8f2ec; border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
   header { padding: 10px 20px; background: var(--card); border-bottom: 1px solid var(--line);
            display: flex; gap: 8px 14px; align-items: center; flex-wrap: wrap; }
   header h1 { font-size: 17px; margin: 0; }
@@ -133,6 +139,7 @@
   <span id="lang"><button data-lang="en">EN</button><button data-lang="vi">VI</button></span>
   <a id="backlink" class="muted" href="/" data-t="backLink"></a>
 </header>
+<nav id="games" hidden></nav>
 <div id="alert" role="alert" hidden></div>
 <p id="fail" class="card" style="margin:16px" hidden></p>
 <main id="main" hidden>
@@ -227,7 +234,7 @@ const T = {
     progress: "{checked} of {total} watched",
     refused: {"someone else has corrected this game since": "someone else has corrected this game since. Reload the page"},
     saving: "Saving…", saved: "Saved.", notSaved: "NOT saved: {reason}",
-    backLink: "Back to the match",
+    backLink: "Back to the report", game: "Game {n}", gameUnchecked: "Not checked yet",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
     notFinished: "Not finished yet: a rally may be missing or have the wrong winner.",
     overEarly: "With these winners the game would have ended at rally {n}: some rallies may not be points.",
@@ -285,7 +292,7 @@ const T = {
       "a rally is at most 300 s long": "một pha cầu dài tối đa 300 giây",
       "someone else has corrected this game since": "có người khác vừa sửa ván này. Bạn tải lại trang nhé"},
     saving: "Đang lưu…", saved: "Đã lưu.", notSaved: "CHƯA lưu được: {reason}",
-    backLink: "Về trang trận đấu",
+    backLink: "Về báo cáo", game: "Ván {n}", gameUnchecked: "Chưa kiểm tra",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
     notFinished: "Ván chưa kết thúc: có thể thiếu một pha cầu, hoặc có pha ghi sai bên thắng.",
     overEarly: "Theo kết quả này thì ván đã kết thúc ở pha {n}: có thể một số pha không tính điểm.",
@@ -719,6 +726,19 @@ function renderScore(r, k) {
     ? t_("overEarly", {n: over.n}) : t_("notFinished");
 }
 
+// every game of the recording with its score; "?" while nobody has checked all its rallies
+function renderGames(games) {
+  const box = $("games"), x = box.scrollLeft, first = !box.children.length;
+  box.hidden = games.length < 2;
+  box.replaceChildren(...games.map((g) => {
+    const a = h("a", {href: `?match=${encodeURIComponent(g.id)}`, title: g.checked ? "" : t_("gameUnchecked")},
+      h("b", {textContent: t_("game", {n: g.n})}), `${g.score.near}–${g.score.far}${g.checked ? "" : " ?"}`);
+    if (g.id === id) a.setAttribute("aria-current", "page");
+    return a;
+  }));
+  const on = box.querySelector("[aria-current]");
+  box.scrollLeft = first && on ? on.offsetLeft - (box.clientWidth - on.offsetWidth) / 2 : x;
+}
 function renderCard(r) {
   const total = view.rallies.length;
   if (!r) {
@@ -832,6 +852,7 @@ function render() {
   renderSpeed();
   if (!view) return;
   $("main").hidden = false;
+  renderGames(view.games);
   const r = rally(), p = view.progress;
   $("progress").textContent = t_("progress", p);
   $("done").hidden = !(p.total && p.checked === p.total);
@@ -946,7 +967,7 @@ function useFile() {
 }
 
 (async () => {
-  if (id) $("backlink").href = `/#/${/\.g\d+$/.test(id) ? "g" : "old"}/${id}`;
+  if (id) $("backlink").href = `/report?match=${encodeURIComponent(id)}`;
   render();
   if (!id) { failure = ["noId"]; render(); return; }
   const get = async (url) => {
@@ -970,7 +991,8 @@ function useFile() {
     const img = h("img", {alt: "", src: `${api}/players/${p.id}.jpg`, onload: () => { photos[p.id] = img; render(); }});
     img.style.borderColor = p.color;
   }
-  const first = view.rallies.find((r) => !r.checked) || view.rallies[0];
+  const asked = new URLSearchParams(location.search).get("rally");  // from the report
+  const first = view.rallies.find((r) => r.key === asked) || view.rallies.find((r) => !r.checked) || view.rallies[0];
   try {
     if (!view.youtube) throw null;
     await loadYouTube();

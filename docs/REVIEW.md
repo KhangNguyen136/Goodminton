@@ -806,6 +806,10 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   it developed, rally lengths, per player a heat map, distance, speed and one tip, per pair the
   shapes, and what it cannot tell. `cv/report.py` works it out from the review (so a correction
   shows at once) and `review_positions.json` (written by `cli review-draft`). No hit detection.
+  - Simplified (Dec 24, the user found the UI complicated): one bar with every game of the
+    recording and its score ("?" while not all its rallies are checked) on the report and the
+    review page; the report is the page for members, with one "Fix this rally" link that opens the
+    review page at that rally; a phone shows one player's card at a time; details are folded.
   - Tips use positions only. "Receive closer" fires from 3.5 m: our own judgement, not a sourced
     number (5 of match 8's 36 player-games). The far side reads 0.2 m too deep against the feet
     clicked in games 1 and 3 (near side under 0.1 m); that distance is corrected, the heat map and
