@@ -83,6 +83,16 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
      count too, and the output says how many of the right ones they are.
    - *Found in rallies, 70%:* marks in rallies that a proposal matches, whichever partner it names, out of all
      marks in rallies. The same number over all marks, with those between points, is printed for information only.
+   **Test changed with the user on Dec 25, before any marks on the new games existed.** Game 1 is marked (126 strokes)
+   and the finder only works on a player it has learned ([history/REVIEW.md](history/REVIEW.md)), so game 3, with two
+   new near players, is not the test any more and stays unmarked.
+   - *Test games:* game 7 (its P2 is game 1's P1) and game 2 (its P2 is game 1's P2, left-handed); the user confirmed both.
+     Only P2's strokes are marked and scored, about 40 in rallies per game.
+   - *Pass marks:* still 90% and 70%, over both games together.
+   - *Time:* a proposal is compared with the mark minus 0.2 s (reaction time), within 0.3 s.
+   - *Frozen from game 1 before looking at the marks:* one model per person, no size or place, threshold 0.7. Scored once.
+   - Marking: `/label?match=2b2dc186e95f.g7&near&only=P2&from=3660&to=3930` and
+     `/label?match=2b2dc186e95f.g2&near&only=P2&from=570&to=950`.
 4. **If it passes, tips that need hits**, in this order: recovery, rotation, attack and defence; then smash
    technique; then split step and first step, which also need labels at 60 fps. Every tip follows the evidence
    rule in [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md).
