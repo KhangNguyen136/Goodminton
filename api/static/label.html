@@ -44,6 +44,13 @@
   #list .h:hover { background: #f0f2f5; } #list .h.cur { background: #fff4d6; }
   .near { color: var(--near); } .far { color: var(--far); }
   #flash { font-weight: 600; min-width: 220px; }
+  /* near mode (/label?match=ID&near) */
+  [hidden] { display: none !important; }
+  .err { color: #dc2626; font-weight: 700; }
+  #nearButtons img { height: 120px; vertical-align: middle; margin-right: 6px; border-radius: 4px; }
+  #bar .m.p0 { background: var(--near); } #bar .m.p1 { background: var(--far); }
+  #bar .m.pu { background: var(--muted); }
+  .p0 { color: var(--near); } .p1 { color: var(--far); } .pu { color: var(--muted); }
 </style>
 </head>
 <body>
@@ -70,7 +77,26 @@
       <span id="flash"></span>
     </div>
     <div id="bar" title="Click to jump"></div>
-    <div class="muted" style="margin-top:10px">
+    <div class="row" id="nearButtons" hidden>
+      <button id="n1"></button><button id="n2"></button>
+      <button id="nu"><kbd>U</kbd> can't tell who</button>
+      <button id="nb"><kbd>B</kbd> between points</button>
+      <button id="ndone">Finished</button>
+    </div>
+    <div class="muted" id="nearHelp" style="margin-top:10px" hidden>
+      Mark every time a near player's racket touches the shuttle: serves, rally shots, and shuttles
+      knocked back between points (press <kbd>B</kbd> after those). A swing that misses is not a stroke.
+      Far players' strokes are not marked. Press the key when you see the touch; within a quarter of a
+      second is good enough; fix a bad one by clicking it in the list, stepping to the right frame and
+      pressing <kbd>T</kbd>. If you can't tell which partner hit, press <kbd>U</kbd> rather than guessing.
+      What the computer thinks is hidden on purpose.
+      <br><kbd>1</kbd><kbd>2</kbd> that player hit &nbsp; <kbd>U</kbd> a near player hit, can't tell who &nbsp;
+      <kbd>B</kbd> between points (again to unmark) &nbsp; <kbd>Space</kbd> play/pause &nbsp;
+      <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp; <kbd>Shift</kbd>+arrows 0.5 s &nbsp;
+      <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp; <kbd>T</kbd> move the selected mark to now &nbsp;
+      <kbd>Del</kbd> delete it &nbsp; <kbd>Z</kbd> undo &nbsp; <kbd>Esc</kbd> clear the selection
+    </div>
+    <div class="muted" id="help" style="margin-top:10px">
       Mark the moment the racket touches the shuttle (the serve too). Watch slowly, step frames to the contact, then press a key.
       <br><kbd>N</kbd> near player hit &nbsp; <kbd>F</kbd> far player hit &nbsp;
       <kbd>J</kbd> point over, near won &nbsp; <kbd>K</kbd> point over, far won &nbsp;
@@ -94,7 +120,9 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const id = new URLSearchParams(location.search).get("match");
+const params = new URLSearchParams(location.search);
+const id = params.get("match");
+const near = params.has("near");  // near mode: only the near players' strokes (end of the script)
 const v = $("v");
 let marks = [];      // {t, kind: "hit" | "end", player (hit) | winner (end)}
 let undo = [];       // marks in the order they were added
@@ -118,6 +146,7 @@ function rallies() {  // group hits by the "point over" marks
 }
 
 function render() {
+  if (near) return renderNear();
   const dur = (win.end ?? v.duration) - win.start || 1;
   const x = (t) => `${((t - win.start) / dur * 100).toFixed(3)}%`;
   $("bar").innerHTML = marks.map((m) =>
@@ -137,6 +166,9 @@ function render() {
     html += row(m, `<b>point over</b> <span class="muted">(no hits before it)</span>`) + landRow(m);
   $("list").innerHTML = html;
   drawRing();
+  bindRows();
+}
+function bindRows() {
   for (const el of $("list").querySelectorAll(".h")) el.onclick = () => {
     sel = marks[+el.dataset.i]; v.pause(); v.currentTime = sel.t; render();
   };
@@ -208,6 +240,7 @@ function speed(s) {
 document.addEventListener("keydown", (e) => {
   if (e.target.tagName === "INPUT") return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;  // browser shortcuts (Cmd+S, Ctrl+N ...), not labels
+  if (near) return nearKey(e);
   const t = v.currentTime, k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); v.paused ? v.play() : v.pause(); }
   else if (k === "arrowleft") { e.preventDefault(); step(e.shiftKey ? -0.5 : -1 / fps); }
@@ -287,7 +320,249 @@ $("save").onclick = async () => {
   const out = await r.json(); setDirty(false); flash(`saved: ${out.strokes} hits in ${out.rallies} rallies`);
 };
 
-(async () => {
+// ---- Near mode: every stroke of the two near players over one stretch, saved by itself to
+// near_strokes.json. Blind: it asks for nothing the pipeline or earlier labelling found.
+const GOAL = 80, SPEEDS = [0.25, 0.5, 1];
+const api = `/api/matches/${encodeURIComponent(id)}`;
+let players = [];               // the two near players: {id, name}
+let from = 0, to = null;        // the stretch; to is set only while finished
+let stopAt = null, furthest = 0, last = 0, loaded = false;
+let snaps = [];                 // the marks before each change, for Z
+let version = 0, saved = 0, saving = false;
+
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const clock = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+const now = () => Math.round(v.currentTime * 1e4) / 1e4;
+const inRallies = () => marks.filter((m) => !m.between).length;
+const barEnd = () => Math.max(stopAt ?? v.duration ?? 0, furthest, to ?? 0,
+                              ...marks.map((m) => m.t)) || from + 1;
+const who = (m) => players.findIndex((p) => p.id === m.player);  // -1: can't tell
+const cls = (m) => (who(m) < 0 ? "pu" : `p${who(m)}`);
+
+function canMark() {
+  if (!loaded) return false;
+  if (v.error || !v.readyState) { flash("The video is not ready: nothing marked.", "err"); return false; }
+  return true;
+}
+function timeProblem(t, moving) {
+  if (t < from) return `The stretch starts at ${clock(from)}: nothing marked before it.`;
+  if (marks.some((m) => m !== moving && Math.abs(m.t - t) < 0.05)) return "There is already a mark here.";
+  return null;
+}
+// The only way the marks change. Any change takes back "Finished".
+function change(next, picked, text, textCls = "") {
+  snaps.push(marks);
+  marks = next.sort((a, b) => a.t - b.t); sel = picked; to = null;
+  flash(text, textCls); touch();
+}
+function hit(player) {
+  if (!canMark()) return;
+  const m = {t: now(), player, between: false}, why = timeProblem(m.t);
+  if (why) { flash(why, "err"); return; }
+  change([...marks, m], m, `${player ?? "can't tell"} hit at ${fmt(m.t)}`, cls(m));
+}
+function swap(old, m, text) { change(marks.map((x) => (x === old ? m : x)), m, text); }
+function between() {
+  if (!canMark()) return;
+  let m = sel;
+  if (!m) for (const x of marks) if (Math.abs(x.t - now()) <= 0.4 &&
+      (!m || Math.abs(x.t - now()) < Math.abs(m.t - now()))) m = x;
+  if (!m) { flash("No mark near here: mark the hit first (1, 2 or U).", "err"); return; }
+  swap(m, {...m, between: !m.between},
+       `${fmt(m.t)}: ${m.between ? "in a rally" : "between points"}`);
+}
+function moveSel() {
+  if (!canMark()) return;
+  if (!sel) { flash("Click a mark in the list first.", "err"); return; }
+  const t = now(), why = timeProblem(t, sel);
+  if (why) { flash(why, "err"); return; }
+  swap(sel, {...sel, t}, `moved to ${fmt(t)}`);
+}
+function remove() {
+  if (!loaded || !sel) return;
+  change(marks.filter((m) => m !== sel), null, "deleted (Z brings it back)");
+}
+function back() {
+  if (!loaded) return;
+  const was = snaps.pop();
+  if (!was) { flash("Nothing to undo."); return; }
+  marks = was; sel = null; to = null; flash("undone"); touch();
+}
+function finished() {
+  if (!canMark()) return;
+  if (to !== null) { to = null; flash("No longer marked as finished."); touch(); return; }
+  const t = now();
+  if (t <= from) { flash(`The end has to be after the start at ${clock(from)}.`, "err"); return; }
+  if (marks.some((m) => m.t > t)) {
+    flash("There are marks later than this time: go past the last one first.", "err"); return;
+  }
+  to = t; flash("Marked as finished. Thank you."); touch();
+}
+
+function nearKey(e) {
+  const k = e.key.toLowerCase();
+  if ([" ", "arrowleft", "arrowright", "backspace"].includes(k)) e.preventDefault();
+  if (!loaded) return;
+  if (k === "arrowleft") step(e.shiftKey ? -0.5 : -1 / fps);
+  else if (k === "arrowright") step(e.shiftKey ? 0.5 : 1 / fps);
+  else if (e.repeat) return;  // a held key must not mark or delete twice
+  else if (k === " ") v.paused ? v.play() : v.pause();
+  else if (k === "[" || k === "]")
+    speed(SPEEDS[Math.max(0, Math.min(2, SPEEDS.indexOf(v.playbackRate) + (k === "]" ? 1 : -1)))]);
+  else if (k === "1") hit(players[0].id);
+  else if (k === "2") hit(players[1].id);
+  else if (k === "u") hit(null);
+  else if (k === "b") between();
+  else if (k === "t") moveSel();
+  else if (k === "z") back();
+  else if (k === "delete" || k === "backspace") remove();
+  else if (k === "escape") { sel = null; render(); }
+}
+
+function renderNear() {
+  const span = barEnd() - from || 1;
+  $("bar").innerHTML = marks.map((m) =>
+    `<div class="m ${cls(m)}" style="left:${((m.t - from) / span * 100).toFixed(3)}%"></div>`).join("") +
+    `<div class="ph" id="ph"></div>`;
+  $("count").textContent = `${inRallies()} strokes in rallies (goal ${GOAL}), ` +
+    `${marks.length - inRallies()} between points`;
+  const list = $("list");
+  if (!marks.length) { list.textContent = "none yet"; return; }
+  list.innerHTML = marks.map((m) => row(m, `<span><span class="${cls(m)}">${esc(m.player ?? "can't tell")}</span>` +
+    `${m.between ? ' <span class="muted">between points</span>' : ""}</span>`)).join("");
+  bindRows();
+  const cur = list.querySelector(".cur");
+  if (cur && (cur.offsetTop < list.scrollTop ||
+      cur.offsetTop + cur.offsetHeight > list.scrollTop + list.clientHeight))
+    list.scrollTop = cur.offsetTop - list.clientHeight / 2;
+}
+
+function draw() {
+  requestAnimationFrame(draw);
+  const t = v.currentTime;
+  if (t > barEnd()) { furthest = t; render(); }
+  furthest = Math.max(furthest, t);
+  const ph = $("ph");
+  if (ph) ph.style.left = `${Math.max(0, Math.min(100, (t - from) / (barEnd() - from || 1) * 100))}%`;
+  $("now").textContent = fmt(t);
+  const text = to === null ? `Finished: every near stroke from ${clock(from)} to ${clock(t)} is marked`
+    : `Finished to ${clock(to)} (click to take back)`;
+  if ($("ndone").textContent !== text) $("ndone").textContent = text;
+  // stop once at the end of the stretch and of the game; play goes on from there if asked
+  if (!v.paused && stopAt !== null && last < stopAt && t >= stopAt) {
+    v.pause();
+    const n = inRallies();
+    flash(n >= GOAL ? `End of the stretch: ${n} strokes. Press Finished.`
+      : `End of the stretch: only ${n} strokes in rallies. Press Space and go on to ${GOAL}, ` +
+        "then stop between two points and press Finished.");
+  } else if (!v.paused && win.end !== null && last < win.end && t >= win.end) {
+    v.pause(); flash("This is the end of the game.");
+  }
+  last = t;
+}
+
+// Autosave: one request at a time, always the latest state, until the server has it.
+function touch() { version++; render(); save(); }
+async function detail(r) {
+  try {
+    const d = (await r.json()).detail;
+    return typeof d === "string" ? d : JSON.stringify(d) || r.statusText;
+  } catch { return r.statusText; }
+}
+async function save() {
+  if (saving) return;
+  saving = true;
+  const el = $("dirty");
+  while (saved < version) {
+    const sending = version;
+    if (el.className !== "err") el.textContent = "saving...";
+    try {
+      const r = await fetch(`${api}/near-strokes`, {method: "PUT",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({from_t: from, to_t: to, done: to !== null, strokes: marks}),
+        signal: AbortSignal.timeout(15000)});
+      if (!r.ok) throw new Error(await detail(r));
+      saved = sending; el.className = "muted";
+    } catch (e) {
+      el.className = "err"; el.textContent = `NOT saved: ${e.message}, retrying`;
+      await new Promise((ok) => setTimeout(ok, 3000));
+    }
+  }
+  saving = false; el.textContent = "saved";
+}
+
+// One tab per match: a second one would save its older marks over the newer ones.
+function onlyTab() {
+  if (!navigator.locks) return Promise.resolve(true);
+  return new Promise((answer) => navigator.locks.request(`near:${id}`, {ifAvailable: true},
+    (lock) => { answer(!!lock); return lock && new Promise(() => {}); }));  // held until closed
+}
+
+async function nearStart() {
+  document.title = "Mark the near strokes";
+  document.querySelector("h1").textContent = "Mark the near strokes";
+  $("save").hidden = $("help").hidden = true;
+  $("nearHelp").hidden = $("nearButtons").hidden = false;
+  $("list").style.position = "relative";  // so that a row's offsetTop is inside the list
+  v.ontimeupdate = null;
+  window.onbeforeunload = (e) => { if (saved < version) { e.preventDefault(); e.returnValue = ""; } };
+  if (!id) { flash("No match given: open this page as /label?match=<match id>&near.", "err"); return; }
+  if (!await onlyTab()) {
+    flash("This match is already open in another tab: mark there, or close it and reload.", "err");
+    return;
+  }
+  let m, data;
+  try {
+    const get = async (url) => {
+      const r = await fetch(url, {cache: "no-store"});
+      if (!r.ok) throw new Error(await detail(r));
+      return r.json();
+    };
+    [m, data] = await Promise.all([get(api), get(`${api}/near-strokes`)]);
+  } catch (e) { flash(`Cannot load this match: ${e.message}. Reload to try again.`, "err"); return; }
+  $("title").textContent = m.filename;
+  if (m.video && m.video.fps_measured) fps = m.video.fps_measured;
+  if (m.window) win = {start: m.window.start_s || 0, end: m.window.end_s ?? null};
+  const asked = (key) => {
+    const s = params.get(key), x = Number(s);
+    return s && Number.isFinite(x) && x >= 0 ? Math.round(x * 1e4) / 1e4 : null;
+  };
+  players = data.players;
+  marks = data.strokes; to = data.to_t;
+  from = data.from_t ?? asked("from") ?? win.start;
+  stopAt = asked("to") ?? win.end;
+  players.forEach((p, i) => {
+    const b = $(`n${i + 1}`);
+    const img = Object.assign(document.createElement("img"),
+      {src: `${api}/players/${encodeURIComponent(p.id)}.jpg`, alt: ""});
+    img.onerror = () => img.remove();
+    const key = Object.assign(document.createElement("kbd"), {textContent: i + 1});
+    const name = Object.assign(document.createElement("span"), {className: `p${i}`,
+      textContent: ` ${p.name && p.name !== p.id ? `${p.id} ${p.name}` : p.id}`});
+    b.replaceChildren(img, key, name);
+  });
+  for (const [key, act] of [["n1", () => hit(players[0].id)], ["n2", () => hit(players[1].id)],
+                            ["nu", () => hit(null)], ["nb", between], ["ndone", finished]])
+    $(key).onclick = () => { $(key).blur(); act(); };
+  $("bar").onclick = (e) => {
+    const r = $("bar").getBoundingClientRect();
+    v.pause(); v.currentTime = from + (e.clientX - r.left) / r.width * (barEnd() - from);
+  };
+  loaded = true;
+  v.onloadedmetadata = () => {
+    stopAt ??= v.duration;
+    v.currentTime = marks.length ? marks[marks.length - 1].t : from;
+    furthest = last = v.currentTime; render();
+  };
+  v.onerror = () => flash("The browser cannot play this video. Reload to try again.", "err");
+  v.src = `${api}/video`;
+  speed(0.5);
+  $("dirty").textContent = "saved";
+  render(); draw();
+}
+
+if (near) nearStart();
+else (async () => {
   if (!id) { $("title").textContent = "no match given (open this page from the match page)"; return; }
   const m = await (await fetch(`/api/matches/${id}`)).json();
   $("title").textContent = m.filename;

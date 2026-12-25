@@ -64,6 +64,9 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
 1. **Labels.** Let the user mark every near stroke, with which partner hit it, over one continuous stretch of
    game 1 and one of game 3, pauses included. Aim for at least 80 real near strokes per game. The labelling page
    knows only near and far today, so it needs the partner added. The page must not show the pipeline's answer.
+   **Page ready (Dec 25), waiting for the user's marks:** `/label?match=2b2dc186e95f.g1&near&from=10&to=450` and
+   `/label?match=2b2dc186e95f.g3&near&from=1235&to=1686` (both ends lie in a pause; go on past the end if there are
+   fewer than 80 strokes in rallies). Saved to `near_strokes.json`, not `labels.json`: its readers expect both sides.
 2. **Test.** Find near strokes from pose (the racket arm's swing) together with the shuttle passing near that
    hand. Tune on game 1, freeze the numbers, then score game 3 once. Write a new file; `hits.json` stays as is.
 3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player

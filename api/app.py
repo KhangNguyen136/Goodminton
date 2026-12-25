@@ -880,6 +880,81 @@ def save_rally_marks(match_id: str, body: RallyMarksIn) -> dict:
     return {"ok": True}
 
 
+# Near strokes: the user marks every stroke of the two near players of a doubles game, and
+# who of the two hit it, over one stretch: the ground truth for "who hit". Blind like the
+# rally marks, and in its own file: labels.json is read as full near and far hit labels.
+
+
+class NearStrokeIn(BaseModel):
+    t: float  # video time the racket touches the shuttle
+    player: str | None  # a near player's id, or None: can't tell which partner
+    between: bool  # hit between points, e.g. knocking the shuttle back
+
+
+class NearStrokesIn(BaseModel):  # no defaults: a partial body must not wipe the file
+    from_t: float  # start of the stretch
+    to_t: float | None  # its end, set when done
+    done: bool
+    strokes: list[NearStrokeIn]
+
+
+def _near_players(d: Path) -> list[dict]:
+    players = [{"id": p["id"], "name": p.get("name")}
+               for p in (_read_json(d / "roster.json") or {}).get("players", [])
+               if p.get("side") == "near"]
+    if len(players) != 2:
+        raise HTTPException(409, "tag the two near players first (cli tag-players)")
+    return players
+
+
+@app.get("/api/matches/{match_id}/near-strokes")
+def near_strokes(match_id: str) -> dict:
+    d = folder(match_id)
+    out = {"players": _near_players(d), "from_t": None, "to_t": None, "done": False,
+           "strokes": []}
+    p = d / "near_strokes.json"
+    if p.exists():
+        saved = json.loads(p.read_text(encoding="utf-8"))
+        out.update({k: saved[k] for k in ("from_t", "to_t", "done", "strokes")})
+    return out
+
+
+@app.put("/api/matches/{match_id}/near-strokes")
+def save_near_strokes(match_id: str, body: NearStrokesIn) -> dict:
+    """Replace near_strokes.json with the page's whole state, or change nothing (400). done
+    means every near stroke from from_t to to_t is marked, so what is missing there is
+    truly no stroke."""
+    d = folder(match_id)
+    ids = {p["id"] for p in _near_players(d)}
+    times = [body.from_t, *(s.t for s in body.strokes)]
+    if body.to_t is not None:
+        times.append(body.to_t)
+    if not all(math.isfinite(t) and t >= 0 for t in times):
+        raise HTTPException(400, "times are numbers, 0 or more")
+    # rounded before comparing, so that rounding cannot break a rule
+    from_t = round(body.from_t, 4)
+    to_t = None if body.to_t is None else round(body.to_t, 4)
+    strokes = sorted(({"t": round(s.t, 4), "player": s.player, "between": s.between}
+                      for s in body.strokes), key=lambda s: s["t"])
+    if any(s["player"] is not None and s["player"] not in ids for s in strokes):
+        raise HTTPException(400, "the player is one of the two near players, or empty")
+    if any(s["t"] < from_t for s in strokes):
+        raise HTTPException(400, "no stroke before the start of the stretch")
+    if body.done != (to_t is not None):
+        raise HTTPException(400, "a finished stretch has an end, an unfinished one has none")
+    if to_t is not None:
+        if to_t <= from_t:
+            raise HTTPException(400, "the stretch ends after it starts")
+        if any(s["t"] > to_t for s in strokes):
+            raise HTTPException(400, "no stroke after the end of the stretch")
+    with _LABEL_LOCK:
+        _write_atomic(d / "near_strokes.json", json.dumps(
+            {"source": "hand", "saved": time.time(), "done": body.done, "from_t": from_t,
+             "to_t": to_t, "strokes": strokes}, indent=1))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------------------
 # Review: the user checks the automatic result rally by rally. Each correction is one event in
 # edits.json on top of review_draft.json (cli review-draft); the rules are cv/review.py.
 
