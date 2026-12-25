@@ -20,8 +20,6 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 ## Known problems
 
 **Report and review page**
-- Correcting a rally's times or player names marks it as checked, although its winner may still be a guess. The
-  rule is in `cv/review.py` (`_state`), which needs the user's yes to change (found Dec 25, Thread B).
 - Members share one code: a correction does not say who made it, and one bad member cannot be shut out alone.
   Anyone with the code can also undo every correction of a game, one by one (tried Dec 25): the weekly `pull` is
   the way back.

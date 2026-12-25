@@ -72,7 +72,7 @@ def test_winner_last_shot_and_contradiction():
     assert v["rallies"][1]["server"] == "far" and v["fixes"]["winner"] == 1
     v = run(THREE, ev("rally_winner", "10.00", winner="far"),
             ev("rally_winner", "10.00", winner=None))
-    assert v["rallies"][0]["winner_from"] == "next_serve" and v["rallies"][0]["checked"]
+    assert v["rallies"][0]["winner_from"] == "next_serve" and not v["rallies"][0]["checked"]
 
 
 def test_a_last_shot_taken_back_takes_its_winner_back():
@@ -105,8 +105,8 @@ def test_times_add_remove_note_checked():
         ("10.00", 1, 11.0, 16.0), ("30.00", 2, 30.0, 33.0), ("40.00", 3, 40.0, 45.0)]
     assert v["removed"] == [{"key": "20.00", "start_t": 20.0, "end_t": 21.0}]
     assert v["note"] == "windy" and v["rallies"][2]["note"] == "let?"
-    # the added one still needs its winner looked at
-    assert [r["checked"] for r in v["rallies"]] == [True, False, False]
+    # new times and an added rally still need their winner looked at
+    assert [r["checked"] for r in v["rallies"]] == [False, False, False]
     assert v["fixes"] == {"confirmed": 0, "winner": 0, "times": 1, "added": 1, "removed": 1,
                           "swapped": 0}
     gone = run(THREE, ev("rally_add", start_t=30, end_t=33),
@@ -121,8 +121,23 @@ def test_swap_from_a_rally_on():
     v = run(THREE, ev("players_swapped", "20.00", side="near", swapped=True),
             ev("players_swapped", "10.00", side="far", swapped=False))  # changes nothing
     assert [r["swapped"] for r in v["rallies"]] == [[], ["near"], ["near"]]
-    assert [r["checked"] for r in v["rallies"]] == [True, True, False]
+    assert not any(r["checked"] for r in v["rallies"])  # names do not say who won
     assert v["fixes"]["swapped"] == 1
+
+
+def test_only_a_winner_from_the_user_checks_a_rally():
+    def checked(*sent, d=THREE):
+        return run(d, *sent)["rallies"][0]["checked"]
+
+    times = ev("rally_times", "10.00", start_t=11, end_t=16)
+    half = ev("last_shot", "10.00", by="P1", how=None)
+    shot = ev("last_shot", "10.00", by="P1", how="error")
+    agree = ev("rally_checked", "10.00", checked=True, winner="near")
+    assert not checked(times) and not checked(half)
+    assert checked(shot) and not checked(shot, half)
+    assert checked(agree, times) and checked(agree, half) and checked(times, agree)
+    hand = draft([(10, 15), (20, 25)], {10: "f", 20: "n"}, source="hand")
+    assert checked(times, d=hand) and checked(half, d=hand)  # already checked: stays so
 
 
 def test_last_rally_from_the_score_and_game_over():

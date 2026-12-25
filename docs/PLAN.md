@@ -38,7 +38,7 @@ are one thread, because both wait for the same thing: knowing who hit the shuttl
 | Goal served | 2, and the player statistics of 1 | 1 |
 | Works in | `cv/`; in `api/` only the labelling page | `api/`, `deploy/` |
 | First result | A yes or no: can pose tell who hit? | Members open the site on their phones |
-| Needs from the user | Marking who hit on a stretch of games 1 and 3 | Hosting account, players' consent, YouTube title, phone tests |
+| Needs from the user | Marking who hit on a stretch of games 1 and 3 | Hosting account, YouTube title, phone tests (club members' consent: given Dec 25) |
 
 Rules for both:
 
@@ -89,7 +89,7 @@ statistics, and none arrive until it is online.
 
 **Steps**
 
-1. **Go live.** Finish the checklist below. Accounts, consent and phone tests are the user's; code fixes that
+1. **Go live.** Finish the checklist below. Accounts and phone tests are the user's; code fixes that
    come out of them belong to this thread.
 2. **Use the feedback.** Built Dec 25: `/feedback` in the owner's app, after `deploy/sync.py pull`, shows votes,
    comments and the corrections counted per kind. The counts say what to improve next. Not on the public site.

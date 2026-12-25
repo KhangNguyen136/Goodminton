@@ -52,6 +52,7 @@ def _state(draft: dict, events: list[dict]) -> tuple[dict[str, dict], str]:
         r = rallies.get(key)
         if r is None or kind not in FIELDS:  # a rally of an older draft
             continue
+        said = r["user"] or r["agreed"]
         if kind == "rally_winner":
             r.update(user=e["winner"], agreed=None)
             if e["winner"] and r["implied"] and e["winner"] != r["implied"]:
@@ -73,8 +74,13 @@ def _state(draft: dict, events: list[dict]) -> tuple[dict[str, dict], str]:
             r["note"] = e["text"]
         elif kind == "rally_checked":  # agreed: later fixes to other rallies must not change it
             r.update(checked=e["checked"], agreed=e["winner"] if e["checked"] else None)
-        elif kind != "rally_add":  # an added one still needs its winner looked at
-            r["checked"] = True
+        elif kind in ("rally_winner", "last_shot"):
+            # only a winner the user gave checks a rally, and taking it back unchecks it: other
+            # fixes (times, names, half a last shot) leave the winner a guess
+            if r["user"] or r["agreed"]:
+                r["checked"] = True
+            elif said:
+                r["checked"] = False
     return rallies, game_note
 
 
