@@ -12,7 +12,7 @@ and Git.
 
 1. Get the code (the repo is private: GitHub asks you to sign in):
 
-       git clone https://github.com/KhangNguyen136/Goodminton.git
+       git clone -b release https://github.com/KhangNguyen136/Goodminton.git
        cd Goodminton
 
 2. Copy the zip with the shuttle model and the games to the machine, and unzip it in the `Goodminton` folder. It

@@ -88,6 +88,8 @@ P1 to P4.
   down; the games are a small menu without scores; everyone sees every player's results for now.
 - **Launch with files, no database, and one shared member code** (Dec 25). A database (Postgres) comes with
   personal accounts, player history across games, an automatic job queue, or a second app on the same data.
+- **`release` is what runs, `master` is where work goes on** (Dec 25). The site and the PC use `release`. When
+  `master` is tested and ready: `git push origin master:release`. Never commit on `release` directly.
 - **Tips use positions only** until hits can be trusted.
 - **Test labels are not made by Claude.** Labels Claude made may guide development, not prove a result.
 - **Permissive licences only**; tour footage stays private.

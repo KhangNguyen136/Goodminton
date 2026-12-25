@@ -46,7 +46,7 @@ The public pages only (`api/club_site.py`). Videos stay on YouTube; the analysis
 
 ## Day to day
 
-- New code: `fly deploy . -c deploy/fly.toml --ha=false`.
+- New code, from the `release` branch (`git switch release && git pull`): `fly deploy . -c deploy/fly.toml --ha=false`.
 - New or re-processed games: `pull` first, then `push RECORDING_ID`.
 - After the first push of a game, correct it **on the site**. `push` never changes the site's
   corrections, so corrections made later on the PC stay on the PC.
