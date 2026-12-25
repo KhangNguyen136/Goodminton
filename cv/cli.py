@@ -602,6 +602,72 @@ def strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
     typer.echo(f"wrote {out_dir / st.EVAL_FILE}")
 
 
+@app.command("near-strokes")
+def near_strokes(
+    video: VideoArg,
+    out: OutOpt = None,
+    estimator: Annotated[str, typer.Option(help="Pose estimator")] = "vitpose-base",
+    left: Annotated[list[str] | None, typer.Option(
+        "--left", help="A left-handed player's id, e.g. P2; repeatable. Others count as "
+                       "right-handed")] = None,
+    from_t: Annotated[float | None, typer.Option(
+        "--from", help="Start, s (default: the match window)")] = None,
+    to_t: Annotated[float | None, typer.Option(
+        "--to", help="End, s (default: the match window)")] = None,
+    workers: Annotated[int, typer.Option(min=1, help="Processes for the pose")] = 1,
+    rescore: Annotated[bool, typer.Option(
+        "--rescore", help="Score the cached pose again (near_pose.parquet)")] = False,
+    force: Annotated[bool, typer.Option("--force", help="Run the pose again")] = False,
+    debug: Annotated[bool, typer.Option("--debug", help="Write near_strokes_debug.jpg")] = False,
+) -> None:
+    """Propose the near players' strokes from the racket arm and the shuttle
+    (near_stroke_proposals.json)."""
+    from stages import near_strokes as st
+
+    out_dir = _out(video, out)
+    try:
+        r = st.run(video, out_dir, estimator, tuple(left or ()), from_t, to_t, workers,
+                   rescore, force, debug)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    for s in r["strokes"]:
+        typer.echo(f"  {s['t']:8.2f}s  {s['player']:<8} score {s['score']:.2f}")
+    typer.echo(f"{len(r['strokes'])} strokes proposed from {r['from_t']:.1f} to {r['to_t']:.1f} s "
+               f"-> {out_dir / st.OUT_FILE}")
+
+
+@app.command("near-strokes-eval")
+def near_strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
+    """The proposed near strokes vs the marks in near_strokes.json (near_strokes_eval.json)."""
+    from stages import near_strokes as st
+
+    out_dir = _out(video, out)
+    try:
+        r = st.evaluate(out_dir)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+
+    def share(m: dict) -> str:
+        if not m["n"]:
+            return "n/a (n 0)"
+        lo, hi = m["ci95"]
+        return f"{m['k']} of {m['n']} = {m['share']:.0%} (95% {lo:.0%} to {hi:.0%})"
+
+    typer.echo(f"{r['covered_s']:.0f} s covered: {r['proposals']} proposed, "
+               f"{r['marks']} marked, {r['matched']} matched")
+    typer.echo(f"  name right: {share(r['name_right'])}, target {r['pass_marks']['name_right']:.0%}")
+    typer.echo(f"  found: {share(r['found'])}, target {r['pass_marks']['found']:.0%}")
+    typer.echo(f"  found, not between: {share(r['found_not_between'])}")
+    typer.echo(f"  right player when matched: {share(r['right_player'])}")
+    typer.echo(f"  wrong player {r['wrong_player']}, no stroke there {r['no_stroke']}, "
+               f"missed {len(r['missed'])}")
+    if r["matched"]:
+        typer.echo(f"  time off: median {r['dt']['median']:g} s, p90 {r['dt']['p90']:g} s")
+    typer.echo(f"wrote {out_dir / st.EVAL_FILE}")
+
+
 RecArg = Annotated[Path, typer.Argument(exists=True, file_okay=False,
                                        help="Recording folder (api/data/<id>)")]
 

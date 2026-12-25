@@ -778,6 +778,16 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Used only as the starting point of the review screen (`cv/review.py`). stats.json, and so
     the frozen score, is unchanged: the two can differ for the same game. Open: whether the
     review score replaces it everywhere, once a few games are reviewed.
+- **Near strokes proposed from pose: first look, not a result (Dec 25).** `cli near-strokes`,
+  `stages/near_strokes.py`: peaks of the racket wrist's speed, scored by how near the shuttle passes and how
+  sharply it turns, one hitter at a time. Values are a first guess from game 1; the user's marks will judge it.
+  - On 53 s of game 1 (27-62 s, 182-209 s; not all of it noted) Claude wrote down 15 strokes from coarse strips
+    before running the rule: 10 found with the right name (within 0.45 s), 21 proposals in all. **The notes are
+    not labels:** one of the 15 is a player ducking under the shuttle, seen only on the finer debug sheet, and
+    the rule makes the same mistake.
+  - Weak spots seen: where partners cross, the pose jumps to the other one (38.85 s); soft net taps are slow
+    and lose to the partner (47 s); a racket arm hidden by the body has low confidence; a duck looks like a swing.
+  - Cost on the M1's CPU: about 5.6 s per second of video with 3 workers.
 - **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
   BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
   left out: it is Thread A's test game).
