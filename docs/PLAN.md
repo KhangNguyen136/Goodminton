@@ -75,6 +75,13 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
 3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player
    **and** at least 70% of the real near strokes are found. Both bars were proposed by Claude: confirm them
    before scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
+   **Which two numbers decide** (fixed Dec 25, before any marks existed), both from `cli near-strokes-eval`,
+   a match being within 0.3 s:
+   - *Name right, 90%:* proposals that match a mark of the same player, out of all proposals. A proposal where
+     nobody hit counts as wrong; one on a "can't tell" mark is left out. Shuttles knocked back between points
+     count too, and the output says how many of the right ones they are.
+   - *Found in rallies, 70%:* marks in rallies that a proposal matches, whichever partner it names, out of all
+     marks in rallies. The same number over all marks, with those between points, is printed for information only.
 4. **If it passes, tips that need hits**, in this order: recovery, rotation, attack and defence; then smash
    technique; then split step and first step, which also need labels at 60 fps. Every tip follows the evidence
    rule in [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md).

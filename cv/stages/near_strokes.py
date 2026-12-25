@@ -16,6 +16,14 @@ scores), near_stroke_proposals.json {"model", "params", "from_t", "to_t", "left_
 "candidates": [the same, all of them]}; with debug, near_strokes_debug.jpg. `evaluate`
 writes near_strokes_eval.json. near_strokes.json holds the user's marks and is only read.
 
+Two numbers of `evaluate` decide (chosen before any marks existed; targets in PASS_MARKS):
+- name_right, 90%: proposals matched to a mark with the same player, of all proposals. One
+  that matches no mark is wrong; one matched to a "can't tell" mark is left out. Shuttles
+  knocked back between points count here too: name_right_between says how many of the right
+  ones they are, so that they cannot flatter the number unseen.
+- found_not_between, 70%: marks in rallies matched to a proposal, whichever partner it
+  names, of all marks in rallies. Advice uses only strokes in rallies. `found`, over all marks, is information only.
+
 speed is in torso lengths per second, dist (shuttle to racket wrist) and height (wrist
 above the hips) in torso lengths, turn (change of the shuttle's velocity) in torso lengths
 per second.
@@ -47,7 +55,7 @@ EVAL_FILE = "near_strokes_eval.json"
 CACHE_KEY = b"near_strokes"
 JITTER_S = 0.002  # frame times wobble: without this a pose frame is skipped now and then
 DEBUG_STROKES, DEBUG_HALF_S = 40, 0.3
-PASS_MARKS = {"name_right": 0.9, "found": 0.7}  # proposed targets
+PASS_MARKS = {"name_right": 0.9, "found_not_between": 0.7}  # the two that decide, see above
 POSE_SCHEMA = pa.schema([("t", pa.float64()), ("slot", pa.string()), ("pid", pa.string()),
                          ("box", pa.list_(pa.float32())),
                          ("keypoints", pa.list_(pa.float32())),
@@ -411,8 +419,9 @@ def evaluate(out_dir: Path, tol_s: float = 0.3) -> dict:
             match[j] = i
             used.add(i)
     named = [(props[i], marks[j]) for j, i in match.items() if marks[j]["player"] is not None]
-    right = sum(a["player"] == m["player"] for a, m in named)
-    between = [j for j, m in enumerate(marks) if not m["between"]]
+    right_marks = [m for a, m in named if a["player"] == m["player"]]
+    right = len(right_marks)
+    in_rallies = [j for j, m in enumerate(marks) if not m["between"]]
     dts = [abs(props[i]["t"] - marks[j]["t"]) for j, i in match.items()]
 
     result = {
@@ -420,8 +429,9 @@ def evaluate(out_dir: Path, tol_s: float = 0.3) -> dict:
         "proposals": len(props), "marks": len(marks), "matched": len(match),
         # a proposal that matches nothing is wrong; one on a "can't tell" mark is left out
         "name_right": _share(right, len(props) - (len(match) - len(named))),
+        "name_right_between": sum(m["between"] for m in right_marks),
+        "found_not_between": _share(sum(j in match for j in in_rallies), len(in_rallies)),
         "found": _share(len(match), len(marks)),
-        "found_not_between": _share(sum(j in match for j in between), len(between)),
         "right_player": _share(right, len(named)),
         "wrong_player": len(named) - right,
         "no_stroke": len(props) - len(used),

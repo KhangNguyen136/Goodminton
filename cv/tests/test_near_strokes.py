@@ -146,19 +146,22 @@ def test_evaluate(tmp_path):
     (tmp_path / ns.OUT_FILE).write_text(json.dumps({
         "from_t": 0.0, "to_t": 20.0, "params": {"threshold": 0.5},
         "strokes": [proposal(1.0, "P1"), proposal(3.1, "P1"), proposal(5.2, "P2"),
-                    proposal(8.0, "P1"), proposal(15.0, "P1")]}))  # 15: after the marks end
+                    proposal(8.0, "P1"), proposal(9.0, "P2"),
+                    proposal(15.0, "P1")]}))  # 15: after the marks end
     marks = {"done": True, "from_t": 0.0, "to_t": 10.0,
              "strokes": [mark(1.1, "P1"), mark(3.0, "P2"), mark(5.0, None),
-                         mark(6.5, "P2", between=True)]}
+                         mark(6.5, "P2"), mark(9.1, "P2", between=True)]}
     (tmp_path / ns.LABEL_FILE).write_text(json.dumps(marks))
 
     r = ns.evaluate(tmp_path)
 
-    assert r["covered_s"] == 10.0 and (r["proposals"], r["marks"], r["matched"]) == (4, 4, 3)
-    assert (r["name_right"]["k"], r["name_right"]["n"]) == (1, 3)
-    assert (r["found"]["k"], r["found"]["n"]) == (3, 4)
-    assert (r["found_not_between"]["k"], r["found_not_between"]["n"]) == (3, 3)
-    assert (r["right_player"]["k"], r["right_player"]["n"]) == (1, 2)
+    assert r["covered_s"] == 10.0 and (r["proposals"], r["marks"], r["matched"]) == (5, 5, 4)
+    assert (r["name_right"]["k"], r["name_right"]["n"]) == (2, 4)
+    assert r["name_right_between"] == 1
+    assert (r["found"]["k"], r["found"]["n"]) == (4, 5)
+    assert (r["found_not_between"]["k"], r["found_not_between"]["n"]) == (3, 4)
+    assert r["pass_marks"] == {"name_right": 0.9, "found_not_between": 0.7}
+    assert (r["right_player"]["k"], r["right_player"]["n"]) == (2, 3)
     assert r["wrong_player"] == 1 and r["no_stroke"] == 1 and r["missed"] == [6.5]
     assert r["dt"]["median"] == 0.1 and r["params"] == {"threshold": 0.5}
     assert json.loads((tmp_path / ns.EVAL_FILE).read_text()) == r

@@ -657,9 +657,13 @@ def near_strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
 
     typer.echo(f"{r['covered_s']:.0f} s covered: {r['proposals']} proposed, "
                f"{r['marks']} marked, {r['matched']} matched")
-    typer.echo(f"  name right: {share(r['name_right'])}, target {r['pass_marks']['name_right']:.0%}")
-    typer.echo(f"  found: {share(r['found'])}, target {r['pass_marks']['found']:.0%}")
-    typer.echo(f"  found, not between: {share(r['found_not_between'])}")
+    goal = r["pass_marks"]
+    typer.echo(f"  name right: {share(r['name_right'])}, target {goal['name_right']:.0%}; "
+               f"{r['name_right_between']} of the {r['name_right']['k']} are between points")
+    typer.echo(f"  found in rallies: {share(r['found_not_between'])}, "
+               f"target {goal['found_not_between']:.0%}")
+    typer.echo("  for information, no target:")
+    typer.echo(f"  found, all marks: {share(r['found'])}")
     typer.echo(f"  right player when matched: {share(r['right_player'])}")
     typer.echo(f"  wrong player {r['wrong_player']}, no stroke there {r['no_stroke']}, "
                f"missed {len(r['missed'])}")
