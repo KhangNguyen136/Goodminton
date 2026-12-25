@@ -136,7 +136,8 @@ many downloads from servers; from a home connection it is less likely.
 - [x] A game without a YouTube copy shows no broken video: the report hides it, the review page says so and
       hides the corrections that need the video's time (also when YouTube cannot play).
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
-- [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
+- [ ] Players agreed to be shown to anyone who has the link (message to copy, and what to do if somebody says no:
+      [deploy/MESSAGES.md](../deploy/MESSAGES.md)); the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 - [ ] The YouTube title and channel name are what members should see (today "December 2, 2026").
       The site keeps its own copy of the title: see deploy/README.md, "Before the first time".
 
