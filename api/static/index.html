@@ -305,6 +305,7 @@
 <body>
 <header>
   <h1>Shuttle Stats</h1>
+  <a href="/feedback" style="margin-left:auto">Feedback</a>
   <button class="primary" id="newmatch">New video</button>
 </header>
 
@@ -2459,7 +2460,9 @@ function renderAction(md, included, busy) {
   const proc = todo.length > 0;
   $("mgames").innerHTML = included.map((g) => {
     const [t, cls] = gameChip(g);
-    return `<a class="state ${cls}" href="#/g/${rid}.g${g.n}" style="text-decoration:none">Game ${g.n}: ${esc(t)}</a>`;
+    const chip = `<a class="state ${cls}" href="#/g/${rid}.g${g.n}" style="text-decoration:none">Game ${g.n}: ${esc(t)}</a>`;
+    const page = (path, text) => `<a href="/${path}?match=${rid}.g${g.n}" aria-label="${text}, game ${g.n}">${text}</a>`;
+    return g.has_report ? `<div class="row" style="margin:0;flex-basis:100%">${chip}${page("report", "Report")}${page("review", "Check the rallies")}</div>` : chip;
   }).join("");
   const nocourt = included.filter((g) => !g.calibrated);
   $("mnote").innerHTML = !included.length ? "This match has no included games: tick one in Settings, or include a game in the Games tab."

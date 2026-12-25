@@ -20,11 +20,9 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 ## Known problems
 
 **Report and review page**
-- Correcting a rally's times or player names marks it as checked, although its winner may still be a guess.
-- A typed comment is lost if the page is closed before Send.
-- Some error messages are still in English on the Vietnamese page.
 - Members share one code: a correction does not say who made it, and one bad member cannot be shut out alone.
-- Nothing reads the votes and comments yet (`report_feedback.json`).
+  Anyone with the code can also undo every correction of a game, one by one (tried Dec 25): the weekly `pull` is
+  the way back.
 - Far side: positions read about 0.2 m too deep. The receive tip corrects this, the heat map and zones do not.
 - The "stand closer" tip starts at 3.5 m, our own judgement, not a sourced number.
 - Deciding game with a change of ends: the review names teams by their starting side, `cli stats` by the

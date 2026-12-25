@@ -1131,6 +1131,67 @@ def report_feedback(match_id: str, body: dict) -> dict:
     return {"ok": True}
 
 
+# Feedback: the owner reads the members' votes and comments, and counts their corrections to see
+# what to improve next. Not on the club's site.
+
+
+@app.get("/feedback", response_class=HTMLResponse)
+def feedback_page() -> str:
+    """The owner's page of votes, comments and corrections."""
+    return (HERE / "static" / "feedback.html").read_text(encoding="utf-8")
+
+
+def _reviewed_games() -> list[tuple[str, str, int | None, Path]]:
+    """(recording title, id, game number, folder) of every game with review data."""
+    out = []
+    for top in DATA.iterdir() if DATA.is_dir() else []:
+        rid = top.name
+        if "." in rid or not ID_RE.match(rid):
+            continue
+        games = [(f"{rid}.g{g.name}", int(g.name), g) for g in (top / "games").glob("*")
+                 if ID_RE.match(f"{rid}.g{g.name}")]
+        found = [g for g in [(rid, None, top), *games] if (g[2] / "review_draft.json").exists()]
+        if found:
+            title = _title(top)
+            out += [(title, *g) for g in found]
+    return sorted(out, key=lambda g: (g[0], g[1].partition(".")[0], g[2] or 0))
+
+
+@app.get("/api/feedback")
+def feedback_view() -> dict:
+    """Read only. The corrections counted are what stands now (review.view), not every tap."""
+    games, comments, tips = [], [], {}
+    for title, gid, n, d in _reviewed_games():
+        events = edits.load(d)
+        view = review.view(_read_json(d / "review_draft.json"), events, title)
+        number = {r["key"]: r["n"] for r in view["rallies"]}
+        votes = dict.fromkeys(VOTES[1:], 0)
+        said = []
+        for f in _read_json(d / "report_feedback.json") or []:
+            tip, vote = f.get("tip"), f.get("vote")
+            if vote in votes:
+                votes[vote] += 1
+                if tip:
+                    tips.setdefault(tip, dict.fromkeys(VOTES[1:], 0))[vote] += 1
+            said.append({**f, "from": "report"})
+        # a rally's note is replaced by a later one (rally None: the note on the whole game)
+        notes = {e.get("rally"): e for e in events if e.get("kind") == "rally_note"}
+        said += [{**e, "about": "report", "tip": None, "vote": None, "from": "review"}
+                 for e in notes.values()]
+        said = [{"id": gid, "n": n, "title": title, "at": c.get("at", ""), "from": c["from"],
+                 "about": c.get("about", "report"), "tip": c.get("tip"), "vote": c.get("vote"),
+                 "text": c["text"], "rally": c.get("rally"), "rally_n": number.get(c.get("rally"))}
+                for c in said if (c.get("text") or "").strip()]
+        comments += said
+        games.append({"id": gid, "n": n, "title": title, "rallies": view["progress"]["total"],
+                      "checked": view["progress"]["checked"], "fixes": view["fixes"],
+                      "last_shots": view["stats"]["last_shots"], **votes, "comments": len(said)})
+    comments.reverse()  # of two in the same second, the one written last comes first
+    comments.sort(key=lambda c: c["at"], reverse=True)
+    return {"games": games, "tips": [{"tip": t, **v} for t, v in tips.items()],
+            "comments": comments}
+
+
 class CalibrationIn(BaseModel):
     t: float
     points: dict[str, tuple[float, float]]  # corner name -> (u, v) normalized 0..1
@@ -1788,6 +1849,8 @@ def _game_view(d: Path, g: dict) -> dict:
     return {**g, "id": gid, "status": get_status(gid),
             "calibrated": (gd / "calibration.json").exists(), "processed": processed,
             "stale": stale, "window": _read_json(gd / "match.json"),
+            # what the report and review pages need (_report_data)
+            "has_report": all((gd / f"review_{f}.json").exists() for f in ("draft", "positions")),
             "roster": [p["name"] for p in roster.get("players", []) if p.get("name")],
             "thumb": (gd / "thumb.jpg").exists()}
 

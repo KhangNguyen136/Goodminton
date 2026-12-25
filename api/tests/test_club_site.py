@@ -21,8 +21,8 @@ def cs(tmp_path, monkeypatch):
     monkeypatch.setenv("SITE_SECRET", "x" * 32)
     import club_site
     monkeypatch.setattr(club_site, "KEY", club_site._key())
-    monkeypatch.setattr(club_site, "WRONG_CODES", club_site.Limit(3, 600))
-    monkeypatch.setattr(club_site, "FEEDBACK", club_site.Limit(3, 600))
+    monkeypatch.setattr(club_site, "WRONG_CODES", club_site.Limit(3, 5, 600))
+    monkeypatch.setattr(club_site, "FEEDBACK", club_site.Limit(3, 5, 600))
     monkeypatch.setattr(club_site.core, "DATA", tmp_path)
     d = tmp_path / "abc123" / "games" / "1"
     d.mkdir(parents=True)
@@ -63,6 +63,7 @@ def test_only_these_routes_exist(cs, guest, member):
     for c in (guest, member):  # the owner's tools
         assert c.delete(API, headers={"Content-Length": "0"}).status_code in (404, 405)
         assert c.get("/api/recordings").status_code == 404
+        assert c.get("/feedback").status_code == c.get("/api/feedback").status_code == 404
         assert c.get(API + "/files/edits.json").status_code == 404
         assert c.post("/api/recordings/youtube", json={"url": "x"}).status_code == 404
 
@@ -126,12 +127,36 @@ def test_wrong_codes_and_messages_are_limited(cs, guest, monkeypatch):
     for _ in range(3):
         assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 200
     assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 429
-    cs.FEEDBACK.times.clear()
-    monkeypatch.setattr(cs, "MAX_FEEDBACK_FILE", 100)  # a full file takes no more
+    cs.FEEDBACK.events.clear()
+    monkeypatch.setattr(cs, "MAX_FILE", 100)  # a full file takes no more
     assert guest.post(API + "/report/feedback", json=COMMENT).status_code == 429
     big = {"about": "report", "text": "x" * 20000}
     assert guest.post(API + "/report/feedback", json=big).status_code == 413
     assert guest.post("/api/login", content=iter([b"{}"])).status_code == 411
+    both = {"Content-Length": "2", "Transfer-Encoding": "chunked"}  # the length would not count
+    assert guest.post("/api/login", content=b"{}", headers=both).status_code == 411
+
+
+def test_one_visitor_cannot_lock_out_the_others(guest):
+    def enter(code, ip):
+        return guest.post("/api/login", json={"code": code}, headers={"Fly-Client-IP": ip}).status_code
+
+    assert [enter("nope", "1.1.1.1") for _ in range(4)] == [403, 403, 403, 429]
+    assert enter(CODE, "2.2.2.2") == 200
+    assert [enter("nope", f"3.3.3.{i}") for i in range(3)] == [403, 403, 429]  # 5 from everybody
+
+
+def test_corrections_have_a_size_limit(cs, member, monkeypatch):
+    assert member.post(API + "/review", json=WIN).status_code == 200
+    monkeypatch.setattr(cs, "MAX_FILE", 10)
+    assert member.post(API + "/review", json=WIN).status_code == 429
+    assert member.post(API + "/review/undo", json={"events": 1}).status_code == 200
+
+
+def test_another_site_cannot_post(member):
+    r = member.post("/api/logout", json={}, headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and member.get("/api/me").json() == {"member": True}
+    assert member.post("/api/logout", json={}, headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
 
 
 def test_settings_are_required(cs, monkeypatch):

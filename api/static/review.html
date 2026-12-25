@@ -261,7 +261,9 @@ const T = {
   en: {
     pageTitle: "Check the rallies",
     progress: "{checked}/{total} watched",
-    refused: {"someone else has corrected this game since": "someone else has corrected this game since. Reload the page"},
+    refused: {"someone else has corrected this game since": "someone else has corrected this game since. Reload the page",
+      "members only": "please sign in again on the page with all games"},
+    offline: "no connection", refusedOther: "{message}",
     saving: "Saving…", saved: "Saved", notSaved: "NOT saved: {reason}",
     backLink: "Report", toReport: "Back to the report", game: "Game {n}", chooseGame: "Choose a game",
     nearPair: "Near pair", farPair: "Far pair", nearOne: "Near player", farOne: "Far player",
@@ -320,7 +322,12 @@ const T = {
       "there is already a rally at that time": "đã có một pha cầu ở thời điểm đó",
       "this part of the video is not this game": "đoạn video này không thuộc ván này",
       "a rally is at most 300 s long": "một pha cầu dài tối đa 300 giây",
-      "someone else has corrected this game since": "có người khác vừa sửa ván này. Bạn tải lại trang nhé"},
+      "someone else has corrected this game since": "có người khác vừa sửa ván này. Bạn tải lại trang nhé",
+      "no such rally": "pha cầu này không còn nữa. Bạn tải lại trang nhé",
+      "this game has too many corrections": "ván này đã có quá nhiều lần sửa",
+      "members only": "bạn cần đăng nhập lại ở trang có tất cả các ván",
+      "a job is running for this recording: wait for it or cancel it": "ván này đang được phân tích. Bạn thử lại sau nhé"},
+    offline: "không có kết nối mạng", refusedOther: "có lỗi ({status})",
     saving: "Đang lưu…", saved: "Đã lưu", notSaved: "CHƯA lưu được: {reason}",
     backLink: "Báo cáo", toReport: "Về báo cáo", game: "Ván {n}", chooseGame: "Chọn ván",
     nearPair: "Cặp gần", farPair: "Cặp xa", nearOne: "Người chơi gần", farOne: "Người chơi xa",
@@ -400,7 +407,9 @@ let noVideo = false;   // neither YouTube nor the file plays: nothing here may u
 let rallyOver = false; // the video is past the end of the rally on screen
 let offerUndo = false; // the last action saved a change: show "Saved. Undo"
 const photos = {};     // player id -> picture, once it has loaded
-const drafts = {};     // comments typed and not sent yet, by rally key ("" = whole game)
+// comments typed and not sent yet, by rally key ("" = whole game): closing the page keeps them
+const drafts = JSON.parse(store.get(`notes.${id}`) || "{}");
+const keepDrafts = () => store.set(`notes.${id}`, JSON.stringify(drafts));
 
 const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
 const num = (x, d = 1) => x.toLocaleString(lang, {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -630,6 +639,10 @@ async function detail(r) {
     return typeof d === "string" ? d : JSON.stringify(d) || r.statusText;
   } catch { return r.statusText || `HTTP ${r.status}`; }
 }
+const refusal = async (r) => Object.assign(new Error(await detail(r)), {status: r.status});
+// in the reader's language; an error without a status never reached the server
+const reason = (e) => T[lang].refused[e.message]
+  || t_(e.status ? "refusedOther" : "offline", {message: e.message, status: e.status});
 
 // One request at a time. The view changes only when the server has answered.
 async function post(url, body, after) {
@@ -639,10 +652,10 @@ async function post(url, body, after) {
   try {
     const r = await fetch(url, {method: "POST", signal: AbortSignal.timeout?.(20000),
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    if (!r.ok) throw new Error(await detail(r));
+    if (!r.ok) throw await refusal(r);
     view = await r.json();
   } catch (e) {
-    busy = false; saveState = {reason: T[lang].refused[e.message] || e.message}; render();
+    busy = false; saveState = {reason: reason(e)}; render();
     if (!body.kind) saves.length = 0;  // somebody else's correction came after: leave it alone
     return;
   }
@@ -728,6 +741,7 @@ function sendNote(key, box) {
   const text = $(box).value.trim();
   send({kind: "rally_note", rally: key || null, text}, () => {
     if ((drafts[key] ?? text).trim() === text) delete drafts[key];
+    keepDrafts();
     render();
   });
 }
@@ -962,7 +976,12 @@ $("add").onclick = addRally;
 $("addcancel").onclick = () => { addFrom = null; note = null; render(); };
 $("sendnote").onclick = () => { if (rally()) sendNote(cur, "note"); };
 $("sendgamenote").onclick = () => sendNote("", "gamenote");
-for (const box of ["note", "gamenote"]) $(box).oninput = (e) => { drafts[e.target.dataset.key] = e.target.value; };
+for (const box of ["note", "gamenote"]) $(box).oninput = (e) => {
+  const key = e.target.dataset.key, text = e.target.value;
+  if (text === (key ? rally().note : view.note)) delete drafts[key];  // back to what is saved
+  else drafts[key] = text;
+  keepDrafts();
+};
 $("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); render(); };
 $("backlink").prepend(icon("chevron-left"));
 $("savedbar").prepend(icon("check"));
@@ -1056,13 +1075,13 @@ function useFile() {
   if (!id) { failure = ["noId"]; render(); return; }
   const get = async (url) => {
     const r = await fetch(url, {cache: "no-store"});
-    if (!r.ok) throw Object.assign(new Error(await detail(r)), {status: r.status});
+    if (!r.ok) throw await refusal(r);
     return r.json();
   };
   try {
     view = await get(`${api}/review`);
   } catch (e) {
-    failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: e.message}];
+    failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: reason(e)}];
     render();
     return;
   }

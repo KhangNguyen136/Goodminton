@@ -12,6 +12,6 @@ COPY cv/court_model.py cv/geometry.py cv/download.py cv/edits.py cv/review.py cv
 
 ENV PATH=/app/.venv/bin:$PATH SHUTTLE_DATA=/data PORT=8080
 # Starts as root only to give the mounted disk to `app`, then drops to that user.
-# One worker: the locks are in memory. No --proxy-headers: the app reads neither the visitor's
-# address nor the scheme (cookies are always Secure, redirects are relative).
+# One worker: the locks are in memory. No --proxy-headers: the app takes the visitor's
+# address from Fly-Client-IP itself and never needs the scheme (cookies are always Secure, redirects are relative).
 CMD ["sh", "-c", "mkdir -p \"$SHUTTLE_DATA\" && chown -R app:app \"$SHUTTLE_DATA\" && exec setpriv --reuid=app --regid=app --init-groups uvicorn club_site:site --host 0.0.0.0 --port \"$PORT\" --workers 1"]

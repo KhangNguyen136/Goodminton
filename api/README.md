@@ -156,6 +156,13 @@ meta.json) stay in `GET /api/matches` with the old view.
 - `CliRunner(prefix=[...])` sets the command a step runs (default `uv run python -m cli`),
   which the tests use to run a short real subprocess.
 
+## Feedback
+
+`http://localhost:8000/feedback` shows what club members sent: the corrections counted per kind (all games,
+then game by game), the votes on the tips and the comments (from the report and the notes of the review page),
+newest first. It only reads this computer, so first get the newest from the site:
+`python3 deploy/sync.py pull`. It is the owner's page: it is not on the public site.
+
 ## The public club site
 
 `club_site.py` is a separate app with only the pages the club may open. Guests read reports and send
