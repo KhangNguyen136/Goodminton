@@ -23,6 +23,8 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 - Correcting a rally's times or player names marks it as checked, although its winner may still be a guess. The
   rule is in `cv/review.py` (`_state`), which needs the user's yes to change (found Dec 25, Thread B).
 - Members share one code: a correction does not say who made it, and one bad member cannot be shut out alone.
+  Anyone with the code can also undo every correction of a game, one by one (tried Dec 25): the weekly `pull` is
+  the way back.
 - Far side: positions read about 0.2 m too deep. The receive tip corrects this, the heat map and zones do not.
 - The "stand closer" tip starts at 3.5 m, our own judgement, not a sourced number.
 - Deciding game with a change of ends: the review names teams by their starting side, `cli stats` by the

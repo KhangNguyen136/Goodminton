@@ -79,6 +79,7 @@ const T = {
     add: "Add a video", addHint: "Upload the video to YouTube first, as “Unlisted”, and paste its link here. The analysis takes some hours, and somebody has to start it.",
     link: "YouTube link", send: "Send", sent: "Thank you! We have your link.", ready: "Ready", waiting: "Waiting",
     e400: "This is not a link to a YouTube video.", e401: "Please sign in again.", e403: "This code is not right.",
+    noCookie: "Your code is right, but this app does not keep you signed in. Open this page in Safari or Chrome.",
     e409: "This video is already here.", e429: "Too many tries. Wait 10 minutes and try again.",
     other: "That did not work. Check your connection and try again.",
   },
@@ -89,6 +90,7 @@ const T = {
     add: "Thêm video", addHint: "Bạn tải video lên YouTube trước, chọn chế độ “Không công khai”, rồi dán đường dẫn vào đây. Việc phân tích mất vài giờ và cần có người bấm chạy.",
     link: "Đường dẫn YouTube", send: "Gửi", sent: "Cảm ơn bạn! Đã nhận đường dẫn.", ready: "Đã xong", waiting: "Đang chờ",
     e400: "Đây không phải đường dẫn của một video YouTube.", e401: "Bạn đăng nhập lại nhé.", e403: "Mã chưa đúng.",
+    noCookie: "Mã đúng rồi, nhưng ứng dụng này không giữ được đăng nhập. Bạn mở trang này bằng Safari hoặc Chrome nhé.",
     e409: "Video này đã có rồi.", e429: "Bạn thử quá nhiều lần. Đợi 10 phút rồi thử lại nhé.",
     other: "Chưa được. Bạn kiểm tra mạng rồi thử lại nhé.",
   },
@@ -150,7 +152,8 @@ function onSubmit(form, action) {
 onSubmit($("login"), async () => {
   await call("/api/login", {code: $("code").value});
   $("code").value = "";
-  isMember = true;
+  isMember = (await call("/api/me")).member;
+  if (!isMember) { message = ["noCookie", true]; return; }  // cookies are blocked
   // sent here by the review page: back to it, and to no other address
   const next = new URLSearchParams(location.search).get("next") || "";
   if (/^\/review\?match=[0-9a-z.]+&rally=[\w.%-]*$/.test(next)) { location.href = next; return; }

@@ -28,6 +28,7 @@ The public pages only (`api/club_site.py`). Videos stay on YouTube; the analysis
 
    Then run the next command, type the two lines below it with your own values, and end with Ctrl+D (Windows:
    Ctrl+Z, then Enter). The member code needs at least 10 characters.
+   Pick one nobody can guess: not the club's name with a number.
 
        fly secrets import -c deploy/fly.toml
        SITE_MEMBER_CODE=your member code
