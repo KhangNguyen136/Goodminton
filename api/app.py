@@ -1774,6 +1774,8 @@ def _game_view(d: Path, g: dict) -> dict:
     return {**g, "id": gid, "status": get_status(gid),
             "calibrated": (gd / "calibration.json").exists(), "processed": processed,
             "stale": stale, "window": _read_json(gd / "match.json"),
+            # what the report and review pages need (_report_data)
+            "has_report": all((gd / f"review_{f}.json").exists() for f in ("draft", "positions")),
             "roster": [p["name"] for p in roster.get("players", []) if p.get("name")],
             "thumb": (gd / "thumb.jpg").exists()}
 

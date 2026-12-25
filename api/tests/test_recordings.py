@@ -389,6 +389,12 @@ def test_processed_and_stale(client, tmp_path):
     time.sleep(0.02)
     v = view()
     assert (v["processed"], v["stale"], v["calibrated"]) == (True, False, True)
+    # the match page links to the report and the review only when both can open
+    assert v["has_report"] is False
+    (gd / "review_draft.json").write_text("{}")
+    assert view()["has_report"] is False
+    (gd / "review_positions.json").write_text("{}")
+    assert view()["has_report"] is True
     # window edit, roster, and calibration after the results make them stale
     for what in ("window", "roster", "calibration"):
         _done_game(d, 1, age=0)
