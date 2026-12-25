@@ -82,6 +82,9 @@ class NearStrokeParams:
     overhead_score: float = 0.7  # the shuttle is often not seen high in the picture
     min_gap_s: float = 0.9  # two strokes of one side: the shuttle has to go over and back
     threshold: float = 0.5
+    # two skeletons closer than this (torso lengths) are one body: 0.02 to 0.07 where the pose
+    # jumped to the partner, 1.1 or more between two bodies (game 1 of match 8, 22 moments)
+    shared_gap: float = 0.3
 
 
 # -- pose pass -----------------------------------------------------------------------------
@@ -177,6 +180,32 @@ def _velocity(ts: np.ndarray, xy: np.ndarray) -> np.ndarray | None:
     if len(ts) < 3 or np.ptp(ts) <= 0:
         return None
     return np.polyfit(ts - ts[0], xy, 1)[0]
+
+
+def _box_fit(row: dict) -> float:
+    """Overlap (IoU) of the skeleton's extent with the player's own box."""
+    k = np.asarray(row["keypoints"], float).reshape(17, 2)
+    a, b = np.concatenate([k.min(axis=0), k.max(axis=0)]), np.asarray(row["box"], float)
+    inter = np.prod(np.clip(np.minimum(a[2:], b[2:]) - np.maximum(a[:2], b[:2]), 0, None))
+    return float(inter / max(np.prod(a[2:] - a[:2]) + np.prod(b[2:] - b[:2]) - inter, 1e-9))
+
+
+def drop_shared(pose_rows: list[dict], params: NearStrokeParams) -> list[dict]:
+    """Where partners cross, the pose of one can jump to the other's body, which looks like a
+    very fast swing. The body stays with the player whose box it fits; the other's row goes."""
+    at: dict[float, list[int]] = {}
+    for i, r in enumerate(pose_rows):
+        at.setdefault(r["t"], []).append(i)
+    gone = set()
+    for pair in at.values():
+        if len(pair) != 2:
+            continue
+        a, b = (np.asarray(pose_rows[i]["keypoints"], float).reshape(17, 2) for i in pair)
+        torso = np.linalg.norm(a[list(strokes.SHOULDERS)].mean(axis=0)
+                               - a[list(strokes.HIPS)].mean(axis=0))
+        if np.median(np.linalg.norm(a - b, axis=1)) < params.shared_gap * torso:
+            gone.add(min(pair, key=lambda i: _box_fit(pose_rows[i])))
+    return [r for i, r in enumerate(pose_rows) if i not in gone]
 
 
 def candidates(pose_rows: list[dict], shuttle_rows: list[dict], left_handed,
@@ -373,7 +402,7 @@ def run(video: str | Path, out_dir: Path, estimator="vitpose-base",
 
     shuttle = pq.read_table(out_dir / "shuttle.parquet",
                             columns=["t", "x", "y", "visible", "bx", "by"]).to_pylist()
-    found = candidates(rows, shuttle, set(left_handed), p)
+    found = candidates(drop_shared(rows, p), shuttle, set(left_handed), p)
     chosen = choose(found, p)
     result = {"model": model, "params": asdict(p), "from_t": start, "to_t": end,
               "left_handed": sorted(left_handed), "strokes": chosen, "candidates": found}

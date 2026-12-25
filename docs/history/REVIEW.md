@@ -785,9 +785,13 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
     before running the rule: 10 found with the right name (within 0.45 s), 21 proposals in all. **The notes are
     not labels:** one of the 15 is a player ducking under the shuttle, seen only on the finer debug sheet, and
     the rule makes the same mistake.
-  - Weak spots seen: where partners cross, the pose jumps to the other one (38.85 s); soft net taps are slow
-    and lose to the partner (47 s); a racket arm hidden by the body has low confidence; a duck looks like a swing.
-  - Cost on the M1's CPU: about 5.6 s per second of video with 3 workers.
+  - Fixed: where partners cross, both players got the same skeleton and the jump looked like a fast swing. The
+    body now stays with the player whose box it fits (`drop_shared`).
+  - Weak spots left for the user's marks: a duck looks like a swing; soft net taps are slow and lose to the
+    partner (47 s); a racket arm hidden by the body has low confidence.
+  - Game 1, 10 to 480 s: 113 proposals. Up to 6:39, against the user's rally marks, 73 lie in rallies (23 a
+    minute) and 19 in pauses (under 6 a minute). How many are right is not known.
+  - Cost on the M1's CPU: 26 minutes for those 470 s with 3 workers; `--rescore` takes seconds.
 - **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
   BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
   left out: it is Thread A's test game).

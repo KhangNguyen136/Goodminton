@@ -169,3 +169,20 @@ def test_evaluate(tmp_path):
     (tmp_path / ns.LABEL_FILE).write_text(json.dumps({**marks, "done": False, "to_t": None}))
     with pytest.raises(ValueError, match="not finished"):
         ns.evaluate(tmp_path)
+
+
+def test_drop_shared():
+    """Partners cross and the back one's pose lands on the front one's body."""
+    body = np.random.default_rng(0).uniform((100, 100), (200, 400), (17, 2))
+    body[[5, 6]], body[[11, 12]] = (150, 150), (150, 250)  # a torso of 100 px
+
+    def row(t, pid, keypoints, box):
+        return {"t": t, "pid": pid, "keypoints": keypoints.ravel().tolist(), "box": box}
+
+    front, back = [100, 100, 200, 400], [170, 120, 250, 330]
+    apart = [row(0.0, "P1", body, front), row(0.0, "P2", body + (120, 0), back)]
+    shared = [row(0.05, "P2", body + 2, back), row(0.05, "P1", body, front)]
+    alone = [row(0.1, "P2", body, back)]
+    kept = ns.drop_shared(apart + shared + alone, ns.NearStrokeParams())
+    assert [(r["t"], r["pid"]) for r in kept] == [(0.0, "P1"), (0.0, "P2"), (0.05, "P1"),
+                                                  (0.1, "P2")]
