@@ -91,8 +91,8 @@ statistics, and none arrive until it is online.
 
 1. **Go live.** Finish the checklist below. Accounts, consent and phone tests are the user's; code fixes that
    come out of them belong to this thread.
-2. **Use the feedback.** A page for the owner to read votes and comments (`report_feedback.json`), and counts of
-   corrections per kind (`edits.json`). The counts say what to improve next.
+2. **Use the feedback.** Built Dec 25: `/feedback` in the owner's app, after `deploy/sync.py pull`, shows votes,
+   comments and the corrections counted per kind. The counts say what to improve next. Not on the public site.
 3. **Postgres and personal accounts, together,** once members need their own login or a history across games.
    Import the existing JSON files and lose no correction. Agree the design with the user first.
 4. **Job queue,** when sent links should be analysed without somebody starting it on the PC.
@@ -131,15 +131,16 @@ many downloads from servers; from a home connection it is less likely.
 - [x] Guests cannot change a result, and the owner's tools (upload, process, delete) are not on the site:
       it is a separate app with its own short list of routes, checked by a test.
 - [ ] Corrections and feedback are backed up and come back to the PC, and new games go up without
-      overwriting them: `deploy/sync.py` works against the built image on this Mac (push, use, restart, pull), not
-      yet on a real host.
+      overwriting them: `deploy/sync.py` works against the built image on this Mac (push, use, restart, pull; again
+      Dec 25), not yet on a real host.
 - [x] A game without a YouTube copy shows no broken video: the report hides it, the review page says so and
       hides the corrections that need the video's time (also when YouTube cannot play).
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
 - [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 - [ ] The YouTube title and channel name are what members should see (today "December 2, 2026").
+      The site keeps its own copy of the title: see deploy/README.md, "Before the first time".
 
-**Useful soon after:** one code per member, to see who corrected what; somebody checks games 2 to 9; a page to read the feedback; real names instead of
+**Useful soon after:** one code per member, to see who corrected what; somebody checks games 2 to 9; real names instead of
 P1 to P4.
 
 ## After that

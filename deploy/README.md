@@ -7,6 +7,10 @@ The public pages only (`api/club_site.py`). Videos stay on YouTube; the analysis
 
 - Finish the checklist in docs/PLAN.md, "Next: deploy for the club" (players agreed, YouTube titles).
 - Use your own computer, not a work computer.
+- The site shows the video's title as it was when the video was added. After renaming it on YouTube, change it
+  here too, then push (Linux; on a Mac write `sed -i ''`):
+
+      sed -i 's|"title": ".*"|"title": "NEW TITLE"|' api/data/RECORDING_ID/source.json api/data/RECORDING_ID/games/*/source.json
 
 ## First time
 
@@ -62,6 +66,8 @@ It saves a dated copy in `deploy/backups/` (not in git), then updates `api/data`
 has entries the site does not (for example after someone pressed Undo on a correction that came
 from the PC), it keeps yours and saves the site's next to it as `*.server.json`. To accept the
 site's: `mv edits.server.json edits.json` in that game folder.
+
+Then read them on your PC, at http://localhost:8000/feedback (your `PORT`).
 
 ## Backup
 
