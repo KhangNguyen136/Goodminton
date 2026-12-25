@@ -167,6 +167,7 @@
       <video id="v" preload="auto" muted playsinline controls></video>
       <div id="tags"></div>
     </div>
+    <div id="novideo" class="warn" hidden></div>
     <div id="scoreline"></div>
     <div id="state" class="warn" hidden></div>
     <div id="cardrow">
@@ -205,14 +206,14 @@
 
     <details id="more">
       <summary data-t="more"></summary>
-      <details name="fix">
+      <details name="fix" class="needsvideo">
         <summary data-t="fixTimes"></summary>
         <div class="row">
           <button id="starts" class="act" data-t="startsHere"></button>
           <button id="ends" class="act" data-t="endsHere"></button>
         </div>
       </details>
-      <details name="fix">
+      <details name="fix" class="needsvideo">
         <summary data-t="fixMissing"></summary>
         <div class="row">
           <button id="add" class="act"></button>
@@ -305,7 +306,8 @@ const T = {
     first: "This is the first rally.",
     unwatched: "Not watched yet: {n}. Press “{button}” to go to the first one.",
     noDoubt: "No more doubtful rallies.",
-    videoError: "The video cannot be played. Reload the page to try again.",
+    videoError: "The video cannot be played here. You can still correct who won and write comments.",
+    videoRetry: "Reload the page to try again.", onYouTube: "Watch this rally on YouTube",
     notReady: "This game is not ready to review yet.",
     loadFail: "Cannot load this game: {reason}. Reload to try again.",
     noId: "No game chosen. Open this page from the game’s page.",
@@ -364,7 +366,8 @@ const T = {
     first: "Đây là pha đầu tiên.",
     unwatched: "Còn {n} pha chưa xem. Bấm “{button}” để tới pha chưa xem đầu tiên.",
     noDoubt: "Không còn pha nào cần xem lại.",
-    videoError: "Không phát được video. Tải lại trang để thử lại.",
+    videoError: "Không phát được video ở đây. Bạn vẫn có thể sửa bên thắng và viết góp ý.",
+    videoRetry: "Tải lại trang để thử lại.", onYouTube: "Xem pha này trên YouTube",
     notReady: "Ván này chưa sẵn sàng để xem lại.",
     loadFail: "Không tải được ván này: {reason}. Tải lại trang để thử lại.",
     noId: "Chưa chọn ván. Hãy mở trang này từ trang của ván đấu.",
@@ -393,6 +396,7 @@ let note = null;       // [text key, values] shown under the buttons
 let failure = null;    // [text key, values]: the page cannot be used
 let addFrom = null;    // start of the missed rally being added
 const saves = [];      // number of saved corrections after each one made on this page
+let noVideo = false;   // neither YouTube nor the file plays: nothing here may use the video's time
 let rallyOver = false; // the video is past the end of the rally on screen
 let offerUndo = false; // the last action saved a change: show "Saved. Undo"
 const photos = {};     // player id -> picture, once it has loaded
@@ -501,6 +505,7 @@ window.addEventListener("blur", () => setTimeout(() => {
 // ---------------------------------------------------------------- playback
 
 function playSpan(from, to) {
+  if (noVideo) return;
   stopAt = to;
   if (v.readyState < 1) { pending = [from, to]; return; }
   v.currentTime = Math.max(0, from);
@@ -610,7 +615,7 @@ function frame() {
     const r = view.rallies.find((x) => t >= x.start_t && t < x.end_t);
     if (r && r.key !== cur) { cur = r.key; note = null; offerUndo = false; render(); }
   }
-  const r = rally(), ended = !!r && t >= r.end_t;
+  const r = rally(), ended = !!r && (noVideo || t >= r.end_t);
   if (ended !== rallyOver) { rallyOver = ended; renderScore(r, index()); }
   const ph = $("ph");
   if (ph) ph.style.left = `${pct(t)}%`;
@@ -796,7 +801,7 @@ function renderCard(r) {
   $("cardlen").textContent = t_("seconds", {s: num(r.end_t - r.start_t)});
   const after = view.rallies[index() + 1];
   $("doubts").replaceChildren(...r.doubts.map((d) =>
-    h("div", {className: "warn"}, icon("warning"), h("div", {}, t_(`d_${d}`), d === "gap_after" && after
+    h("div", {className: "warn"}, icon("warning"), h("div", {}, t_(`d_${d}`), d === "gap_after" && after && !noVideo
       ? button(null, {onclick: () => playSpan(r.end_t, after.start_t)},
           icon("play"), t_("watchBreak", {s: Math.round(r.break_after_s)}))
       : ""))));
@@ -829,6 +834,18 @@ function renderCard(r) {
       onclick: () => send({kind: "players_swapped", rally: r.key, side, swapped: !on}),
     }, on ? icon("check") : null, t_("swap", {a: label(a), b: label(b)}));
   }));
+}
+
+// without a video: say so, link to the rally on YouTube, and hide what needs the video's time
+function renderNoVideo(r) {
+  for (const el of [$("stage"), $("speed"), ...document.querySelectorAll(".needsvideo")]) el.hidden = noVideo;
+  $("novideo").hidden = !noVideo;
+  if (!noVideo) return;
+  const from = Math.max(0, Math.floor((r ? r.start_t : view.window[0]) - LEAD_S));
+  $("novideo").replaceChildren(icon("warning"), h("div", {}, t_("videoError"), ...(view.youtube ? [
+    ` ${t_("videoRetry")} `,
+    h("a", {className: "text", target: "_blank", rel: "noopener", textContent: t_("onYouTube"),
+      href: `https://youtu.be/${view.youtube}?t=${from}`})] : [])));
 }
 
 function renderBar() {
@@ -914,6 +931,7 @@ function render() {
   $("savedbar").hidden = !(offerUndo && canUndo());
   renderScore(r, index());
   renderCard(r);
+  renderNoVideo(r);
   renderBar();
   renderList();
   renderStats();
@@ -996,6 +1014,7 @@ document.addEventListener("keydown", (e) => {
 // ---------------------------------------------------------------- start
 
 function listen() {
+  const mine = v;
   v.addEventListener("loadedmetadata", () => {
     v.playbackRate = v.defaultPlaybackRate;
     if (pending) { const [from, to] = pending; pending = null; playSpan(from, to); }
@@ -1005,7 +1024,10 @@ function listen() {
   v.addEventListener("seeking", () => { if (stopAt !== null && v.currentTime >= stopAt) stopAt = null; });
   v.addEventListener("jumped", jumped);
   v.addEventListener("error", () => {
-    if (v instanceof YouTube) useFile(); else { note = ["videoError"]; render(); }
+    if (mine !== v) return;  // a player already given up
+    if (v instanceof YouTube) { useFile(); return; }
+    noVideo = true; addFrom = null; v.pause();
+    if (view) render();
   });
 }
 function setPlayer(player, rate) {

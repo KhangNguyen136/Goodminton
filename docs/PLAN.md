@@ -59,7 +59,8 @@ many downloads from servers; from a home connection it is less likely.
 - [ ] Corrections and feedback are backed up and come back to the PC, and new games go up without
       overwriting them: `deploy/sync.py` works against the built image on this Mac (push, use, restart, pull), not
       yet on a real host.
-- [ ] A game without a YouTube copy shows no broken video: the local file is not on the server.
+- [x] A game without a YouTube copy shows no broken video: the report hides it, the review page says so and
+      hides the corrections that need the video's time (also when YouTube cannot play).
 - [ ] Tried on a real iPhone and a real Android phone, and in Zalo's or Messenger's built-in browser.
 - [ ] Players agreed to be shown to anyone who has the link; the privacy items in [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md).
 - [ ] The YouTube title and channel name are what members should see (today "December 2, 2026").
@@ -85,6 +86,8 @@ P1 to P4.
   be drawn over YouTube's player.
 - **Report and review page** (Dec 24): the video and the live score come first, the result further
   down; the games are a small menu without scores; everyone sees every player's results for now.
+- **Launch with files, no database, and one shared member code** (Dec 25). A database (Postgres) comes with
+  personal accounts, player history across games, an automatic job queue, or a second app on the same data.
 - **Tips use positions only** until hits can be trusted.
 - **Test labels are not made by Claude.** Labels Claude made may guide development, not prove a result.
 - **Permissive licences only**; tour footage stays private.
