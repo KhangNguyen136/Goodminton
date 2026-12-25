@@ -5,8 +5,9 @@ supplies the criteria for technique checks, and gives the advice text its reason
 How it is used: [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md). How to extend it:
 [prompts/badminton-knowledge.md](history/prompts/badminton-knowledge.md).
 
-**Status (Dec 23, 2026).** Covered: smash technique, doubles rotation, doubles defence, doubles serve,
-return and third shot. Partly: recovery, taking it early, split step. Not yet: first step, lunge.
+**Status (Dec 25, 2026).** Covered: smash technique, doubles rotation, doubles defence, doubles serve,
+return and third shot, recovery after each shot (level doubles), split step. Partly: taking it early, first
+step and landing after a smash (timing comes from singles or laboratory studies). Not yet: lunge.
 For AX, AY and FS (smash), still frames were looked at as well as the words. Every doubles source
 was **read from words only**, so court positions the coaches draw or point at are missing unless
 they also say them. No source gives a distance or a time that could be a pass mark for club level
@@ -36,9 +37,9 @@ is written as missing, never filled in.
 | JB | [Doubles defensive positioning, dos and don'ts](https://www.youtube.com/watch?v=QfBFWBwX4p4), Jacobs Badminton, Apr 2022, 7:47 | Automatic captions |
 | AY2 | [Doubles defence, Olympian edition](https://www.youtube.com/watch?v=bTMZeoTSt_A), Aylex Badminton Academy with "Toby", Sep 2023, 5:24 | Automatic captions |
 | GBC | [Court positioning in doubles](https://www.robinson.cam.ac.uk/iar1/badminton/Graduates_Badminton_Club_Doubles_Court_Positioning.pdf), Ian Rudy, Graduates' Badminton Club, Cambridge, 2011, 4 pages | Text. A club's own guide, not a coach: useful for club faults, not counted as a coaching source |
-| BWF2 | BWF Coach Education, Coaches' Manual [Level 2](https://development.bwfbadminton.com/wp-content/uploads/2016/08/BWF_Coach_Manual_Level_2_English.pdf) | Defence strokes, movement and tactics modules. **No doubles rotation or positioning in it**: its tactics module is about match coaching |
+| BWF2 | BWF Coach Education, Coaches' Manual [Level 2](https://development.bwfbadminton.com/wp-content/uploads/2016/08/BWF_Coach_Manual_Level_2_English.pdf) | Defence strokes, movement and tactics modules. Page numbers are the printed ones. **No doubles rotation or positioning in it**: its tactics module is about match coaching |
 | K20 | King et al. 2020, [Kinematic determinants of shuttlecock speed in the jump smash](https://doi.org/10.3390/app10041248), Applied Sciences 10(4), 1248 | Main text; tables not checked |
-| JD | [Winning Badminton Doubles](https://worldbadminton.com/books/documents/WinningBadmintonDoubles.pdf), Jake Downey, A & C Black. The copy shows no year; its examples are from the 1970s and early 1980s | Text of chapters 2-4 and 7 (parts), 6, and the serve practices. **Page numbers are those of the PDF file**, because the printed ones are partly missing. Scanned text, sometimes garbled. Court diagrams not read |
+| JD | [Winning Badminton Doubles](https://worldbadminton.com/books/documents/WinningBadmintonDoubles.pdf), Jake Downey, A & C Black. The copy shows no year; its examples are from the 1970s and early 1980s | Text of chapters 2-4 and 7 (parts), 6, the serve practices, and the charts of what each player does after each shot (p. 15-21). **Page numbers are those of the PDF file**, because the printed ones are partly missing. Scanned text, sometimes garbled. Court diagrams not read |
 | BI-SV | [The 4 best serves in men's doubles](https://www.youtube.com/watch?v=zFV-2kfG4D4), Badminton Insight, Nov 2022, 10:54 | Full subtitles |
 | BI-RS | [The 5 best returns of serve in men's doubles](https://www.youtube.com/watch?v=ksGDXRVpJeI), Badminton Insight, Nov 2022, 8:23 | Full subtitles |
 | BI-RB | [How to return the serve](https://www.youtube.com/watch?v=eXIRaSN7Vvg), Badminton Insight, Nov 2020, 4:34 | Full subtitles |
@@ -61,6 +62,13 @@ is written as missing, never filled in.
 | JK | [The biggest mixed doubles return mistake](https://www.youtube.com/watch?v=M9GHx057IC4), Joonas Korhonen, May 2026, 3:56 | Automatic captions |
 | BL | [Who takes the push after your short serve?](https://www.youtube.com/watch?v=1kp45_6LZoU), Badminton Lab, Nov 2026, 5:41. Its own analysis of almost 3,900 short serves in 58 BWF doubles matches (DShuttleNet dataset) | Automatic captions and the video's description. **Not a coach: measurements of professionals.** Method and position error not given. Its advice quotes BWF1 and BI, so it is not counted as a coaching source |
 | LAW | BWF Laws of Badminton, Section 4.1, [version 2.1, May 2023](https://cob.org/wp-content/uploads/Section-4.1-Laws-of-Badminton-29-May-2023-V2.1.pdf) | Laws 9 and 11. The [2025 laws](https://worldbadminton.com/laws/rules_2025.htm), in force until Jan 3, 2027, were checked through a page summary and say the same on these points |
+| BI-SP | [The split step](https://badminton-insight.com/the-split-step/), Badminton Insight, web article | Text; pictures not looked at |
+| BI-JO | [The jump-out smash](https://badminton-insight.com/the-jump-out-smash-in-badminton/), Badminton Insight, web article, forehand side only | As BI-SP |
+| H16 | Hsueh, Pan and Tsai 2016, [Hop timing of split step](https://ojs.ub.uni-konstanz.de/cpa/article/view/6891), ISBS conference, 4 pages | Full text. **Laboratory, singles movement:** 8 elite male college players, fastest of 3 tries in each of 6 directions |
+| SN25 | Shishido and Nishijima 2025, [Split-step skills of the world's top athletes](https://doi.org/10.1371/journal.pone.0316632), PLOS ONE 20(1) | Main text; figures not read. **Men's singles only:** 3 players at the 2023 World Championships, moving to the forehand rear corner, from 30 fps video |
+| HU20 | Hung et al. 2020, [Landing strategies, backhand-side lateral jump smash](https://pmc.ncbi.nlm.nih.gov/articles/PMC7386134/), J. Human Kinetics 73 | Abstract, method, discussion, conclusion. Laboratory, 16 elite men, one-foot landing |
+| YE25 | Yeap et al. 2025, [Knee angles and landing in the jump smash](https://pmc.ncbi.nlm.nih.gov/articles/PMC12024612/), Bioengineering 12(4) | Abstract, conclusions, limits. Laboratory, 21 junior boys, one-foot landing |
+| HE25 | He et al. 2025, [Unanticipated smash landing](https://doi.org/10.3389/fbioe.2025.1609911), Frontiers in Bioengineering and Biotechnology 13 | Abstract, limits, conclusion. Laboratory, 13 trained women, backhand rear corner |
 
 All BI codes are the same two coaches: **count them as one source** (Langridge speaks only in
 BI-R). The same goes for PS1-PS8, for BF and BF3, and for AY-AY6 with MB: AY4-AY6 are mostly Mathias
@@ -417,8 +425,10 @@ just played and is never a habit. Many rallies need none.
 - Applies to: all doubles; attack turning into defence.
 - Maps to: D1, D3.
 - Better means: both in place before the opponents hit.
-- Who goes where: if one is already nearer a side, they take it. If unclear, the front player picks and the
-  rear player, who can see, takes the other (GBC p. 2 and 4, a club rule; no coach here states one).
+- Who goes where: after a lift from the front, the front player drops straight back on the side they are on.
+  The rear player can see that and moves across to the other side. From the centre, the front player picks,
+  unless the pair agreed otherwise (JD p. 46; GBC p. 2 and 4 says the same). After a clear, the rear player
+  comes forward and the front player has moved over to the other half (JD p. 35).
 - Does not apply: a flat lift the front player lets go over, leaving the rear player to deal with it
   (BI-R 06:08).
 - Usual club fault: the front player stays put after the partner's clear and gets smashed at (GBC p. 3).
@@ -430,7 +440,7 @@ just played and is never a habit. Many rallies need none.
   play it out and discuss the shapes (BWF1 p. 176-177).
 - Men's, women's, mixed: same in level doubles. In mixed the man should lift high to his own side so that
   the woman has time to move back (BI-M 05:09).
-- Sources: BWF1 p. 148, 157, 168. BI-R 05:56, BI-A 03:54 and 07:32. PS1 05:34-06:35.
+- Sources: BWF1 p. 148, 157, 168. BI-R 05:56, BI-A 03:54 and 07:32. PS1 05:34-06:35. JD p. 35, 45, 46.
 
 ### R7 When side by side is right in attack
 - Principle: in a flat exchange each player covers their own side. When the partner is about to finish at
@@ -482,8 +492,8 @@ just played and is never a habit. Many rallies need none.
   the middle and stands closer to the net, because cross-court shots take longer to arrive.
 - Applies to: all doubles; defence with the shuttle in a corner.
 - Maps to: D1, D2; new measure (stagger).
-- Better means: a slanted line, not a level one. PS1 (05:59) puts it as both being about the same distance from
-  the shuttle, which gives the same shape.
+- Better means: a slanted line, not a level one. PS1 (05:59) and JD (p. 53) put it as both being
+  about the same distance from the attacker, which gives the same shape when the attack is from a side.
 - Does not apply: when the shuttle is in the middle of their rear court.
 - Usual club fault: standing exactly level (JB 00:00), or leaving a gap at the tramline (JB 01:35).
 - How we could measure it: at the opponents' hit, the difference between the two defenders' distances from
@@ -497,7 +507,7 @@ just played and is never a habit. Many rallies need none.
   defender (BWF1 p. 178), and a wide, deep lift lets her stand further forward.
 - Sources: BWF1 p. 157, 168, 178 (the cross-court defender "can" stand further forward, said about an
   attacker in a rear corner). JB 00:16-01:35 and 03:14-03:50. BI-D 02:18-03:03 (covers the middle and
-  stands further over; it does not say further forward). PS1 05:34-06:35.
+  stands further over; it does not say further forward). PS1 05:34-06:35. JD p. 53.
 
 ### F3 How deep to stand
 - Principle: step up when your lift puts the attacker under pressure; go back when it is short.
@@ -814,7 +824,7 @@ What follows, all our inference:
 ### Base position
 - Principle: the base is where you can best deal with the likely replies. It moves with the rally and
   is not a fixed spot.
-- Applies to: singles and doubles.
+- Applies to: singles and doubles. For the place after each shot in level doubles, see M1-M4.
 - Maps to: P1.
 - Good direction: closer to the right base for that shot. P1 uses the player's own median position
   per formation and phase, which shows habit and not whether the habit is good. It also ignores which
@@ -826,15 +836,169 @@ What follows, all our inference:
 - Sources: BWF1 p. 135 and 142.
 
 ### Split step
-- Principle: a small jump just before the opponent hits, landing as they hit or just after, then
-  push off quickly.
-- Applies to: singles and doubles.
+- Principle: a small, low hop as the opponent hits, knees bent, wider than shoulder width, then push off at
+  once. The foot further from where you want to go lands first and does the pushing.
+- Applies to: singles and doubles; wherever you are when the opponent hits, not only at the base.
 - Maps to: N2.
-- Good direction: landing at or after the opponent's hit. BWF1 gives no time in milliseconds.
-- How we could measure it: pose (A3).
-- Why it matters: you move off faster and can change direction.
-- Drills: shadow split steps on a call, then followed by a chassé (BWF1 module 6).
-- Sources: BWF1 p. 53 and 135.
+- Better means: landing just after the opponent's hit, not before it.
+- **When to start, the sources disagree:** just before the hit (BWF1 p. 53, BI-SP). Measured on 8 elite men, the
+  hop started 0.01-0.04 s **after** the hit and landed about 0.12-0.14 s after it (H16; its own discussion
+  says 0.15 and its conclusion recommends 0.18). As advice, "go as they hit" fits both.
+- **Hop or not:** BWF1 calls it a shallow jump. BI-SP says it is not a jump, and that rising more than the width
+  of a racket grip slows you down. Both want it low.
+- Does not apply: when you follow a rear-court attack in with a running step (BI-SP). For a smash at the
+  body, land on both feet together, or skip it (BI-SP). Beginners may learn it two-footed (BWF1 p. 53).
+- Usual club fault: straight legs; hopping too early, so the bounce is gone; running back to the base to
+  do it after the opponent has already hit (BI-SP).
+- How we could measure it: ankles around the opponent's hit, near players only. The hop lasts about 0.1 s in
+  H16: 6 frames at 60 fps, 3 at 30.
+- **Check on our side:** N2 is defined as up and down within 0.15-0.45 s. That could miss hops as quick as
+  H16's; check it on labelled clips before building N2.
+- Status: needs pose at 60 fps **and** reliable times for the opponents' hits. A hit time wrong by 0.05 s
+  would hide the difference between early and late.
+- Why it matters: the bounce lets you move off faster and in any direction.
+- Drills: shadow split steps on a call, then followed by a chassé (BWF1 module 6). A partner throws a shuttle
+  and the throw is the cue (BWF2 p. 133, BI-SP).
+- Men's, women's, mixed: no source separates them. H16 is men only.
+- Sources: BWF1 p. 53 and 135. BWF2 p. 65 and 133. BI-SP. H16.
+
+### Recovery after each shot, level doubles
+
+Recovery is not "back to the middle": you go where the likely replies are (BWF1 p. 51, BWF2 p. 76). **How soon:** in
+place, and ready to split step, before the opponents hit. No source gives seconds or meters. What they do
+say is that the shot sets the time you have: high and deep gives time, flat and fast takes it away.
+
+| Your shot | You go | Your partner | Entry |
+|---|---|---|---|
+| Smash or drop from the back | Forward to the middle of midcourt, behind your partner. If they push or drive the reply: level with your partner | Into the front for a block | M1; R2 on a short lift |
+| Clear | Forward to midcourt, side by side | The other half, level | M2, R6 |
+| Net kill | Back to the edge of the front court, racket up | Middle of midcourt | M3 |
+| Tight net shot | Stay close, ready for the net reply; back behind the T if they lift | Midcourt, covering you | M3 |
+| Lift from the front | Straight back to midcourt on your side | Across to the other half | M3, R6 |
+| Block or push from defence | In behind a good one; hold your half if it is loose | Rear court if you go in | M4, R5 |
+
+From JD p. 15-21 (charts), 35, 45, 46 and 52, except the last row (R5). JD is an old book about level doubles: BWF2 and
+BI agree where they speak, but its court diagrams were not read.
+
+### M1 After a smash or drop from the back: come forward at once
+- Principle: land, then move forward straight away to cover behind your partner. Split step as the
+  opponents hit. If they lift, go back again.
+- Applies to: level doubles, front and back; from the rear court.
+- Maps to: P1, D3.
+- Better means: already in midcourt at the opponents' hit, not still at the back line.
+- **How far, the sources differ:** JD (p. 15-17) stops the smasher in midcourt behind the partner, and brings
+  them level only against a push or a drive. BI, PS and BF let them go all the way in, but only on a short lift
+  (R2). BWF2 (p. 79) offers both: a split step at once, or running on in when the opponents are in trouble,
+  which makes a lift over your head hard to reach.
+- Does not apply: when your partner says or shows they are stuck (R4).
+- Usual club fault: hitting harder than you can recover from. The shuttle comes back sooner while you are still
+  landing (JD p. 32). A steeper or softer shot is better then (JD p. 33).
+- How we could measure it: after a player's rear-court hit that the opponents play low, the distance moved
+  forward by the opponents' hit. Compare the player with their partner, and won with lost points.
+- Status: needs reliable hits (time, hitter, and whether the shot went up or down). No pose needed.
+- Why it matters: after a smash or a drop the shuttle is back within a moment, so there is no time to
+  watch (BWF2 p. 79).
+- Drills: chain it: the smash, then the landing and first step, then the split step as a partner blocks (chaining
+  from BWF1 p. 68 and BWF2 p. 81).
+- Men's, women's, mixed: JD's charts are for men's and women's doubles alike. In mixed see R2.
+- Sources: JD p. 15-17, 32, 33. BWF2 p. 79.
+
+### M2 After a clear: high enough to get side by side
+- Principle: a clear gives the attack away, so hit it high enough to be back in midcourt, level with your
+  partner, before they smash. A flat, attacking clear is only for when you are on balance.
+- Applies to: level doubles; from the rear court.
+- Maps to: D1, D3, P1.
+- Better means: side by side at the opponents' next hit (R6).
+- Does not apply: an attacking clear that gets behind them; you still go to midcourt, but expect a weaker reply.
+- Usual club fault: a flat clear under pressure, so they attack before you are set (JD p. 34).
+- How we could measure it: formation, and the hitter's distance from the net, at the opponents' hit after a
+  clear. The shuttle's height in flight would show whether the clear bought time.
+- Status: needs reliable hits.
+- Why it matters: when you are late and behind the shuttle, time is worth more than pace (JD p. 35).
+- Drills: from a deep, late position, clear high and straight or to the middle, then both take a side before a
+  partner smashes (our wording of JD p. 35, not a drill it gives).
+- Men's, women's, mixed: same in level doubles. In mixed, a woman caught at the back by a flick can clear to win
+  time to recover (BWF1 p. 175, JD p. 124).
+- Sources: JD p. 17, 34, 35. BWF1 p. 117 (a defensive clear gives time for balance and position).
+
+### M3 After a net shot or a lift: stay for one, go back for the other
+- Principle: after a tight net shot taken early, stay near and threaten the reply. After a lift, take a short
+  step to get your balance, then go straight back to midcourt and split step.
+- Applies to: level doubles; the front player.
+- Maps to: D1, D3.
+- Better means: near the net at the opponents' hit after a net shot; in midcourt, on your own side, after a
+  lift.
+- Does not apply: after a net kill, don't stand and admire it: move back to the edge of the front court,
+  even if it looked like a winner (JD p. 45). After a loose net shot they can hit down: your partner plays it.
+- Usual club fault: shallow lifts under pressure, which leave no time to get back (JD p. 83).
+- How we could measure it: the front player's distance from the net at the opponents' next hit, split by
+  whether our shot was short or long.
+- Status: needs reliable hits. No pose needed. The lift or net shot has to be told apart from the reply's place.
+- Why it matters: a net reply is the only quick one after a tight net shot; after a lift it is the smash.
+- Drills: lunge, net shot, one chassé back (BWF1 p. 68); then the same with a lift, going back to midcourt
+  (the second half is ours).
+- Men's, women's, mixed: same in level doubles. In mixed the woman's place after a lift differs (F2, R6).
+- Sources: JD p. 21, 45, 46, 83. BWF2 p. 80 (movement after a lift and an early net shot; not doubles only).
+  BWF1 p. 101 and 103 (a higher lift gives time for position and balance).
+
+### M4 After a block, push or drive from defence
+- Principle: a good block earns the move in (R5). A loose one does not: keep your half of the court.
+- Applies to: level doubles; from midcourt, side by side.
+- Maps to: D3, P1.
+- Better means: as R5. After a flat drive, stay level and ready: it comes back quickest.
+- **The sources differ:** JD's charts (p. 18, 19) keep both players level in their own halves until the reply
+  is seen. BWF1, BI and BF send the hitter in behind a good block at once (R5, 4 sources). Use R5.
+- How we could measure it, status: as R5.
+- Sources: JD p. 18, 19. R5's.
+
+### M5 First step
+- Principle: push off with the foot further from the shuttle, as soon as you have seen where it goes.
+- Applies to: singles and doubles. **The timings are from singles or singles movement only.**
+- Maps to: N1.
+- Better means: sooner after the opponent's hit, compared with the player's own other corners. There is no club
+  number to aim at.
+- What was measured: a foot leaves the ground 0.24-0.25 s after the opponent's hit (SN25: three of the
+  world's best men, towards the forehand rear corner, measured to about one frame of 0.03 s). Each foot's
+  hardest push came on average 0.27-0.39 s after it, depending on direction (H16, Table 1). H16 concludes that judging the shot and
+  pushing off should take under 0.3 s.
+- Does not apply: a player who guesses early moves before the hit. That is a choice, not a fast reaction, and
+  should be counted apart.
+- Usual club fault: none stated in these sources beyond the split step's.
+- How we could measure it: start of the hips' movement after the opponents' hit, per corner, near players only.
+- Status: needs pose at 60 fps **and** reliable times for the opponents' hits. At 30 fps one frame is
+  already 0.03 s.
+- Why it matters: it is the time you can win without running faster.
+- Drills: the thrown-shuttle drills under Split step. A partner points a racket and you move off that way
+  (BWF2 p. 132).
+- Men's, women's, mixed: both studies are men only.
+- Sources: H16, SN25. BI-SP (which foot). BWF1 p. 53 (the foot that lands first sets the direction).
+
+### M6 Landing after a smash
+- Principle: land softly, with bent knees, so that the landing is already the start of the way back.
+- Applies to: singles and doubles; jump smashes and scissor-kick smashes.
+- Maps to: new measure (time from landing to moving forward), close to T1 and P1.
+- Better means: less time from landing to moving forward again. No source gives a time.
+- **Which feet depends on the smash:**
+  - Scissor kick: back foot, then front foot, in quick succession (BWF1 p. 118, 120).
+  - Jump-out smash off a flat lift, forehand side: both feet together if you can (BI-JO). BWF2 (p. 79) then
+    pivots at once, racket leg leading, and warns that this makes it harder to get back to that corner.
+  - Backhand-side jump-out: the studies had players land on one foot (HU20, HE25). BI-JO does not cover it.
+- Does not apply: don't judge a landing when the player was stretched or falling. After a full-speed
+  jump-out you can't be back at once, so the placing of the smash has to buy the time (BI-JO).
+- Usual club fault: a swing so big that it spins you round and slows the way back (BI-JO, jump-out smash).
+- How we could measure it: ankles for the landing, hips for the turn forward. One foot or two is visible from
+  behind; knee angle is not reliable from one camera.
+- Status: needs pose at 60 fps and reliable hits. Few jump smashes a game.
+- **Never report it as injury risk.** The studies are about knee load in laboratories, measured none of our
+  players and give no limit we could see on video. What they support as plain advice: knee in line with the
+  toes and bent on landing (YE25), and practise with a real or hanging shuttle, because landings after shadow
+  swings had lower forces than after real smashes (HU20). Not knowing what comes next made landings harder in HE25.
+- Why it matters: until you have landed and turned, half the court is your partner's alone.
+- Drills: jump over the tramline and land on the balls of the feet, with ankles, knees and hips bending (BWF1
+  p. 63). Then jump out, land, one chassé back (BWF2 p. 81).
+- Men's, women's, mixed: HU20 and YE25 are men and boys, HE25 women. None compares them.
+- Sources: BWF1 p. 61, 63, 118, 120. BWF2 p. 79, 81. BI-JO. HU20, YE25, HE25. JD p. 78 (light landing, quick
+  recovery, for the rear player).
 
 ## Candidate new measures
 
@@ -847,7 +1011,7 @@ Pose and hits are both still being checked, so only ranks 1-3 are possible today
 | 2 | **Places at the serve**: the back partner's depth and distance from the centre line, and the front player's distance behind the short service line | SR1, SR2 | Server's partner: 4. Receiver's partner: 3. Receiver: 4, no fixed direction | Positions now, near pair first. The receiver's distance also needs who served |
 | 3 | **Attack, defence or unclear from both pairs' shapes** | Attack or defence from positions alone | 3 for each shape (one a club guide); the rule is ours | Positions now, but check against hand-marked phases first |
 | 4 | **Attack by shot direction**, clears counted as defence. Corrects D1 and D3 | What counts as attacking | 3 for the shape after a lift; clears: 1 club guide | Needs reliable hits |
-| 5 | **Pair shift and slant** at the opponents' hit: towards the shuttle, cross-court defender further forward | F1, F2 | Shift: 3. Further forward: 2, PS close | Needs reliable hits |
+| 5 | **Pair shift and slant** at the opponents' hit: towards the shuttle, cross-court defender further forward | F1, F2 | Shift: 3. Further forward: 2, plus PS and JD as equal distance | Needs reliable hits |
 | 6 | **Front player's place** in attack: distance from the net, shuttle's side | R1 | 3 | Needs reliable hits |
 | 7 | **Formation at the opponents' hit** after our lift or clear, in place of D3's seconds | R6 | 3 | Needs reliable hits |
 | 8 | **Going in after a block**, partner taking the rear | R5 | 4 | Needs reliable hits; few events |
@@ -857,7 +1021,7 @@ Pose and hits are both still being checked, so only ranks 1-3 are possible today
 | 12 | **Defence depth** after deep and short lifts | F3 | 3 | Needs reliable hits |
 | 13 | **Smash heights**: reach (S2), racket elbow (S11), free arm (S1) | S1, S2, S11 | 2 or more each | Needs pose error first |
 | 14 | **Smash depth** | S3 | 1 on depth | Needs reliable hits; few smashes |
-| 15 | **Split-step timing** (already N2) | Split step | 1 | Needs pose |
+| 15 | **Split-step timing** (already N2) | Split step | 2, plus 1 study | Needs pose at 60 fps and reliable hits |
 
 ## Unread or unusable sources
 
@@ -868,8 +1032,8 @@ Pose and hits are both still being checked, so only ranks 1-3 are possible today
 - The Badminton Bible (badmintonbible.com), doubles section and serve and return pages: **blocked by the
   company web filter**, so not read. It looks like the most detailed written source on defence angles and lift
   direction.
-- *Winning Badminton Doubles*, Jake Downey: now readable, see JD. Chapters 1, 5 and 8 and most of the
-  practices are not used yet.
+- *Winning Badminton Doubles*, Jake Downey: now readable, see JD. Chapters 1 and 8, most of
+  chapter 5 and most of the practices are not used yet.
 - YouTube refused the subtitles (too many requests), so not read: Jacobs Badminton, *4 positions all players
   must learn* (06tQXbHbXhA); The Badminton Zone, *Dominate the 3rd shot in doubles* (wdL4jWSEkNI).
 - BWF's own Level 1 video on level doubles serve and return: not found by search. The mixed one (oWXB1-SSVEM)
@@ -879,6 +1043,9 @@ Pose and hits are both still being checked, so only ranks 1-3 are possible today
 - Read but not used: Badminton Famly's third shot video (cXJL3yjsH-A, strokes only), Coach Kennie on doubles
   positions (701uhoUY5fY, captions garbled where it matters), JAHO Badminton on doubles mistakes (TpLl14Jz5cs).
 - Paul Stewart's parts 2 and 3 on level doubles: members only.
+- Study of jump height and landing after the smash (University of Granada journal, ugr.es): the page gave no
+  text, so not read.
+- Read but not used: Badminton Insight's article on singles defence (singles only; repeats BI-SP on timing).
 - badmintonfanatiker.com and an ST Badminton Academy page: found, not used; no recognised coach named.
 
 ## To check in the picture
@@ -905,9 +1072,6 @@ For the serve and return, the coaches point at places the words leave out:
 - The pose error for S1, S2 and S11, then pass marks from our own players' strokes.
 - Hand-checked hits, before any measure marked "needs reliable hits".
 - A second coaching source on lift direction in level doubles (F4).
-- Who takes which side after a lift (R6) now has a coaching source, not yet worked into that entry: JD (p. 46)
-  has the front player drop straight back on the side they are on and the rear player move to the other. JD
-  (p. 53) also gives a second source for both defenders being equally far from the attacker (F2).
 - Who served, from something better than hand labels, before SR3 or the receiver's part of SR2 can run on
   every game.
 - Phases marked by hand on a few rallies, to test the shape rule in Attack or defence from positions alone.
@@ -916,4 +1080,8 @@ For the serve and return, the coaches point at places the words leave out:
   court, and only the words were read.
 - Women's doubles from a women's doubles coach. Apart from BWF1, the level doubles sources speak about
   men's doubles or don't separate the two.
-- Topics still to cover: recovery after each shot type, and footwork timing.
+- Footwork timing in **doubles**: every number found is from singles or a laboratory, from men, and from elite
+  players. No time to recover, in seconds, was found for any level.
+- A second coaching source for the whole recovery table (M1-M4): most of it rests on JD alone. JD's court
+  diagrams (figs. 4-6, 20-22, 40, 58-65) would also give the places.
+- A coach on the backhand-side landing (M6), and the lunge.

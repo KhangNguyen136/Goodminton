@@ -64,17 +64,35 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
 1. **Labels.** Let the user mark every near stroke, with which partner hit it, over one continuous stretch of
    game 1 and one of game 3, pauses included. Aim for at least 80 real near strokes per game. The labelling page
    knows only near and far today, so it needs the partner added. The page must not show the pipeline's answer.
+   **Page ready (Dec 25), waiting for the user's marks:** `/label?match=2b2dc186e95f.g1&near&from=10&to=450` and
+   `/label?match=2b2dc186e95f.g3&near&from=1235&to=1686` (both ends lie in a pause; go on past the end if there are
+   fewer than 80 strokes in rallies). Saved to `near_strokes.json`, not `labels.json`: its readers expect both sides.
 2. **Test.** Find near strokes from pose (the racket arm's swing) together with the shuttle passing near that
    hand. Tune on game 1, freeze the numbers, then score game 3 once. Write a new file; `hits.json` stays as is.
+   **Built Dec 25, not tuned:** `cli near-strokes` (proposals, `--left` names left-handers) and
+   `cli near-strokes-eval` (against the marks). After changing `NearStrokeParams`, `--rescore` takes seconds on
+   the saved pose. Game 1's P2 is left-handed (`--left P2`); both near players of game 3 are right-handed
+   (the user, Dec 25). Not run on game 3. First look and known weak spots: [history/REVIEW.md](history/REVIEW.md).
 3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player
-   **and** at least 70% of the real near strokes are found. Both bars were proposed by Claude: confirm them
-   before scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
+   **and** at least 70% of the real near strokes are found. The user agreed to both
+   bars on Dec 25, before any scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
+   **Which two numbers decide** (fixed Dec 25, before any marks existed), both from `cli near-strokes-eval`,
+   a match being within 0.3 s:
+   - *Name right, 90%:* proposals that match a mark of the same player, out of all proposals. A proposal where
+     nobody hit counts as wrong; one on a "can't tell" mark is left out. Shuttles knocked back between points
+     count too, and the output says how many of the right ones they are.
+   - *Found in rallies, 70%:* marks in rallies that a proposal matches, whichever partner it names, out of all
+     marks in rallies. The same number over all marks, with those between points, is printed for information only.
 4. **If it passes, tips that need hits**, in this order: recovery, rotation, attack and defence; then smash
    technique; then split step and first step, which also need labels at 60 fps. Every tip follows the evidence
    rule in [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md).
 5. **Possible without hits:** defenders moving sideways together, and places at the serve (ranks 1 and 2 under
    "Candidate new measures" in [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md)).
+   **Checked Dec 25, nothing left to build:** moving together cannot be told from chance in one game
+   ([history/REVIEW.md](history/REVIEW.md)), and places at the serve are already in the club report.
 6. **Coaching knowledge:** research only what is missing: recovery after each shot type, and footwork timing.
+   **Done Dec 25:** M1-M6 and Split step in [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md). No source gives a
+   time for doubles or for club players, so tips can only compare a player with themselves or their partner.
 
 **Out of scope:** tuning `hits.py`, rally detection and the automatic score (all still frozen), far players,
 pooling games.

@@ -93,6 +93,31 @@ rally, Esc clears the selection. Every change is saved by itself (`PUT
 (`start_t`, `end_t`, seconds of video). The page shows nothing the pipeline found and does
 not touch `labels.json`.
 
+## Mark the near strokes
+
+Ground truth for who hit, on a doubles game: every stroke of the two near players, and which
+of the two, over one continuous stretch, pauses included. Open
+`http://localhost:8000/label?match=<id>&near&from=10&to=450` (`from` and `to` are video
+seconds and optional: without them the stretch is the match window; a saved start wins over
+`from`). The two near players must be tagged first (`cli tag-players`).
+
+Mark every time a near player's racket touches the shuttle: serves, rally shots, and
+shuttles knocked back between points. Keys: 1 / 2 that near player; U a near player, can't
+tell who; B "between points" (the selected mark, else the one within 0.4 s; again to
+unmark); Space play/pause; Left/Right one frame, with Shift 0.5 s; `[` `]` speed; hold F
+for 2x between rallies; R sees the last 2 s again; click a
+mark in the list, then T moves it to now, Del deletes it; Z undo; Esc clears the selection.
+The page stops at `to`; aim for 80 strokes in rallies. "Finished" says that every near
+stroke from the start to the current time is marked, so what is missing there is truly no
+stroke; any later change takes it back.
+
+Every change is saved by itself (`PUT /api/matches/<id>/near-strokes`) to
+`near_strokes.json` in the match folder: `source`, `saved`, `done`, `from_t`, `to_t` (null
+until finished) and `strokes` (`t`, `player`: a roster id or null, `between`). It is not
+`labels.json`, whose readers take it as the full hit labels of both sides: near strokes
+only would count every far hit as false. The page and its API show nothing the pipeline
+found.
+
 ## Review a game
 
 The automatic result, corrected with one tap per mistake. First build the draft of a

@@ -778,6 +778,30 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Used only as the starting point of the review screen (`cv/review.py`). stats.json, and so
     the frozen score, is unchanged: the two can differ for the same game. Open: whether the
     review score replaces it everywhere, once a few games are reviewed.
+- **Near strokes proposed from pose: first look, not a result (Dec 25).** `cli near-strokes`,
+  `stages/near_strokes.py`: peaks of the racket wrist's speed, scored by how near the shuttle passes and how
+  sharply it turns, one hitter at a time. Values are a first guess from game 1; the user's marks will judge it.
+  - On 53 s of game 1 (27-62 s, 182-209 s; not all of it noted) Claude wrote down 15 strokes from coarse strips
+    before running the rule: 10 found with the right name (within 0.45 s), 21 proposals in all. **The notes are
+    not labels:** one of the 15 is a player ducking under the shuttle, seen only on the finer debug sheet, and
+    the rule makes the same mistake.
+  - Fixed: where partners cross, both players got the same skeleton and the jump looked like a fast swing. The
+    body now stays with the player whose box it fits (`drop_shared`).
+  - Weak spots left for the user's marks: a duck looks like a swing; soft net taps are slow and lose to the
+    partner (47 s); a racket arm hidden by the body has low confidence.
+  - Game 1, 10 to 480 s: 113 proposals. Up to 6:39, against the user's rally marks, 73 lie in rallies (23 a
+    minute) and 19 in pauses (under 6 a minute). How many are right is not known.
+  - Cost on the M1's CPU: 26 minutes for those 470 s with 3 workers; `--rescore` takes seconds.
+- **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
+  BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
+  left out: it is Thread A's test game).
+  - Rule: 1 s windows inside rallies in which the pair is side by side throughout and at least one partner
+    moves over 0.5 m sideways. "Together" = both move the same way, each over 0.25 m. Chance = the same with
+    the partner's moves shuffled.
+  - Only 10 to 45 such windows a game and pair. Near pair: 10-52% together against 16-35% by chance, and
+    chance lies inside the 95% range (over rallies) in all 8 games. Far pair: clearly above chance in game 4 only.
+  - One definition was tried. Nobody knows here who is defending, so rallies' neutral moments are mixed in;
+    that needs reliable hits. Places at the serve (SR1, SR2) are already in the club report.
 - **Review screen (Dec 24, the user's goal: statistics need not be exact, users improve them).**
   `/review?match=<id>`: the game rally by rally, doubtful ones flagged, one-tap fixes kept as
   events in edits.json. The last shot (who, winner or mistake) is asked, not detected: near
