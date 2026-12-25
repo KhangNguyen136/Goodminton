@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Feedback · Shuttle Stats</title>
+<style>
+  :root { --bg: #f6f7f9; --card: #fff; --ink: #1c2430; --muted: #66707d; --line: #dde1e6;
+          --accent: #1f7a4d; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12161b; --card: #1b2128; --ink: #e6e9ed; --muted: #9aa4b0; --line: #2f3843;
+            --accent: #4cc38a; --bad: #ff8a80; }
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light dark; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--ink); }
+  main { max-width: 1040px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 8px 0 0; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  a { color: var(--accent); }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+            padding: 14px 16px; margin-top: 14px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .bad { color: var(--bad); }
+  .scroll { overflow-x: auto; margin-top: 10px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--line);
+           vertical-align: bottom; }
+  th:first-child, td:first-child { text-align: left; padding-left: 0; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .games td:first-child { min-width: 150px; overflow-wrap: anywhere; }
+  .comment { border-top: 1px solid var(--line); padding: 10px 0; overflow-wrap: anywhere; }
+  .comment p { margin: 0 0 4px; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <a href="/">Back</a>
+  <h1>Feedback</h1>
+  <div class="muted">Shows what is on this computer. Get the newest from the site first: python3 deploy/sync.py pull</div>
+  <div id="out"><p class="muted">Loading...</p></div>
+</main>
+<script>
+// comments come from strangers: text is only ever set as text
+const h = (tag, props = {}, ...children) => {
+  const el = Object.assign(document.createElement(tag), props);
+  el.append(...children);
+  return el;
+};
+const FIXES = {winner: "Winner changed", times: "Start or end time changed", added: "Missed rally added",
+  removed: "Not a point: removed", swapped: "Player names swapped"};
+const OTHER = {confirmed: "Automatic result confirmed as right", last_shots: "Last shot tagged"};
+const TIPS = {receive_closer: "Stand closer when receiving",
+  partner_centre: "Stand nearer the middle at the serve", stays_back: "Stays at the back"};
+const count = (g, kind) => kind === "last_shots" ? g.last_shots : g.fixes[kind];
+const name = (g) => g.n === null ? g.title : `Game ${g.n} · ${g.title}`;
+const query = (params) => new URLSearchParams(params).toString();
+const table = (head, rows, cls = "") => h("div", {className: "scroll"}, h("table", {className: cls},
+  h("thead", {}, h("tr", {}, ...head.map((t) => h("th", {textContent: t})))),
+  h("tbody", {}, ...rows.map((r) => h("tr", {}, ...r.map((c) => h("td", {}, c)))))));
+const section = (title, ...children) => h("section", {}, h("h2", {textContent: title}), ...children);
+const note = (text) => h("p", {className: "muted", textContent: text});
+
+function corrections(games) {
+  const labels = {...FIXES, ...OTHER};
+  const total = (kind) => games.reduce((sum, g) => sum + count(g, kind), 0);
+  const rows = (kinds) => kinds.map((k) => [labels[k], total(k)]);
+  const busy = games.filter((g) => g.helpful || g.wrong || g.comments
+    || Object.keys(labels).some((k) => count(g, k)));
+  const idle = games.length - busy.length;
+  if (!games.length) return section("Corrections", note("No games with review data on this computer."));
+  return section("Corrections",
+    table(["Mistakes corrected", "Total"],
+      rows(Object.keys(FIXES).sort((a, b) => total(b) - total(a)))),
+    table(["Not mistakes", "Total"], rows(Object.keys(OTHER))),
+    ...(busy.length ? [table(["Game", "Watched", ...Object.values(labels), "Votes helpful / not right", "Comments"],
+      busy.map((g) => [h("a", {href: `/review?${query({match: g.id})}`, textContent: name(g)}),
+        `${g.checked}/${g.rallies}`, ...Object.keys(labels).map((k) => count(g, k)),
+        `${g.helpful} / ${g.wrong}`, g.comments]), "games")] : []),
+    ...(idle ? [note(`${idle} ${busy.length ? "other " : ""}${idle === 1 ? "game has" : "games have"} nothing yet.`)] : []));
+}
+
+const votes = (tips) => section("Votes on tips", tips.length
+  ? table(["Tip", "Helpful", "Not right"], tips.map((t) => [TIPS[t.tip] ?? t.tip, t.helpful, t.wrong]))
+  : note("No votes yet."));
+
+function comment(c) {
+  const meta = [new Date(c.at).toLocaleString("en-GB", {dateStyle: "medium", timeStyle: "short"}), name(c)];
+  if (c.about.startsWith("tip:"))
+    meta.push(`Tip for ${c.about.slice(4)}` + (c.tip ? `: ${TIPS[c.tip] ?? c.tip}` : ""));
+  if (c.vote) meta.push(c.vote === "helpful" ? "Helpful" : "Not right");
+  const line = h("div", {className: "muted"}, meta.join(" · "));
+  if (c.rally !== null) {
+    const page = c.from === "review" ? "/review" : "/report";
+    line.append(" · ", c.rally_n === null ? "a rally that was removed"
+      : h("a", {href: `${page}?${query({match: c.id, rally: c.rally})}`, textContent: `Rally ${c.rally_n}`}));
+  }
+  return h("div", {className: "comment"}, h("p", {textContent: c.text}), line);
+}
+
+async function load() {
+  const out = document.getElementById("out");
+  try {
+    const r = await fetch("/api/feedback", {cache: "no-store"});
+    if (!r.ok) throw new Error(`error ${r.status}`);
+    const data = await r.json();
+    out.replaceChildren(corrections(data.games), votes(data.tips), section("Comments",
+      ...(data.comments.length ? data.comments.map(comment) : [note("No comments yet.")])));
+  } catch (e) {
+    out.replaceChildren(h("p", {className: "bad", textContent: `Could not load the feedback: ${e.message}`}));
+  }
+}
+load();
+</script>
+</body>
+</html>

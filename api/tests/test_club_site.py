@@ -63,6 +63,7 @@ def test_only_these_routes_exist(cs, guest, member):
     for c in (guest, member):  # the owner's tools
         assert c.delete(API, headers={"Content-Length": "0"}).status_code in (404, 405)
         assert c.get("/api/recordings").status_code == 404
+        assert c.get("/feedback").status_code == c.get("/api/feedback").status_code == 404
         assert c.get(API + "/files/edits.json").status_code == 404
         assert c.post("/api/recordings/youtube", json={"url": "x"}).status_code == 404
 
