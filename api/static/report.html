@@ -220,7 +220,7 @@ const T = {
     partner_centre_why: "From the middle you can reach a reply to either side.",
     stays_back: "You spend {pct}% of play at the back, and {partner} only {partner_pct}%. Is that your plan? If not, talk about when to change places.",
     helpful: "Helpful", notRight: "Not right", thanks: "Thank you!", saving: "Saving…",
-    notSaved: "NOT saved: {reason}",
+    notSaved: "NOT saved: {reason}", offline: "no connection", refusedOther: "{message}", refused: {},
     heatLabel: "Where {player} stood: a brighter square means more time there. The net is at the top.",
     heatHint: "Seen from behind you, net at the top.", lessTime: "less time", moreTime: "more time",
     net: "Net",
@@ -269,7 +269,10 @@ const T = {
     partner_centre_why: "Đứng ở giữa, bạn với tới được cầu trả về cả hai bên.",
     stays_back: "Bạn đứng cuối sân {pct}% thời gian, còn {partner} chỉ {partner_pct}%. Đây có phải là chiến thuật của hai bạn không? Nếu không, hãy bàn trước khi nào nên đổi chỗ.",
     helpful: "Có ích", notRight: "Chưa đúng", thanks: "Cảm ơn bạn!", saving: "Đang lưu…",
-    notSaved: "CHƯA lưu được: {reason}",
+    notSaved: "CHƯA lưu được: {reason}", offline: "không có kết nối mạng", refusedOther: "có lỗi ({status})",
+    refused: {"too many messages just now: try again in 10 minutes": "có quá nhiều góp ý cùng lúc. Bạn thử lại sau 10 phút nhé",
+      "this game has too many messages": "ván này đã có quá nhiều góp ý",
+      "no such rally": "pha cầu này không còn nữa. Bạn tải lại trang nhé"},
     heatLabel: "Vị trí đứng của {player}: ô càng vàng là đứng đó càng lâu. Lưới ở phía trên.",
     heatHint: "Nhìn từ sau lưng, lưới ở phía trên.", lessTime: "ít hơn", moreTime: "lâu hơn",
     net: "Lưới",
@@ -315,6 +318,7 @@ let picked = null;          // rally index shown on the score chart
 const photos = {};          // player id -> picture, once it has loaded
 const votes = {};           // player id -> {saving} | {saved} | {reason}
 let sent = {};              // the same for the comment box
+const draftKey = `draft.${id}`;  // the comment typed and not sent yet: closing the page keeps it
 
 const t_ = (key, values = {}) => T[lang][key].replace(/\{(\w+)\}/g, (_, k) => values[k]);
 const num = (x, d = 1) => x.toLocaleString(lang, {minimumFractionDigits: d, maximumFractionDigits: d});
@@ -693,8 +697,8 @@ async function feedback(body, tell) {
   try {
     const r = await fetch(`${api}/report/feedback`, {method: "POST", signal: AbortSignal.timeout?.(20000),
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
-    if (!r.ok) throw new Error(await detail(r));
-  } catch (e) { tell({reason: e.message}); return; }
+    if (!r.ok) throw await refusal(r);
+  } catch (e) { tell({reason: reason(e)}); return; }
   tell({saved: true});
 }
 
@@ -703,7 +707,9 @@ function renderSent() {
   $("aboutrally").hidden = !about;
   if (about) $("aboutrally").firstChild.textContent = t_("aboutRally", about);
   $("sent").replaceChildren(statusText(sent));
-  $("send").disabled = !!sent.saving || !$("comment").value.trim();
+  const text = $("comment").value;
+  $("send").disabled = !!sent.saving || !text.trim();
+  store.set(draftKey, text.trim() ? JSON.stringify({text, rally: about?.key ?? null}) : "");
 }
 
 // ---------------------------------------------------------------- start
@@ -714,6 +720,10 @@ async function detail(r) {
     return typeof d === "string" ? d : JSON.stringify(d) || r.statusText;
   } catch { return r.statusText || `HTTP ${r.status}`; }
 }
+const refusal = async (r) => Object.assign(new Error(await detail(r)), {status: r.status});
+// in the reader's language; an error without a status never reached the server
+const reason = (e) => T[lang].refused[e.message]
+  || t_(e.status ? "refusedOther" : "offline", {message: e.message, status: e.status});
 
 function render() {
   document.documentElement.lang = lang;
@@ -747,18 +757,23 @@ $("lang").onclick = () => { lang = $("lang").lang; store.set("lang", lang); rend
   if (!id) return;
   try {
     const r = await fetch(`${api}/report`, {cache: "no-store"});
-    if (!r.ok) throw Object.assign(new Error(await detail(r)), {status: r.status});
+    if (!r.ok) throw await refusal(r);
     data = await r.json();
     const me = await fetch("/api/me", {cache: "no-store"});
     isMember = me.ok && (await me.json()).member;
   } catch (e) {
-    failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: e.message}];
+    failure = e.status === 404 ? ["notReady"] : ["loadFail", {reason: reason(e)}];
     render();
     return;
   }
   failure = null;
   rallyNow = Math.max(0, data.rallies.findIndex((r) => String(r.key) === params.get("rally")));
   document.querySelector("main").append($("report").content);
+  const draft = JSON.parse(store.get(draftKey) || "null");
+  if (draft) {
+    $("comment").value = draft.text;
+    about = data.rallies.find((r) => r.key === draft.rally) || null;
+  }
   $("comment").oninput = () => { sent = {}; renderSent(); };
   $("telllink").onclick = () => {
     about = data.rallies[rallyNow]; sent = {};
