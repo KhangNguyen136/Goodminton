@@ -7,6 +7,20 @@ that PC only, because these pages have no login. The club's site is a separate, 
 You need: Docker Desktop (on Linux: Docker with the compose plugin), Git, about 25 GB of free disk and 16 GB
 of memory. An NVIDIA card is optional and makes it much faster.
 
+## Ubuntu: install Docker first
+
+    sudo apt update && sudo apt install -y git docker.io docker-compose-v2 docker-buildx
+    sudo usermod -aG docker $USER      # then log out and in again
+
+With an NVIDIA card (`nvidia-smi` must show it), also install NVIDIA's container toolkit:
+https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html, then:
+
+    sudo nvidia-ctk runtime configure --runtime=docker && sudo systemctl restart docker
+
+The files the analysis writes in `api/data` belong to root: use `sudo` to move or delete them.
+No screen on that PC? From another computer: `ssh -L 8000:localhost:8000 USER@PC`, then open
+http://localhost:8000 there.
+
 ## First time
 
 1. Get the code: `git clone https://github.com/KhangNguyen136/Goodminton.git`, then `cd Goodminton`.
@@ -21,7 +35,7 @@ of memory. An NVIDIA card is optional and makes it much faster.
 
        docker compose -f deploy/pc/compose.yaml up -d --build
 
-   With an NVIDIA card (a current driver is enough, no CUDA install):
+   With an NVIDIA card (no CUDA install needed; Ubuntu needs the toolkit above):
 
        docker compose -f deploy/pc/compose.yaml -f deploy/pc/gpu.yaml up -d --build
 
