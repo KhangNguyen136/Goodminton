@@ -813,7 +813,9 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - So it is the person, not the amount of data. Leaving out size and place, or keeping only shuttle and wrist speed, gave at
     most 51% on the other player; logistic regression 58%. Only two people, one of them left-handed: the hardest transfer.
   - Several variants were tried on the same marks, so the good rows are somewhat flattering. All inside one game: whether
-    a known player is still recognised in another game is not tested. The same two play near in games 5 and 9.
+    a known player is still recognised in another game is not tested. **Do not take who plays where from match 8's
+    `people.json` (unconfirmed):** it puts both players of game 1 in game 5, where crops show two other people. By eye,
+    game 1's P1 looks like game 7's P2 and game 1's P2 like game 2's P2; the user has not confirmed it yet.
   - Scratch scripts (scikit-learn), nothing built. Game 3 was not run, looked at or marked.
 - **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
   BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
