@@ -32,7 +32,7 @@ COOKIE = "member"
 STAY_S = 90 * 24 * 3600  # signed in for 90 days
 MAX_BODY = 16 * 1024  # bytes: every body here is a short JSON
 MAX_REQUESTS = 200
-MAX_FEEDBACK_FILE = 1024 * 1024  # bytes a game: some thousand comments
+MAX_FILE = 1024 * 1024  # bytes a game, for comments and for corrections: some thousand of each
 GAME_ID = re.compile(r"[0-9a-z]+(\.g[0-9]+)?")
 
 
@@ -51,6 +51,10 @@ site = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 @site.middleware("http")
 async def guard(request: Request, call_next) -> Response:
     if request.method not in ("GET", "HEAD"):
+        if request.headers.get("sec-fetch-site") == "cross-site":  # a page elsewhere, not ours
+            return JSONResponse({"detail": "not from this site"}, 403)
+        if "transfer-encoding" in request.headers:  # it wins over the length checked below
+            return JSONResponse({"detail": "length required"}, 411)
         size = request.headers.get("content-length", "")
         if not size.isdecimal():
             return JSONResponse({"detail": "length required"}, 411)
@@ -66,25 +70,31 @@ async def guard(request: Request, call_next) -> Response:
 
 
 class Limit:
-    """At most n events per window over all visitors: behind a proxy the address of one visitor
-    is not to be trusted."""
+    """At most `each` events per window from one address, so that one visitor cannot use up
+    everybody's, and n from all: an address can be shared, changed or made up."""
 
-    def __init__(self, n: int, window_s: float):
-        self.n, self.window_s, self.times, self.lock = n, window_s, deque(), threading.Lock()
+    def __init__(self, each: int, n: int, window_s: float):
+        self.each, self.n, self.window_s = each, n, window_s
+        self.events, self.lock = deque(), threading.Lock()  # (time, address)
 
-    def full(self) -> bool:
+    def full(self, who: str) -> bool:
         with self.lock:
-            while self.times and self.times[0] < time.monotonic() - self.window_s:
-                self.times.popleft()
-            return len(self.times) >= self.n
+            while self.events and self.events[0][0] < time.monotonic() - self.window_s:
+                self.events.popleft()
+            return len(self.events) >= self.n or sum(w == who for _, w in self.events) >= self.each
 
-    def add(self) -> None:
+    def add(self, who: str) -> None:
         with self.lock:
-            self.times.append(time.monotonic())
+            self.events.append((time.monotonic(), who))
 
 
-WRONG_CODES = Limit(30, 600)
-FEEDBACK = Limit(300, 600)
+WRONG_CODES = Limit(20, 300, 600)
+FEEDBACK = Limit(60, 300, 600)
+
+
+def address(request: Request) -> str:
+    """The visitor's, as Fly's proxy gives it (request.client is the proxy itself)."""
+    return request.headers.get("fly-client-ip") or (request.client.host if request.client else "")
 
 
 # ---------------------------------------------------------------------------------------
@@ -113,14 +123,14 @@ def me(request: Request) -> dict:
 
 
 @site.post("/api/login")
-def login(body: dict, response: Response) -> dict:
-    code = body.get("code")
-    if WRONG_CODES.full():
+def login(request: Request, body: dict, response: Response) -> dict:
+    code, who = body.get("code"), address(request)
+    if WRONG_CODES.full(who):
         raise HTTPException(429, "too many wrong codes: try again in 10 minutes")
     right = os.environ["SITE_MEMBER_CODE"].encode()
     given = code.strip().encode(errors="replace") if isinstance(code, str) else b""
     if not hmac.compare_digest(given, right):
-        WRONG_CODES.add()
+        WRONG_CODES.add(who)
         raise HTTPException(403, "wrong code")
     until = str(int(time.time()) + STAY_S)
     response.set_cookie(COOKIE, f"{until}.{_sign(until)}", max_age=STAY_S, httponly=True,
@@ -182,14 +192,25 @@ def club() -> list[dict]:
 
 
 @site.post("/api/matches/{match_id}/report/feedback")
-def feedback(match_id: str, body: dict) -> dict:
-    if FEEDBACK.full():
+def feedback(request: Request, match_id: str, body: dict) -> dict:
+    who = address(request)
+    if FEEDBACK.full(who):
         raise HTTPException(429, "too many messages just now: try again in 10 minutes")
-    saved = core.folder(match_id) / "report_feedback.json"
-    if saved.exists() and saved.stat().st_size > MAX_FEEDBACK_FILE:
+    if _too_big(match_id, "report_feedback.json"):
         raise HTTPException(429, "this game has too many messages")
-    FEEDBACK.add()
+    FEEDBACK.add(who)
     return core.report_feedback(match_id, body)
+
+
+def _too_big(match_id: str, name: str) -> bool:
+    saved = core.folder(match_id) / name
+    return saved.exists() and saved.stat().st_size > MAX_FILE
+
+
+def correct(match_id: str, body: dict) -> dict:
+    if _too_big(match_id, "edits.json"):  # undo still works
+        raise HTTPException(429, "this game has too many corrections")
+    return core.review_event(match_id, body)
 
 
 site.add_api_route("/report", core.report_page, response_class=HTMLResponse)
@@ -198,7 +219,7 @@ site.add_api_route("/api/matches/{match_id}/players/{pid}.jpg", core.player_pict
 MEMBER = [Depends(member)]
 site.add_api_route("/api/matches/{match_id}/review", core.review_view, dependencies=MEMBER)
 site.add_api_route("/api/matches/{match_id}/review/tracks", core.review_tracks, dependencies=MEMBER)
-site.add_api_route("/api/matches/{match_id}/review", core.review_event, methods=["POST"],
+site.add_api_route("/api/matches/{match_id}/review", correct, methods=["POST"],
                    dependencies=MEMBER)
 site.add_api_route("/api/matches/{match_id}/review/undo", core.review_undo, methods=["POST"],
                    dependencies=MEMBER)
