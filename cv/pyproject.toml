@@ -18,6 +18,9 @@ dependencies = [
     # ByteTrack left supervision in 0.32, and two players need only per-half matching.
     "rfdetr>=1.12.1",
     "yt-dlp>=2025.1",
+    # Linux: the CUDA 13.0 build (index below), for NVIDIA drivers from 580 on. PyPI's is built for 13.2.
+    "torch==2.14.1; sys_platform == 'linux'",
+    "torchvision==0.29.1; sys_platform == 'linux'",
 ]
 
 # Added at the milestones that need them (heavy installs):
@@ -34,6 +37,15 @@ dev = [
 # Not an installable package: modules live directly in cv/ as laid out in docs/history/PLAN.md.
 # Run everything from inside cv/ (uv run python -m cli ..., uv run pytest).
 package = false
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130", marker = "sys_platform == 'linux'" }
+torchvision = { index = "pytorch-cu130", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

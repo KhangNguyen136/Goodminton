@@ -1,0 +1,31 @@
+# From this folder:  docker compose up -d --build
+# Ports and folders are set in .env (copy .env.example).
+name: badminton
+services:
+  analysis:
+    image: badminton-analysis
+    platform: linux/amd64
+    build:
+      context: ../..
+      dockerfile: deploy/pc/Dockerfile
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      # 127.0.0.1 = this machine only. These pages have no login: do not open them to a network.
+      - "127.0.0.1:${PORT:-8000}:8000"
+    volumes:
+      - ${DATA_DIR:-../../api/data}:/app/api/data             # videos, results, corrections
+      - ${WEIGHTS_DIR:-../../cv/weights}:/app/cv/weights:ro   # the shuttle model
+      - models:/models                                        # the other models, downloaded on first use
+    restart: unless-stopped
+    # No NVIDIA card: delete this block, it then runs on the CPU
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+volumes:
+  models:

@@ -94,7 +94,7 @@ uv run pytest
 
 Open [`notebooks/cloud_run.ipynb`](../notebooks/cloud_run.ipynb) in Colab (File >
 Upload notebook) or Kaggle (File > Import notebook). It clones the repo with a GitHub
-token, installs with `uv sync` (Linux PyTorch from PyPI includes CUDA), unpacks the
+token, installs with `uv sync` (on Linux: PyTorch with CUDA 13.0, driver 580 or newer), unpacks the
 assets zip, runs `cli run` on the GPU and packs the results back to a zip.
 
 - Calibration and labelling need a desktop window: do them locally, pack `--only runs`,

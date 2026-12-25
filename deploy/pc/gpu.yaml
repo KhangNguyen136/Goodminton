@@ -1,4 +1,0 @@
-# Gives the analysis the NVIDIA card. Needs a current NVIDIA driver on the PC.
-services:
-  analysis:
-    gpus: all

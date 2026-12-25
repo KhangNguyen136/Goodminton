@@ -45,7 +45,8 @@ embedded. All heavy processing runs on the user's own PC, so the server needs no
 - Members' input is written to `edits.json` (corrections) and `report_feedback.json` (votes, comments).
 
 **Changed Dec 24: this Mac is not part of the system.** The analysis and the owner's pages run on the user's own
-PC, in Docker: [deploy/pc/README.md](../deploy/pc/README.md). The club's site runs on the small server. Where
+PC, in Docker: [deploy/pc/README.md](../deploy/pc/README.md). (Ubuntu 24.04, RTX 4060 Ti 16 GB, driver 580, so
+CUDA 13.0 at most; other programs share it: keep under 12 GB of graphics memory and leave the port settable.) The club's site runs on the small server. Where
 the backlog says "the Mac", read "the PC". YouTube refuses
 many downloads from servers; from a home connection it is less likely.
 

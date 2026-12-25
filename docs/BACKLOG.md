@@ -55,6 +55,8 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 **App**
 - Folders instead of a database, one worker thread, jobs lost on restart, no accounts.
 - ffmpeg here uses x264 (GPL): see [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) before a public release.
+- A video with no usable part (the court is never seen, or the clip is about a second) stops the player step with
+  `UnboundLocalError: size` instead of a clear message (`stages/players.py`, `run`).
 
 ## Improve later
 
