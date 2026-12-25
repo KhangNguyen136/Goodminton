@@ -1,6 +1,6 @@
 # Plan
 
-Updated Dec 24, 2026. This file says where the project is going. Open problems and ideas are in
+Updated Dec 25, 2026. This file says where the project is going. Open problems and ideas are in
 [BACKLOG.md](BACKLOG.md); how we got here, with every experiment, is in [history/](history/README.md).
 
 ## Goals
@@ -23,12 +23,86 @@ Advice is held to a stricter standard than statistics: a tip needs a measure we 
 | Club report: score, rallies, heat map, one tip per player, Vietnamese and English | Works |
 | **Members can open it on their phones** | **Next: not deployed, it opens on this computer only** |
 | Winning and losing shots | Shown only once somebody tags the last shots on the review page |
-| Individual analysis (movement, pose, timing) | Parts built, no trusted advice yet |
+| Individual analysis (movement, pose, timing) | Parts built, no trusted advice yet: waits for who hit (Thread A) |
 
 One recording is in use: match 8 (`2b2dc186e95f`, 9 doubles games, camera behind a corner). Game 1 is
 checked by a person (21-16); games 2 to 9 rest on the automatic result.
 
+## Two threads
+
+Decided Dec 25. They run in parallel, each in its own git worktree and branch. Quality and coaching advice
+are one thread, because both wait for the same thing: knowing who hit the shuttle.
+
+| | Thread A: who hit, then advice | Thread B: go live, then back-end |
+| --- | --- | --- |
+| Goal served | 2, and the player statistics of 1 | 1 |
+| Works in | `cv/`; in `api/` only the labelling page | `api/`, `deploy/` |
+| First result | A yes or no: can pose tell who hit? | Members open the site on their phones |
+| Needs from the user | Marking who hit on a stretch of games 1 and 3 | Hosting account, players' consent, YouTube title, phone tests |
+
+Rules for both:
+
+- Git-ignored files are not in a new worktree. Point `SHUTTLE_DATA` at the main checkout's `api/data`, and link
+  `cv/weights` to the main checkout's.
+- That data is then shared: write new files, never overwrite existing results, labels or members' corrections.
+- Each thread edits only its own section of this file, to keep merges simple.
+
+### Thread A brief: who hit, then advice
+
+**Why.** In a blind check of 20 near hits on match 8, 2 named the right player, 4 were the partner's, 2 an
+opponent's, and in 12 nobody hit. So filtering today's hits is not enough: hardly any would be left. Pose has to
+**find** the near players' strokes, not only confirm the ones in `hits.json`.
+
+**Read first:** [history/REVIEW.md](history/REVIEW.md), from "Stroke check by pose" to "Near hits on match 8 are
+not usable"; `cv/stages/strokes.py`, `pose.py`, `hit_checks.py`; "Tried, do not repeat" in [BACKLOG.md](BACKLOG.md).
+
+**Known already:** the overhead check by pose is 92 of 100 right, on Claude's labels. The same rule on all near
+hits is no fix: it also confirms lifts. Low and side strokes need their own rule. The racket hand must be told.
+
+**Steps**
+
+1. **Labels.** Let the user mark every near stroke, with which partner hit it, over one continuous stretch of
+   game 1 and one of game 3, pauses included. Aim for at least 80 real near strokes per game. The labelling page
+   knows only near and far today, so it needs the partner added. The page must not show the pipeline's answer.
+2. **Test.** Find near strokes from pose (the racket arm's swing) together with the shuttle passing near that
+   hand. Tune on game 1, freeze the numbers, then score game 3 once. Write a new file; `hits.json` stays as is.
+3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player
+   **and** at least 70% of the real near strokes are found. Both bars were proposed by Claude: confirm them
+   before scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
+4. **If it passes, tips that need hits**, in this order: recovery, rotation, attack and defence; then smash
+   technique; then split step and first step, which also need labels at 60 fps. Every tip follows the evidence
+   rule in [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md).
+5. **Possible without hits:** defenders moving sideways together, and places at the serve (ranks 1 and 2 under
+   "Candidate new measures" in [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md)).
+6. **Coaching knowledge:** research only what is missing: recovery after each shot type, and footwork timing.
+
+**Out of scope:** tuning `hits.py`, rally detection and the automatic score (all still frozen), far players,
+pooling games.
+
+### Thread B brief: go live, then back-end
+
+**Why.** The site is built but opens on this computer only. Members' corrections are what improves the
+statistics, and none arrive until it is online.
+
+**Read first:** "Next: deploy for the club" below, [deploy/README.md](../deploy/README.md),
+[deploy/pc/README.md](../deploy/pc/README.md), [api/README.md](../api/README.md).
+
+**Steps**
+
+1. **Go live.** Finish the checklist below. Accounts, consent and phone tests are the user's; code fixes that
+   come out of them belong to this thread.
+2. **Use the feedback.** A page for the owner to read votes and comments (`report_feedback.json`), and counts of
+   corrections per kind (`edits.json`). The counts say what to improve next.
+3. **Postgres and personal accounts, together,** once members need their own login or a history across games.
+   Import the existing JSON files and lose no correction. Agree the design with the user first.
+4. **Job queue,** when sent links should be analysed without somebody starting it on the PC.
+5. **Cache,** only when a page is measured to be slow. All 9 games of match 8 are about 23 MB.
+
+**Out of scope:** changes to the analysis in `cv/`, and starting steps 3 to 5 before their reason exists.
+
 ## Next: deploy for the club
+
+Thread B, step 1.
 
 Members open a link on their phone, watch rallies, read their report, and send corrections.
 
@@ -70,15 +144,15 @@ P1 to P4.
 
 ## After that
 
-1. **Use the feedback.** The counts of corrections per kind say what to improve next.
-2. **Winning and losing shots** in the report, from the tagged last shots.
-3. **Individual analysis**, smash first. The plan is [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md), the
-   coaching sources are in [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md).
-4. **Later:** the phone recording app, a proper backend (accounts, database, job queue), singles.
+The two threads continue with their later steps. In neither thread yet:
+
+1. **Winning and losing shots** in the report, from the tagged last shots.
+2. **Later:** the phone recording app, singles.
 
 ## Decisions in force
 
-- **Hits, rallies and the automatic score are frozen** (Dec 10). No more automatic rally detection
+- **Hits are reopened for one test** (Dec 25): finding the near players' strokes by pose, Thread A.
+- **Rallies, the automatic score and `hits.py` stay frozen** (Dec 10). No more automatic rally detection
   unless the user asks. Members correct the result instead.
 - **One game or a short clip is the unit** (Dec 15). Pooling several games is parked.
 - **Doubles first; the camera usually stands behind a corner of the court.**
