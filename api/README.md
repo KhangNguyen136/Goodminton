@@ -99,12 +99,13 @@ Ground truth for who hit, on a doubles game: every stroke of the two near player
 of the two, over one continuous stretch, pauses included. Open
 `http://localhost:8000/label?match=<id>&near&from=10&to=450` (`from` and `to` are video
 seconds and optional: without them the stretch is the match window; a saved start wins over
-`from`). The two near players must be tagged first (`cli tag-players`).
+`from`). The two near players must be tagged first (`cli tag-players`). `&only=P2` marks one
+player only (goal 40); then score only that player (`cli near-strokes-eval --player P2`).
 
 Mark every time a near player's racket touches the shuttle: serves, rally shots, and
 shuttles knocked back between points. Keys: 1 / 2 that near player; U a near player, can't
 tell who; B "between points" (the selected mark, else the one within 0.4 s; again to
-unmark); Space play/pause; Left/Right one frame, with Shift 0.5 s; `[` `]` speed; hold F
+unmark); Space play/pause; Left/Right 0.5 s, with Shift one frame; `[` `]` speed; hold F
 for 2x between rallies; R sees the last 2 s again; click a
 mark in the list, then T moves it to now, Del deletes it; Z undo; Esc clears the selection.
 The page stops at `to`; aim for 80 strokes in rallies. "Finished" says that every near
