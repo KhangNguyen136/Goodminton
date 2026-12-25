@@ -102,5 +102,6 @@ Most useful first within each group.
 | Linking players across games by clothing colour | Same person and different people look equally far apart |
 | Movement direction where partners cross, to keep their names | Hard links made it much worse, soft ones changed nothing |
 | Won-against-lost comparisons within one game | Too few points: shuffled data gives as many tips |
+| Defenders moving sideways together, from positions | 10 to 45 moments a game: the near pair looks like chance in all 8 games tried |
 | Shuttle tracking at 30 fps | Half the time, but far fewer hits found |
 | Glow, tail or pure white on the shuttle | Ugly, or still easy to miss |

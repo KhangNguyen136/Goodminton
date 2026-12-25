@@ -778,6 +778,16 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Used only as the starting point of the review screen (`cv/review.py`). stats.json, and so
     the frozen score, is unchanged: the two can differ for the same game. Open: whether the
     review score replaces it everywhere, once a few games are reviewed.
+- **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
+  BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
+  left out: it is Thread A's test game).
+  - Rule: 1 s windows inside rallies in which the pair is side by side throughout and at least one partner
+    moves over 0.5 m sideways. "Together" = both move the same way, each over 0.25 m. Chance = the same with
+    the partner's moves shuffled.
+  - Only 10 to 45 such windows a game and pair. Near pair: 10-52% together against 16-35% by chance, and
+    chance lies inside the 95% range (over rallies) in all 8 games. Far pair: clearly above chance in game 4 only.
+  - One definition was tried. Nobody knows here who is defending, so rallies' neutral moments are mixed in;
+    that needs reliable hits. Places at the serve (SR1, SR2) are already in the club report.
 - **Review screen (Dec 24, the user's goal: statistics need not be exact, users improve them).**
   `/review?match=<id>`: the game rally by rally, doubtful ones flagged, one-tap fixes kept as
   events in edits.json. The last shot (who, winner or mistake) is asked, not detected: near

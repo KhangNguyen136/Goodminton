@@ -77,6 +77,8 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
    rule in [PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md).
 5. **Possible without hits:** defenders moving sideways together, and places at the serve (ranks 1 and 2 under
    "Candidate new measures" in [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md)).
+   **Checked Dec 25, nothing left to build:** moving together cannot be told from chance in one game
+   ([history/REVIEW.md](history/REVIEW.md)), and places at the serve are already in the club report.
 6. **Coaching knowledge:** research only what is missing: recovery after each shot type, and footwork timing.
 
 **Out of scope:** tuning `hits.py`, rally detection and the automatic score (all still frozen), far players,
