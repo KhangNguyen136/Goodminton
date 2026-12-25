@@ -74,8 +74,8 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
    the saved pose. Game 1's P2 is left-handed (`--left P2`); both near players of game 3 are right-handed
    (the user, Dec 25). Not run on game 3. First look and known weak spots: [history/REVIEW.md](history/REVIEW.md).
 3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player
-   **and** at least 70% of the real near strokes are found. Both bars were proposed by Claude: confirm them
-   before scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
+   **and** at least 70% of the real near strokes are found. The user agreed to both
+   bars on Dec 25, before any scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.
    **Which two numbers decide** (fixed Dec 25, before any marks existed), both from `cli near-strokes-eval`,
    a match being within 0.3 s:
    - *Name right, 90%:* proposals that match a mark of the same player, out of all proposals. A proposal where
