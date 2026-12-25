@@ -71,7 +71,8 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
    hand. Tune on game 1, freeze the numbers, then score game 3 once. Write a new file; `hits.json` stays as is.
    **Built Dec 25, not tuned:** `cli near-strokes` (proposals, `--left` names left-handers) and
    `cli near-strokes-eval` (against the marks). After changing `NearStrokeParams`, `--rescore` takes seconds on
-   the saved pose. Not run on game 3. First look and known weak spots: [history/REVIEW.md](history/REVIEW.md).
+   the saved pose. Game 1's P2 is left-handed (`--left P2`); both near players of game 3 are right-handed
+   (the user, Dec 25). Not run on game 3. First look and known weak spots: [history/REVIEW.md](history/REVIEW.md).
 3. **Decide with the user.** Go on only if, on game 3, at least 90% of the strokes found name the right player
    **and** at least 70% of the real near strokes are found. Both bars were proposed by Claude: confirm them
    before scoring. If it fails, record why in REVIEW.md, freeze hits again and go to step 5.

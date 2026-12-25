@@ -72,7 +72,7 @@
     <div class="row">
       <button id="play">Play</button>
       <span>Speed</span>
-      <button data-speed="0.25">0.25x</button><button data-speed="0.5">0.5x</button><button data-speed="1">1x</button>
+      <button data-speed="0.25">0.25x</button><button data-speed="0.5">0.5x</button><button data-speed="0.75">0.75x</button><button data-speed="1">1x</button>
       <span class="muted">t = <b id="now">0.000</b> s</span>
       <span id="flash"></span>
     </div>
@@ -90,6 +90,8 @@
       second is good enough; fix a bad one by clicking it in the list, stepping to the right frame and
       pressing <kbd>T</kbd>. If you can't tell which partner hit, press <kbd>U</kbd> rather than guessing.
       What the computer thinks is hidden on purpose.
+      <br><b>Quicker:</b> play rallies at 0.75x, hold <kbd>F</kbd> between them (let go if somebody
+      knocks the shuttle back), and press <kbd>R</kbd> to see the last 2 seconds again when unsure.
       <br><kbd>1</kbd><kbd>2</kbd> that player hit &nbsp; <kbd>U</kbd> a near player hit, can't tell who &nbsp;
       <kbd>B</kbd> between points (again to unmark) &nbsp; <kbd>Space</kbd> play/pause &nbsp;
       <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp; <kbd>Shift</kbd>+arrows 0.5 s &nbsp;
@@ -124,6 +126,7 @@ const params = new URLSearchParams(location.search);
 const id = params.get("match");
 const near = params.has("near");  // near mode: only the near players' strokes (end of the script)
 const v = $("v");
+const SPEEDS = [0.25, 0.5, 0.75, 1];
 let marks = [];      // {t, kind: "hit" | "end", player (hit) | winner (end)}
 let undo = [];       // marks in the order they were added
 let sel = null, dirty = false, fps = 30, win = {start: 0, end: null};
@@ -276,8 +279,7 @@ document.addEventListener("keydown", (e) => {
   } else if (k === "t") {
     if (!sel) return; sel.t = t; setDirty(true); render(); flash(`moved to ${fmt(t)}`);
   } else if (k === "[" || k === "]") {
-    const steps = [0.25, 0.5, 1], i = steps.indexOf(v.playbackRate);
-    speed(steps[Math.max(0, Math.min(2, (i < 0 ? 2 : i) + (k === "]" ? 1 : -1)))]);
+    speed(SPEEDS[Math.max(0, Math.min(3, SPEEDS.indexOf(v.playbackRate) + (k === "]" ? 1 : -1)))]);
   }
 });
 v.addEventListener("click", (e) => {
@@ -322,11 +324,12 @@ $("save").onclick = async () => {
 
 // ---- Near mode: every stroke of the two near players over one stretch, saved by itself to
 // near_strokes.json. Blind: it asks for nothing the pipeline or earlier labelling found.
-const GOAL = 80, SPEEDS = [0.25, 0.5, 1];
+const GOAL = 80, FAST = 2, REPLAY_S = 2;
 const api = `/api/matches/${encodeURIComponent(id)}`;
 let players = [];               // the two near players: {id, name}
 let from = 0, to = null;        // the stretch; to is set only while finished
 let stopAt = null, furthest = 0, last = 0, loaded = false;
+let slow = null;                // the speed to go back to while F is held
 let snaps = [];                 // the marks before each change, for Z
 let version = 0, saved = 0, saving = false;
 
@@ -399,6 +402,13 @@ function finished() {
   to = t; flash("Marked as finished. Thank you."); touch();
 }
 
+// Hold F between rallies: fast while it is down, then the chosen speed again.
+function fast(on) {
+  if (on === (slow !== null)) return;
+  if (on) { slow = v.playbackRate; v.playbackRate = FAST; if (v.paused) v.play(); }
+  else { v.playbackRate = slow; slow = null; }
+}
+
 function nearKey(e) {
   const k = e.key.toLowerCase();
   if ([" ", "arrowleft", "arrowright", "backspace"].includes(k)) e.preventDefault();
@@ -407,8 +417,10 @@ function nearKey(e) {
   else if (k === "arrowright") step(e.shiftKey ? 0.5 : 1 / fps);
   else if (e.repeat) return;  // a held key must not mark or delete twice
   else if (k === " ") v.paused ? v.play() : v.pause();
-  else if (k === "[" || k === "]")
-    speed(SPEEDS[Math.max(0, Math.min(2, SPEEDS.indexOf(v.playbackRate) + (k === "]" ? 1 : -1)))]);
+  else if (k === "f") fast(true);
+  else if (k === "r") { v.currentTime = Math.max(from, v.currentTime - REPLAY_S); v.play(); }
+  else if (slow === null && (k === "[" || k === "]"))
+    speed(SPEEDS[Math.max(0, Math.min(3, SPEEDS.indexOf(v.playbackRate) + (k === "]" ? 1 : -1)))]);
   else if (k === "1") hit(players[0].id);
   else if (k === "2") hit(players[1].id);
   else if (k === "u") hit(null);
@@ -548,6 +560,8 @@ async function nearStart() {
     const r = $("bar").getBoundingClientRect();
     v.pause(); v.currentTime = from + (e.clientX - r.left) / r.width * (barEnd() - from);
   };
+  document.addEventListener("keyup", (e) => { if (e.key.toLowerCase() === "f") fast(false); });
+  window.addEventListener("blur", () => fast(false));  // the key may come up elsewhere
   loaded = true;
   v.onloadedmetadata = () => {
     stopAt ??= v.duration;
