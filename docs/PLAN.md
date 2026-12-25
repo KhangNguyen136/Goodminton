@@ -91,6 +91,9 @@ hits is no fix: it also confirms lifts. Low and side strokes need their own rule
    - *Pass marks:* still 90% and 70%, over both games together.
    - *Time:* a proposal is compared with the mark minus 0.2 s (reaction time), within 0.3 s.
    - *Frozen from game 1 before looking at the marks:* one model per person, no size or place, threshold 0.7. Scored once.
+     Locked Dec 25, 18:44: `api/data/2b2dc186e95f/near_stroke_models.joblib`, sha256 `0d97b762762d969c...`. On held-out
+     parts of game 1 it has 96 of 106 right (91%) and finds 91 of 107 (85%). Set `OMP_NUM_THREADS=1` for
+     `near-strokes-learn` while other heavy jobs run: with 8 threads on a busy machine it took over 16 minutes, not one.
    - Marking: `/label?match=2b2dc186e95f.g7&near&only=P2&from=3660&to=3930` and
      `/label?match=2b2dc186e95f.g2&near&only=P2&from=570&to=950`.
 4. **If it passes, tips that need hits**, in this order: recovery, rotation, attack and defence; then smash

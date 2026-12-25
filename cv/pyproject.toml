@@ -21,6 +21,7 @@ dependencies = [
     # Linux: the CUDA 13.0 build (index below), for NVIDIA drivers from 580 on. PyPI's is built for 13.2.
     "torch==2.14.1; sys_platform == 'linux'",
     "torchvision==0.29.1; sys_platform == 'linux'",
+    "scikit-learn>=1.5",  # learned near strokes (BSD-3; joblib comes with it, BSD-3)
 ]
 
 # Added at the milestones that need them (heavy installs):

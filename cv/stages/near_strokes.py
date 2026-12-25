@@ -16,6 +16,11 @@ scores), near_stroke_proposals.json {"model", "params", "from_t", "to_t", "left_
 "candidates": [the same, all of them]}; with debug, near_strokes_debug.jpg. `evaluate`
 writes near_strokes_eval.json. near_strokes.json holds the user's marks and is only read.
 
+The marks are pressed about MARK_LAG_S after the racket meets the shuttle (measured frame by
+frame on 12 marks of game 1), so `evaluate` compares a proposal with the mark's time less that.
+It also scores the learned proposals of stages/stroke_model.py, or one player's alone
+(near_strokes_eval_<player>.json).
+
 Two numbers of `evaluate` decide (chosen before any marks existed; targets in PASS_MARKS):
 - name_right, 90%: proposals matched to a mark with the same player, of all proposals. One
   that matches no mark is wrong; one matched to a "can't tell" mark is left out. Shuttles
@@ -56,6 +61,7 @@ CACHE_KEY = b"near_strokes"
 JITTER_S = 0.002  # frame times wobble: without this a pose frame is skipped now and then
 DEBUG_STROKES, DEBUG_HALF_S = 40, 0.3
 PASS_MARKS = {"name_right": 0.9, "found_not_between": 0.7}  # the two that decide, see above
+MARK_LAG_S = 0.2  # a mark comes this long after contact
 POSE_SCHEMA = pa.schema([("t", pa.float64()), ("slot", pa.string()), ("pid", pa.string()),
                          ("box", pa.list_(pa.float32())),
                          ("keypoints", pa.list_(pa.float32())),
@@ -418,29 +424,11 @@ def _share(k: int, n: int) -> dict:
     return {"k": k, "n": n, "share": round(k / n, 4) if n else None, "ci95": wilson(k, n)}
 
 
-def evaluate(out_dir: Path, tol_s: float = 0.3) -> dict:
-    """The proposals against the user's marks, over the time both cover; writes
-    near_strokes_eval.json."""
-    out_dir = Path(out_dir)
-    for f, how in ((OUT_FILE, "run `cli near-strokes VIDEO` first"),
-                   (LABEL_FILE, "mark the near strokes on the web page first")):
-        if not (out_dir / f).exists():
-            raise ValueError(f"{out_dir / f} not found: {how}")
-    prop = json.loads((out_dir / OUT_FILE).read_text(encoding="utf-8"))
-    truth = json.loads((out_dir / LABEL_FILE).read_text(encoding="utf-8"))
-    if not truth["done"]:
-        raise ValueError("the marks are not finished: mark the stretch as done first")
-    start = max(prop["from_t"], truth["from_t"])
-    end = min(prop["to_t"], truth["to_t"])
-    if end <= start:
-        raise ValueError(f"no time is covered by both: proposals {prop['from_t']:g} to "
-                         f"{prop['to_t']:g} s, marks {truth['from_t']:g} to "
-                         f"{truth['to_t']:g} s")
-    props = [s for s in prop["strokes"] if start <= s["t"] <= end]
-    marks = [s for s in truth["strokes"] if start <= s["t"] <= end]
-
-    pairs = sorted((abs(a["t"] - m["t"]), i, j) for i, a in enumerate(props)
-                   for j, m in enumerate(marks) if abs(a["t"] - m["t"]) <= tol_s + 1e-9)
+def score(props: list[dict], marks: list[dict], tol_s: float, lag_s: float) -> dict:
+    """Proposals matched to marks, closest first, each once; a mark stands for a contact
+    lag_s earlier."""
+    pairs = sorted((abs(a["t"] - (m["t"] - lag_s)), i, j) for i, a in enumerate(props)
+                   for j, m in enumerate(marks) if abs(a["t"] - (m["t"] - lag_s)) <= tol_s + 1e-9)
     match: dict[int, int] = {}  # mark -> proposal
     used: set[int] = set()
     for _, i, j in pairs:
@@ -451,10 +439,9 @@ def evaluate(out_dir: Path, tol_s: float = 0.3) -> dict:
     right_marks = [m for a, m in named if a["player"] == m["player"]]
     right = len(right_marks)
     in_rallies = [j for j, m in enumerate(marks) if not m["between"]]
-    dts = [abs(props[i]["t"] - marks[j]["t"]) for j, i in match.items()]
+    dts = [abs(props[i]["t"] - (marks[j]["t"] - lag_s)) for j, i in match.items()]
 
-    result = {
-        "from_t": start, "to_t": end, "covered_s": round(end - start, 3), "tol_s": tol_s,
+    return {
         "proposals": len(props), "marks": len(marks), "matched": len(match),
         # a proposal that matches nothing is wrong; one on a "can't tell" mark is left out
         "name_right": _share(right, len(props) - (len(match) - len(named))),
@@ -467,9 +454,45 @@ def evaluate(out_dir: Path, tol_s: float = 0.3) -> dict:
         "missed": [m["t"] for j, m in enumerate(marks) if j not in match],
         "dt": {"median": round(float(np.median(dts)), 3) if dts else None,
                "p90": round(float(np.percentile(dts, 90)), 3) if dts else None},
+    }
+
+
+def evaluate(out_dir: Path, tol_s: float = 0.3, player: str | None = None,
+             proposals: str = OUT_FILE) -> dict:
+    """The proposals against the user's marks, over the time both cover; writes
+    near_strokes_eval.json. player: only their proposals and marks count, and the file is
+    near_strokes_eval_<player>.json. proposals: the file in out_dir to score."""
+    out_dir = Path(out_dir)
+    how_to = ("run `cli near-strokes VIDEO` first" if proposals == OUT_FILE
+              else "write the proposals first (`cli near-strokes-known VIDEO`)")
+    for f, how in ((proposals, how_to),
+                   (LABEL_FILE, "mark the near strokes on the web page first")):
+        if not (out_dir / f).exists():
+            raise ValueError(f"{out_dir / f} not found: {how}")
+    prop = json.loads((out_dir / proposals).read_text(encoding="utf-8"))
+    truth = json.loads((out_dir / LABEL_FILE).read_text(encoding="utf-8"))
+    if not truth["done"]:
+        raise ValueError("the marks are not finished: mark the stretch as done first")
+    start = max(prop["from_t"], truth["from_t"])
+    end = min(prop["to_t"], truth["to_t"])
+    if end <= start:
+        raise ValueError(f"no time is covered by both: proposals {prop['from_t']:g} to "
+                         f"{prop['to_t']:g} s, marks {truth['from_t']:g} to "
+                         f"{truth['to_t']:g} s")
+    props = [s for s in prop["strokes"] if start <= s["t"] <= end]
+    marks = [s for s in truth["strokes"] if start <= s["t"] <= end]
+    if player is not None:
+        props = [s for s in props if s["player"] == player]
+        marks = [s for s in marks if s["player"] == player]
+
+    result = {
+        "from_t": start, "to_t": end, "covered_s": round(end - start, 3), "tol_s": tol_s,
+        "lag_s": MARK_LAG_S, "player": player, "proposals_file": proposals,
+        **score(props, marks, tol_s, MARK_LAG_S),
         "pass_marks": PASS_MARKS,
         "params": prop["params"],
     }
-    (out_dir / EVAL_FILE).write_text(json.dumps(result, indent=1, allow_nan=False),
-                                     encoding="utf-8")
+    name = EVAL_FILE if player is None else f"near_strokes_eval_{player}.json"
+    (out_dir / name).write_text(json.dumps(result, indent=1, allow_nan=False),
+                                encoding="utf-8")
     return result

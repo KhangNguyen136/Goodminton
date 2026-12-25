@@ -74,6 +74,8 @@ uv run python -m cli movement VIDEO      # player analysis A1: events + measures
 uv run python -m cli near-strokes VIDEO  # near players' strokes proposed from the racket arm's swing
                                          # by pose and the shuttle (near_stroke_proposals.json)
 uv run python -m cli near-strokes-eval VIDEO  # those vs the hand marks (near_strokes.json)
+uv run python -m cli near-strokes-learn VIDEO --as P1=NAME --models PATH  # a model per person from the marks
+uv run python -m cli near-strokes-known VIDEO --as P1=NAME --models PATH  # their strokes (near_stroke_learned.json)
 uv run python -m cli review-draft VIDEO  # review screen's rallies, serve reads, player tracks
 uv run python -m cli active-play VIDEO   # spans of real play from the near players' movement and
                                          # stance (active_play.json); failed its hand check, do not use
@@ -171,6 +173,7 @@ search), `stages/serve_labels.py` (serve click tool, score evaluation), `stages/
 (games of a long recording), `stages/heatmap.py`, `stages/match_render.py` (match video),
 `stages/movement.py` (player analysis A1: events and measures D1-D3, P1-P4),
 `stages/near_strokes.py` (near players' strokes proposed by pose and the shuttle, and their check),
+`stages/stroke_model.py` (the same learned per person from the marks: features, training, proposals),
 `stages/active_play.py` (play or dead time without hits; failed its hand check Dec 23, see docs/history/REVIEW.md),
 `stages/play_checks.py` (its blind hand check), `stages/hit_checks.py` (who hit, by hand),
 `stages/review_draft.py` (review screen: rallies, serve reads from the front players'
