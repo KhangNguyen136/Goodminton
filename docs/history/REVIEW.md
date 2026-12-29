@@ -815,8 +815,27 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Several variants were tried on the same marks, so the good rows are somewhat flattering. All inside one game: whether
     a known player is still recognised in another game is not tested. **Do not take who plays where from match 8's
     `people.json` (unconfirmed):** it puts both players of game 1 in game 5, where crops show two other people. By eye,
-    game 1's P1 looks like game 7's P2 and game 1's P2 like game 2's P2; the user has not confirmed it yet.
+    game 1's P1 looks like game 7's P2 and game 1's P2 like game 2's P2; the user confirmed both on Dec 25.
   - Scratch scripts (scikit-learn), nothing built. Game 3 was not run, looked at or marked.
+- **Final test of the learned finder on two other games (Dec 29): failed on one of its two bars.** Locked model and
+  answers (checksums unchanged), the user's marks made afterwards without seeing them, scored once, mark minus 0.2 s,
+  within 0.3 s. Only the known player (P2) of each game.
+
+    | | Right (needs 90%) | Found in rallies (needs 70%) |
+    | --- | --- | --- |
+    | Game 7 | 15 of 21 (71%) | 15 of 24 (62%) |
+    | Game 2 | 47 of 53 (89%) | 47 of 54 (87%) |
+    | **Both** | **62 of 74 (84%)**, 95% range 74-90% | **62 of 78 (79%)**, 95% range 69-87% |
+
+  - On held-out parts of game 1 it had 91% and 85%, so a known player is mostly recognised in another game, but not
+    well enough. Game 7 has only 24 marks (40 were planned), so its own numbers are loose.
+  - The 12 wrong ones, looked at frame by frame by Claude (an explanation, not a new score): 6 are between points
+    (picking up or passing the shuttle, a hand slap), 2 look like real strokes whose mark is 0.32 and 0.67 s early,
+    4 unclear. Counting those 2 as right still gives 64 of 74 (86%).
+  - The 16 missed: 2 are those same two strokes, 3 are serves, 3 have the player hidden by somebody, the rest are
+    mostly low or soft strokes.
+  - The finder does not know when a rally is on. The automatic rallies cannot tell it: 10 of the 12 wrong ones lie
+    inside one. Rallies checked by a person could. Untested; it would need fresh marks in another game.
 - **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
   BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
   left out: it is Thread A's test game).

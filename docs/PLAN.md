@@ -1,6 +1,6 @@
 # Plan
 
-Updated Dec 25, 2026. This file says where the project is going. Open problems and ideas are in
+Updated Dec 29, 2026. This file says where the project is going. Open problems and ideas are in
 [BACKLOG.md](BACKLOG.md); how we got here, with every experiment, is in [history/](history/README.md).
 
 ## Goals
@@ -23,7 +23,7 @@ Advice is held to a stricter standard than statistics: a tip needs a measure we 
 | Club report: score, rallies, heat map, one tip per player, Vietnamese and English | Works |
 | **Members can open it on their phones** | **Next: not deployed, it opens on this computer only** |
 | Winning and losing shots | Shown only once somebody tags the last shots on the review page |
-| Individual analysis (movement, pose, timing) | Parts built, no trusted advice yet: waits for who hit (Thread A) |
+| Individual analysis (movement, pose, timing) | Parts built; tips use positions only, because who hit is not reliable enough ("Stuck" in [BACKLOG.md](BACKLOG.md)) |
 
 One recording is in use: match 8 (`2b2dc186e95f`, 9 doubles games, camera behind a corner). Game 1 is
 checked by a person (21-16); games 2 to 9 rest on the automatic result.
@@ -48,6 +48,11 @@ Rules for both:
 - Each thread edits only its own section of this file, to keep merges simple.
 
 ### Thread A brief: who hit, then advice
+
+**Finished Dec 29: the test failed, hits are frozen again.** Over games 7 and 2, 62 of 74 proposed strokes were right
+(84%, needed 90%) and 62 of 78 were found (79%, needed 70%). Steps 5 and 6 are done and step 4 does not start.
+Numbers and reasons: [history/REVIEW.md](history/REVIEW.md). Why it is stuck and the ways out: "Stuck" in [BACKLOG.md](BACKLOG.md).
+The rest of this brief is kept as the record of what was agreed.
 
 **Why.** In a blind check of 20 near hits on match 8, 2 named the right player, 4 were the partner's, 2 an
 opponent's, and in 12 nobody hit. So filtering today's hits is not enough: hardly any would be left. Pose has to
@@ -184,8 +189,7 @@ The two threads continue with their later steps. In neither thread yet:
 
 ## Decisions in force
 
-- **Hits are reopened for one test** (Dec 25): finding the near players' strokes by pose, Thread A.
-- **Rallies, the automatic score and `hits.py` stay frozen** (Dec 10). No more automatic rally detection
+- **Hits, rallies and the automatic score are frozen** (Dec 10). The one test of finding strokes by pose failed on Dec 29. No more automatic rally detection
   unless the user asks. Members correct the result instead.
 - **One game or a short clip is the unit** (Dec 15). Pooling several games is parked.
 - **Doubles first; the camera usually stands behind a corner of the court.**

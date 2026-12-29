@@ -1,10 +1,11 @@
 # Player Analysis: Plan
 
-**Where it stands, Dec 25, 2026.** Serves goal 2 of [PLAN.md](PLAN.md). A1 (movement measures from
+**Where it stands, Dec 29, 2026.** Serves goal 2 of [PLAN.md](PLAN.md). A1 (movement measures from
 positions) works and feeds the club report: heat map, zones, distance, speed, formation, one receive tip.
 Everything that needs to know who hit the shuttle is on hold, because near hits on match 8 name the right
-player in 2 of 20. Pooling games is parked. The way back in is finding
-the near players' strokes by pose: Thread A in [PLAN.md](PLAN.md).
+player in 2 of 20. Pooling games is parked. Finding
+the near players' strokes by pose was tested on two games and failed: 84% right, 90% needed.
+Why, and the ways out: "Stuck" in [BACKLOG.md](BACKLOG.md).
 
 Dec 9, 2026 · @Khang · split out of docs/history/PLAN.md on Dec 9; the pipeline it builds on, the
 AI review track that runs alongside it, and the risks shared with the app stay there.

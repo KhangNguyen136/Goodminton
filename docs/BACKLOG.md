@@ -1,10 +1,48 @@
 # Backlog
 
-Updated Dec 25, 2026. Open problems, decisions that wait, and ideas for later. When something is done,
+Updated Dec 29, 2026. Open problems, decisions that wait, and ideas for later. When something is done,
 delete it here. Add new shortcuts and open choices here instead of stopping work for them. "History" is
 [history/REVIEW.md](history/REVIEW.md), which has the numbers and what was tried.
 
 What must be done before deploying is in [PLAN.md](PLAN.md).
+
+## Stuck: who hit the shuttle
+
+Since Dec 29, 2026. No work goes on here until one of the ways out below opens.
+
+**The problem.** The program cannot say reliably which player hit the shuttle, or when. Of 20 near hits checked by
+hand on match 8, 2 named the right player and in 12 nobody hit.
+
+**What it blocks.** Every number and tip that starts from a stroke: recovery after a shot, time to the shuttle,
+overhead share, attack and defence, rotation, smash technique, split step and first step. None of these may be shown.
+
+**What still works without it.** Score, rallies, heat map, zones, distance and the position tips, and the winning or
+losing shot, which a member tags by hand.
+
+**What was tried**
+
+| Attempt | Right player (needs 90%) | Strokes found (needs 70%) |
+| --- | --- | --- |
+| Hits from the shuttle's path (`hits.json`) | 2 of 20 | not measured |
+| Hand-set rule on the racket arm and the shuttle, game 1 | 49 of 113 (43%) | 50 of 107 (47%) |
+| Learned per player, on held-out parts of the same game | 96 of 106 (91%) | 91 of 107 (85%) |
+| **Learned per player, on two other games: the final test** | **62 of 74 (84%)** | **62 of 78 (79%)** |
+| Learned on one player, used on another | 43-50% | 40-48% |
+
+**Why it is stuck**
+- *It does not know when a rally is on.* 6 of the 12 wrong strokes were a shuttle picked up or passed, or a hand slap,
+  between points. The automatic rallies do not help: 10 of the 12 lie inside one.
+- *It only works on a player it has learned.* Each new player needs about 55 strokes marked by hand.
+- *Some strokes cannot be seen well:* a player hidden behind the partner, serves, and low or soft shots.
+
+**Ways out**, most likely first. Each needs the user's go-ahead and a new test on a game not used so far:
+1. **Use it only inside rallies a person has checked.** It should remove the mistakes between points. Untested. Needs
+   more checked games, which members can give once the site is online. Do not retest on games 1, 2 or 7.
+2. **Marks from more players,** so that it may work on somebody new. Unknown how many are needed.
+3. **A second camera,** or one placed so that partners hide each other less. Not tried.
+
+Details: [history/REVIEW.md](history/REVIEW.md), "Near strokes" and "Final test of the learned finder". The code stays:
+`cv/stages/near_strokes.py`, `cv/stages/stroke_model.py`, and the marking page `/label?match=<id>&near`.
 
 ## Waiting for you
 
@@ -29,9 +67,8 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
   side on screen, so a rerun of `cli stats` would flip corrected winners. No game of match 8 has this.
 - Rerunning `cli stats` usually loses the winners of rallies whose start was set by hand.
 
-**Rallies, hits and score** (frozen, except the pose test in Thread A of [PLAN.md](PLAN.md); members correct them)
-- Near hits on match 8 are not usable: 2 of 20 name the right player. Nothing built on who hit may be shown:
-  recovery, time to the shuttle, overhead share, attack or defence.
+**Rallies, hits and score** (frozen; members correct them)
+- Who hit is not reliable, and nothing built on it may be shown: see "Stuck" above.
 - Automatic rallies include dead time, about 30% in a hand check of 60 moments. Some rallies are two joined,
   some are only the shuttle being handed back.
 - Other courts' shuttles are still chosen at times.
@@ -61,7 +98,6 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
 Most useful first within each group.
 
 **Club pages**
-- A page to read members' votes and comments, and the counts of corrections per kind.
 - Real names, and a player's results across games.
 - Upload of a local video by members (it would have to be sent on to YouTube, or stored: several GB each).
 - Winning and losing shots in the report.
@@ -71,7 +107,7 @@ Most useful first within each group.
   First label games 5 and 9 (`cli label-feet`).
 
 **Individual analysis** ([PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md))
-- Who hit, by pose: now Thread A in [PLAN.md](PLAN.md).
+- Everything that starts from a stroke waits for who hit: see "Stuck" above.
 - Smash: the free arm and the hand's height can be measured; the racket elbow and the elbow angle cannot yet.
 - First step, split step and lunge from pose.
 - Coaching topics still missing: the end of [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md).
@@ -96,6 +132,7 @@ Most useful first within each group.
 | Finding play from the players' movement and stance (`cli active-play`) | Kept only 48% of real play |
 | Rackets' sound to find hits | 21-28% of hits have a distinct sound; neighbouring courts drown them |
 | Newer shuttle models (TrackNetV4, V5) | Same training data, no released weights or licence |
+| Near players' strokes by pose, over a whole game (rule, or learned per player) | 84% right on two other games, 90% needed; useless on a player it has not learned |
 | Who hit, from the shuttle's 3D path | One camera is too loose in depth |
 | Linking players across games by clothing colour | Same person and different people look equally far apart |
 | Movement direction where partners cross, to keep their names | Hard links made it much worse, soft ones changed nothing |

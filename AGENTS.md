@@ -112,14 +112,13 @@ cd mobile && npx expo run:ios --device
 change native settings through app.json and config plugins, never by hand. Gradle needs
 JDK 17-21 (Android Studio's bundled JBR on the Mac); the system Java 24 is too new.
 
-## Status (Dec 25, 2026)
+## Status (Dec 29, 2026)
 
-The CLI pipeline (court to overlay), the review page and the club report work on this Mac. Work goes on in
-two threads, each with a brief in [docs/PLAN.md](docs/PLAN.md): A, who hit (by pose) and then advice; B, putting
-the site online and then the back-end.
+The CLI pipeline (court to overlay), the review page and the club report work on this Mac. Next is
+Thread B in [docs/PLAN.md](docs/PLAN.md): putting the site online, then the back-end. Thread A (who hit, by pose)
+ended Dec 29: its test failed.
 
-**Scope.** Hits, rallies and the automatic score are frozen since Dec 10, with one exception the user made on
-Dec 25: Thread A's test of finding near strokes by pose. Other work on them restarts only for a genuinely new
+**Scope.** Hits, rallies and the automatic score are frozen since Dec 10. Work on them restarts only for a genuinely new
 approach, and only when the user asks. Members correct the result on the review page instead.
 Before proposing an approach, read "Tried, do not repeat" in [docs/BACKLOG.md](docs/BACKLOG.md). Player
 analysis (doubles first, every tip from a measured number, a comparison and clips) is planned in
