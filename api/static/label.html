@@ -94,7 +94,7 @@
       knocks the shuttle back), and press <kbd>R</kbd> to see the last 2 seconds again when unsure.
       <br><kbd>1</kbd><kbd>2</kbd> that player hit &nbsp; <kbd>U</kbd> a near player hit, can't tell who &nbsp;
       <kbd>B</kbd> between points (again to unmark) &nbsp; <kbd>Space</kbd> play/pause &nbsp;
-      <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &nbsp; <kbd>Shift</kbd>+arrows 0.5 s &nbsp;
+      <kbd>&larr;</kbd><kbd>&rarr;</kbd> 0.5 s &nbsp; <kbd>Shift</kbd>+arrows one frame &nbsp;
       <kbd>[</kbd><kbd>]</kbd> slower/faster &nbsp; <kbd>T</kbd> move the selected mark to now &nbsp;
       <kbd>Del</kbd> delete it &nbsp; <kbd>Z</kbd> undo &nbsp; <kbd>Esc</kbd> clear the selection
     </div>
@@ -324,7 +324,8 @@ $("save").onclick = async () => {
 
 // ---- Near mode: every stroke of the two near players over one stretch, saved by itself to
 // near_strokes.json. Blind: it asks for nothing the pipeline or earlier labelling found.
-const GOAL = 80, FAST = 2, REPLAY_S = 2;
+const only = params.get("only");  // &only=P2: mark this player's strokes, leave out the partner's
+const GOAL = only ? 40 : 80, FAST = 2, REPLAY_S = 2;
 const api = `/api/matches/${encodeURIComponent(id)}`;
 let players = [];               // the two near players: {id, name}
 let from = 0, to = null;        // the stretch; to is set only while finished
@@ -360,6 +361,7 @@ function change(next, picked, text, textCls = "") {
 }
 function hit(player) {
   if (!canMark()) return;
+  if (only && player !== only) { flash(`Only ${only}'s strokes here: leave the partner's out.`, "err"); return; }
   const m = {t: now(), player, between: false}, why = timeProblem(m.t);
   if (why) { flash(why, "err"); return; }
   change([...marks, m], m, `${player ?? "can't tell"} hit at ${fmt(m.t)}`, cls(m));
@@ -413,8 +415,8 @@ function nearKey(e) {
   const k = e.key.toLowerCase();
   if ([" ", "arrowleft", "arrowright", "backspace"].includes(k)) e.preventDefault();
   if (!loaded) return;
-  if (k === "arrowleft") step(e.shiftKey ? -0.5 : -1 / fps);
-  else if (k === "arrowright") step(e.shiftKey ? 0.5 : 1 / fps);
+  if (k === "arrowleft") step(e.shiftKey ? -1 / fps : -0.5);
+  else if (k === "arrowright") step(e.shiftKey ? 1 / fps : 0.5);
   else if (e.repeat) return;  // a held key must not mark or delete twice
   else if (k === " ") v.paused ? v.play() : v.pause();
   else if (k === "f") fast(true);
@@ -457,7 +459,7 @@ function draw() {
   const ph = $("ph");
   if (ph) ph.style.left = `${Math.max(0, Math.min(100, (t - from) / (barEnd() - from || 1) * 100))}%`;
   $("now").textContent = fmt(t);
-  const text = to === null ? `Finished: every near stroke from ${clock(from)} to ${clock(t)} is marked`
+  const text = to === null ? `Finished: every ${only ?? "near"} stroke from ${clock(from)} to ${clock(t)} is marked`
     : `Finished to ${clock(to)} (click to take back)`;
   if ($("ndone").textContent !== text) $("ndone").textContent = text;
   // stop once at the end of the stretch and of the game; play goes on from there if asked
@@ -553,6 +555,14 @@ async function nearStart() {
       textContent: ` ${p.name && p.name !== p.id ? `${p.id} ${p.name}` : p.id}`});
     b.replaceChildren(img, key, name);
   });
+  if (only) {
+    if (!players.some((p) => p.id === only)) { flash(`${only} is not a near player of this game.`, "err"); return; }
+    players.forEach((p, i) => { $(`n${i + 1}`).hidden = p.id !== only; });
+    $("nu").hidden = true;
+    const note = Object.assign(document.createElement("b"), {textContent: `Only ${only}: mark this player's strokes ` +
+      `and leave the partner's out. Leave out a stroke if you can't tell whose it is.`});
+    $("nearHelp").prepend(note, document.createElement("br"));
+  }
   for (const [key, act] of [["n1", () => hit(players[0].id)], ["n2", () => hit(players[1].id)],
                             ["nu", () => hit(null)], ["nb", between], ["ndone", finished]])
     $(key).onclick = () => { $(key).blur(); act(); };

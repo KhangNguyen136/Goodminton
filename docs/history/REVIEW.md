@@ -792,6 +792,31 @@ start (matched by any hit time: serve_labels.evaluate, edits.rally_winner).
   - Game 1, 10 to 480 s: 113 proposals. Up to 6:39, against the user's rally marks, 73 lie in rallies (23 a
     minute) and 19 in pauses (under 6 a minute). How many are right is not known.
   - Cost on the M1's CPU: 26 minutes for those 470 s with 3 workers; `--rescore` takes seconds.
+- **Near strokes against the user's marks on game 1 (Dec 25): learned per player it works, on a new player it does not.**
+  126 marks from 10 to 551 s, 119 in rallies; scored to 480 s, where the pose ends (112 marks, 107 in rallies).
+  "Right" = proposals naming the right player, "found" = marks in rallies found, within 0.3 s.
+  - The hand-set rule, untuned: right 49 of 113 (43%), found 50 of 107 (47%). When it matches a mark the name is right
+    49 of 53 times: false and missed strokes are the problem, not the name.
+  - **The marks are about 0.2 s late** (12 random marks looked at frame by frame: contact mostly 0.15 to 0.35 s before the
+    mark). The numbers below compare with the mark minus 0.2 s, same window width; the rule then has 58 of 113, 58 of 107.
+    The agreed test has no such shift: changing it needs the user's yes.
+  - A learned detector (gradient boosting, 159 numbers per player and moment every 0.05 s: joints, wrist speed, shuttle
+    around the hand, the partner's; left-handers mirrored). Always scored on parts of the game left out of training,
+    best 100 proposals:
+
+    | Trained on | Right | Found |
+    | --- | --- | --- |
+    | both players | 87-91% | 78-81% |
+    | the same player only (half the data) | 92-95% | 82-85% |
+    | the other player only | 43-50% | 40-48% |
+
+  - So it is the person, not the amount of data. Leaving out size and place, or keeping only shuttle and wrist speed, gave at
+    most 51% on the other player; logistic regression 58%. Only two people, one of them left-handed: the hardest transfer.
+  - Several variants were tried on the same marks, so the good rows are somewhat flattering. All inside one game: whether
+    a known player is still recognised in another game is not tested. **Do not take who plays where from match 8's
+    `people.json` (unconfirmed):** it puts both players of game 1 in game 5, where crops show two other people. By eye,
+    game 1's P1 looks like game 7's P2 and game 1's P2 like game 2's P2; the user has not confirmed it yet.
+  - Scratch scripts (scikit-learn), nothing built. Game 3 was not run, looked at or marked.
 - **Defenders moving sideways together: not measurable in one game (Dec 25).** Measure F1(a) of
   BADMINTON_KNOWLEDGE.md, positions only, scratch script, nothing built. Games 1, 2 and 4 to 9 of match 8 (game 3
   left out: it is Thread A's test game).

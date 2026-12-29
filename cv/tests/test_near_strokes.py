@@ -140,8 +140,8 @@ def test_evaluate(tmp_path):
     def proposal(t, player):
         return {"t": t, "player": player}
 
-    def mark(t, player, between=False):
-        return {"t": t, "player": player, "between": between}
+    def mark(t, player, between=False):  # t: the contact; the key is pressed later
+        return {"t": round(t + ns.MARK_LAG_S, 4), "player": player, "between": between}
 
     (tmp_path / ns.OUT_FILE).write_text(json.dumps({
         "from_t": 0.0, "to_t": 20.0, "params": {"threshold": 0.5},
@@ -162,8 +162,17 @@ def test_evaluate(tmp_path):
     assert (r["found_not_between"]["k"], r["found_not_between"]["n"]) == (3, 4)
     assert r["pass_marks"] == {"name_right": 0.9, "found_not_between": 0.7}
     assert (r["right_player"]["k"], r["right_player"]["n"]) == (2, 3)
-    assert r["wrong_player"] == 1 and r["no_stroke"] == 1 and r["missed"] == [6.5]
+    assert r["wrong_player"] == 1 and r["no_stroke"] == 1 and r["missed"] == [6.7]
+    assert r["lag_s"] == 0.2 and r["player"] is None and r["proposals_file"] == ns.OUT_FILE
     assert r["dt"]["median"] == 0.1 and r["params"] == {"threshold": 0.5}
+    assert json.loads((tmp_path / ns.EVAL_FILE).read_text()) == r
+
+    (tmp_path / "other.json").write_text((tmp_path / ns.OUT_FILE).read_text())
+    one = ns.evaluate(tmp_path, player="P2", proposals="other.json")
+    # P2's proposals 5.2 and 9.0 against P2's marks 3.0, 6.5 and 9.1 only
+    assert (one["proposals"], one["marks"], one["matched"]) == (2, 3, 1)
+    assert (one["player"], one["proposals_file"]) == ("P2", "other.json")
+    assert json.loads((tmp_path / "near_strokes_eval_P2.json").read_text()) == one
     assert json.loads((tmp_path / ns.EVAL_FILE).read_text()) == r
 
     (tmp_path / ns.LABEL_FILE).write_text(json.dumps({**marks, "done": False, "to_t": None}))

@@ -637,14 +637,96 @@ def near_strokes(
                f"-> {out_dir / st.OUT_FILE}")
 
 
+AsOpt = Annotated[list[str], typer.Option(
+    "--as", help="A near player's id and who it is, e.g. P2=Binh; repeatable")]
+ModelsOpt = Annotated[Path, typer.Option(
+    "--models", dir_okay=False, help="The learned models (joblib; only ever one of our own)")]
+LeftOpt = Annotated[list[str] | None, typer.Option(
+    "--left", help="A left-handed player's id, e.g. P2; repeatable. Others count as "
+                   "right-handed")]
+
+
+def _who(pairs: list[str]) -> dict[str, str]:
+    who: dict[str, str] = {}
+    for pair in pairs:
+        pid, _, person = pair.partition("=")
+        if not pid or not person or pid in who:
+            raise typer.BadParameter(f"--as wants one ID=NAME per player, not {pair!r}")
+        who[pid] = person
+    return who
+
+
+def _count(m: dict) -> str:
+    return f"{m['k']} of {m['n']} = {m['share']:.0%}" if m["n"] else "n/a (n 0)"
+
+
+@app.command("near-strokes-learn")
+def near_strokes_learn(
+    video: VideoArg,
+    as_: AsOpt,
+    models: ModelsOpt,
+    out: OutOpt = None,
+    left: LeftOpt = None,
+) -> None:
+    """Learn each named person's strokes from the finished marks of this game, and show how
+    models trained without a part of the game do on it."""
+    from stages import stroke_model as st
+
+    try:
+        r = st.learn(_out(video, out), _who(as_), tuple(left or ()), models)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"held-out, {r['blocks']} blocks:")
+    for pid, m in [*r["players"].items(), ("pooled", r["pooled"])]:
+        typer.echo(f"  {pid:<7} {m.get('person', ''):<16} right {_count(m['name_right'])}; "
+                   f"found in rallies {_count(m['found_not_between'])}")
+    typer.echo(f"wrote {models}")
+
+
+@app.command("near-strokes-known")
+def near_strokes_known(
+    video: VideoArg,
+    as_: AsOpt,
+    models: ModelsOpt,
+    out: OutOpt = None,
+    left: LeftOpt = None,
+) -> None:
+    """Propose the strokes of people with a learned model (near_stroke_learned.json)."""
+    from stages import stroke_model as st
+
+    out_dir = _out(video, out)
+    try:
+        r = st.propose(out_dir, _who(as_), tuple(left or ()), models)
+    except ValueError as e:
+        typer.echo(str(e), err=True)
+        raise typer.Exit(1) from None
+    for s in r["strokes"]:
+        typer.echo(f"  {s['t']:8.2f}s  {s['player']:<8} score {s['score']:.2f}")
+    typer.echo(f"{len(r['strokes'])} strokes proposed from {r['from_t']:.1f} to {r['to_t']:.1f} s "
+               f"-> {out_dir / st.OUT_FILE}")
+
+
 @app.command("near-strokes-eval")
-def near_strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
+def near_strokes_eval(
+    video: VideoArg,
+    out: OutOpt = None,
+    player: Annotated[str | None, typer.Option(
+        help="Only this player's proposals and marks, e.g. P2")] = None,
+    learned: Annotated[bool, typer.Option(
+        "--learned", help="Score near_stroke_learned.json (near-strokes-known)")] = False,
+) -> None:
     """The proposed near strokes vs the marks in near_strokes.json (near_strokes_eval.json)."""
     from stages import near_strokes as st
 
     out_dir = _out(video, out)
+    proposals = st.OUT_FILE
+    if learned:
+        from stages import stroke_model
+
+        proposals = stroke_model.OUT_FILE
     try:
-        r = st.evaluate(out_dir)
+        r = st.evaluate(out_dir, player=player, proposals=proposals)
     except ValueError as e:
         typer.echo(str(e), err=True)
         raise typer.Exit(1) from None
@@ -669,7 +751,8 @@ def near_strokes_eval(video: VideoArg, out: OutOpt = None) -> None:
                f"missed {len(r['missed'])}")
     if r["matched"]:
         typer.echo(f"  time off: median {r['dt']['median']:g} s, p90 {r['dt']['p90']:g} s")
-    typer.echo(f"wrote {out_dir / st.EVAL_FILE}")
+    name = st.EVAL_FILE if player is None else f"near_strokes_eval_{player}.json"
+    typer.echo(f"wrote {out_dir / name}")
 
 
 RecArg = Annotated[Path, typer.Argument(exists=True, file_okay=False,
