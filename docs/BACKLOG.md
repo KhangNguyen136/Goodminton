@@ -1,6 +1,6 @@
 # Backlog
 
-Updated Dec 25, 2026. Open problems, decisions that wait, and ideas for later. When something is done,
+Updated Dec 29, 2026. Open problems, decisions that wait, and ideas for later. When something is done,
 delete it here. Add new shortcuts and open choices here instead of stopping work for them. "History" is
 [history/REVIEW.md](history/REVIEW.md), which has the numbers and what was tried.
 
@@ -29,7 +29,7 @@ What must be done before deploying is in [PLAN.md](PLAN.md).
   side on screen, so a rerun of `cli stats` would flip corrected winners. No game of match 8 has this.
 - Rerunning `cli stats` usually loses the winners of rallies whose start was set by hand.
 
-**Rallies, hits and score** (frozen, except the pose test in Thread A of [PLAN.md](PLAN.md); members correct them)
+**Rallies, hits and score** (frozen; members correct them)
 - Near hits on match 8 are not usable: 2 of 20 name the right player. Nothing built on who hit may be shown:
   recovery, time to the shuttle, overhead share, attack or defence.
 - Automatic rallies include dead time, about 30% in a hand check of 60 moments. Some rallies are two joined,
@@ -71,7 +71,9 @@ Most useful first within each group.
   First label games 5 and 9 (`cli label-feet`).
 
 **Individual analysis** ([PLAYER_ANALYSIS.md](PLAYER_ANALYSIS.md))
-- Who hit, by pose: now Thread A in [PLAN.md](PLAN.md).
+- Who hit, by pose, inside checked rallies only: the finder learned per player got 84% right where 90% was needed, and
+  half of its wrong strokes were between points. Rallies checked by a person would remove those. Only when the user
+  asks, once more games are checked, and with a new test on a game not used so far.
 - Smash: the free arm and the hand's height can be measured; the racket elbow and the elbow angle cannot yet.
 - First step, split step and lunge from pose.
 - Coaching topics still missing: the end of [BADMINTON_KNOWLEDGE.md](BADMINTON_KNOWLEDGE.md).
@@ -96,6 +98,7 @@ Most useful first within each group.
 | Finding play from the players' movement and stance (`cli active-play`) | Kept only 48% of real play |
 | Rackets' sound to find hits | 21-28% of hits have a distinct sound; neighbouring courts drown them |
 | Newer shuttle models (TrackNetV4, V5) | Same training data, no released weights or licence |
+| Near players' strokes by pose, over a whole game (rule, or learned per player) | 84% right on two other games, 90% needed; useless on a player it has not learned |
 | Who hit, from the shuttle's 3D path | One camera is too loose in depth |
 | Linking players across games by clothing colour | Same person and different people look equally far apart |
 | Movement direction where partners cross, to keep their names | Hard links made it much worse, soft ones changed nothing |
