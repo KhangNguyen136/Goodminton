@@ -23,7 +23,7 @@ Advice is held to a stricter standard than statistics: a tip needs a measure we 
 | Club report: score, rallies, heat map, one tip per player, Vietnamese and English | Works |
 | **Members can open it on their phones** | **Next: not deployed, it opens on this computer only** |
 | Winning and losing shots | Shown only once somebody tags the last shots on the review page |
-| Individual analysis (movement, pose, timing) | Parts built; tips use positions only, because who hit is not reliable enough (Thread A's test failed Dec 29) |
+| Individual analysis (movement, pose, timing) | Parts built; tips use positions only, because who hit is not reliable enough ("Stuck" in [BACKLOG.md](BACKLOG.md)) |
 
 One recording is in use: match 8 (`2b2dc186e95f`, 9 doubles games, camera behind a corner). Game 1 is
 checked by a person (21-16); games 2 to 9 rest on the automatic result.
@@ -51,7 +51,7 @@ Rules for both:
 
 **Finished Dec 29: the test failed, hits are frozen again.** Over games 7 and 2, 62 of 74 proposed strokes were right
 (84%, needed 90%) and 62 of 78 were found (79%, needed 70%). Steps 5 and 6 are done and step 4 does not start.
-Numbers and reasons: [history/REVIEW.md](history/REVIEW.md). The one new idea left is in [BACKLOG.md](BACKLOG.md).
+Numbers and reasons: [history/REVIEW.md](history/REVIEW.md). Why it is stuck and the ways out: "Stuck" in [BACKLOG.md](BACKLOG.md).
 The rest of this brief is kept as the record of what was agreed.
 
 **Why.** In a blind check of 20 near hits on match 8, 2 named the right player, 4 were the partner's, 2 an
