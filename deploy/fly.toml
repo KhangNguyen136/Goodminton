@@ -1,5 +1,5 @@
 # Deploy from the repo root: fly deploy . -c deploy/fly.toml --ha=false
-app = "CHANGE-ME-club-report"   # pick a unique name; the address is https://<name>.fly.dev
+app = "goodminton-club"                # the address is https://goodminton-club.fly.dev
 primary_region = "sin"          # Singapore
 
 [build]
